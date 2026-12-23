@@ -30,6 +30,14 @@ function chance(r) {
   ];
 }
 
+/** Reason codes; for an engine that gives none, what the numbers can tell. */
+function codes(r) {
+  if (r?.reasons?.length) return r.reasons.map((x) => x.code);
+  if (r?.events_found === 0) return ["no_passes"];
+  if (r?.tracks_considered === 0) return ["no_flights"];
+  return guess(r || {}) ? [r.decoy ? "chance_match" : "weak_fit"] : ["no_match", "unknown_aircraft"];
+}
+
 function aircraft(r, on) {
   if (!r.aircraft?.length) return null;
   return h("section", {}, h("h2", {}, "Aircraft heard"), h("ul", { className: "list" }, r.aircraft.map((a) => {
@@ -98,7 +106,7 @@ export function resultPanel(cur, on) {
     out.push(h("h1", {}, failed ? "The search didn't finish" : "Can't tell where this was recorded"),
       reasons.map((x) => h("p", {}, sentence(x.message))),
       !failed && h("p", {}, "That is a real result: the evidence isn't strong enough, so no location is given."),
-      h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, [...new Set(reasons.map((x) => TIPS[x.code]).filter(Boolean))].concat(reasons.some((x) => TIPS[x.code]) ? [] : [TIPS.no_match, TIPS.weak_fit]).map((t) => h("li", {}, t)))));
+      h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, [...new Set(codes(r).map((c) => TIPS[c]).filter(Boolean))].map((t) => h("li", {}, t)))));
     if (r && !failed) out.push(considered(r, on));
     if (truth) out.push(h("p", { className: "truth" }, "This is an example with a known answer: the microphone was at the diamond on the map, but the time given was half an hour out. Saying nothing is the right result."));
   }
