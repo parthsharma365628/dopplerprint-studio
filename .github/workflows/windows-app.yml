@@ -1,0 +1,36 @@
+name: Windows app
+
+# A ready-to-run folder for Windows, so nobody needs Rust or the Visual Studio build tools.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["tools/windows/**", ".github/workflows/windows-app.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: windows-latest
+    env:
+      # No separate Visual C++ runtime to install.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p dp-cli
+      - name: Package
+        shell: pwsh
+        run: |
+          $d = New-Item -ItemType Directory "out\Dopplerprint"
+          Copy-Item target\release\dopplerprint.exe, "tools\windows\Start Dopplerprint.bat", tools\windows\README.txt, LICENSE $d
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dopplerprint-Windows
+          path: out
+      - name: Run it through the launcher
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse out\Dopplerprint "$env:RUNNER_TEMP\with space"
+          tools\windows\smoke.ps1 -App "$env:RUNNER_TEMP\with space" -Audio crates\dp-serve\src\web\samples\one-pass.mp3
