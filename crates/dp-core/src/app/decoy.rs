@@ -1,6 +1,7 @@
 //! Look-elsewhere (decoy) check: the same recording, area and start window searched against ADS-B from times
-//! the recording was not made. A real answer must out-score every decoy. Validation:
-//! docs/research/decoy_check_2026-11-04.md.
+//! the recording was not made. If the passes had nothing to do with the flights at the given time, the real
+//! search would be just one more shift, so its rank among them is a p-value: beating n decoys by chance happens
+//! 1 time in n + 1 (1 in 3 with two decoys). Validation: docs/research/decoy_rank_2026-12-23.md.
 
 use anyhow::Result;
 
@@ -8,23 +9,79 @@ use super::cache::Cache;
 use super::fetch::dates_between;
 use super::when::StartPrior;
 
-/// Minimum decoy shift (s); the shift also clears the whole start window plus the recording.
+/// Minimum first shift (s); it also clears the whole start window plus the recording.
 const MIN_SHIFT_S: f64 = 900.0;
 const EXTRA_SHIFT_S: f64 = 600.0;
+/// Further shifts are this far apart (s), or the start window's width if that is more, so that no two search
+/// the same clock hypothesis.
+const MIN_STEP_S: f64 = 300.0;
+/// Decoys compared for a regional answer: the fewest that can reach `MAX_P_CHANCE`, so one better decoy fails it.
+pub const REGIONAL: usize = 9;
+/// Shifts to try for them, since some may be skipped.
+pub const REGIONAL_SHIFTS: usize = 19;
+/// Decoys of a nationwide answer: each costs minutes, and it must also clear `AMBIGUITY_MARGIN`.
+pub const NATIONWIDE: usize = 2;
+/// A regional answer is reported only if chance does as well at most this often.
+pub const MAX_P_CHANCE: f64 = 0.10;
+/// Quieter skies give chance fewer flights to match: a decoy with under this share of the real search's
+/// flights is not a fair comparison and is not counted.
+pub const MIN_TRAFFIC: f64 = 0.5;
+
+/// One decoy search.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Outcome {
+    /// Best score, `None` when no flight matched.
+    Searched(Option<f64>),
+    /// Too little traffic to compare.
+    Skipped,
+}
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct DecoyCheck {
-    /// Start shift of each decoy searched (s) and its best score (`None`: no flight matched).
+    /// Start shift of each decoy compared (s) and its best score (`None`: no flight matched).
     pub shifts_s: Vec<f64>,
     pub scores: Vec<Option<f64>>,
     /// Best real score minus the best decoy score; `None` when no decoy matched anything.
     pub margin: Option<f64>,
+    /// Decoys compared, and how many scored at least as well as the answer.
+    pub compared: usize,
+    pub beaten_by: usize,
+    /// (1 + beaten_by) / (1 + compared).
+    pub p_chance: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Pass,
+    /// Chance explains the answer too often.
+    Chance,
+    /// Too few decoys to tell.
+    Unchecked,
 }
 
 impl DecoyCheck {
-    /// False when some decoy, which cannot be the recording, scores at least as well as the answer.
-    pub fn passed(&self) -> bool {
-        self.passed_by(0.0)
+    fn new(best: f64, shifts_s: Vec<f64>, scores: Vec<Option<f64>>) -> Self {
+        let compared = scores.len();
+        let beaten_by = scores.iter().flatten().filter(|s| **s >= best).count();
+        let top = scores.iter().flatten().copied().reduce(f64::max);
+        DecoyCheck {
+            shifts_s,
+            scores,
+            margin: top.map(|t| best - t),
+            compared,
+            beaten_by,
+            p_chance: (1 + beaten_by) as f64 / (1 + compared) as f64,
+        }
+    }
+
+    pub fn verdict(&self) -> Verdict {
+        if self.p_chance <= MAX_P_CHANCE {
+            Verdict::Pass
+        } else if self.beaten_by > 0 {
+            Verdict::Chance
+        } else {
+            Verdict::Unchecked
+        }
     }
 
     /// False unless the answer beats every decoy by more than `min` (z).
@@ -33,52 +90,89 @@ impl DecoyCheck {
     }
 }
 
-/// Shifts (−s, +s) whose ADS-B days are already cached; decoys never trigger a download.
-pub fn shifts(prior: &StartPrior, duration_s: f64, window: (f64, f64), cache: &Cache) -> Vec<f64> {
-    let s = ((prior.hi - prior.lo) + duration_s + EXTRA_SHIFT_S).max(MIN_SHIFT_S);
-    [-s, s].into_iter().filter(|&d| dates_between(window.0 + d, window.1 + d).iter().all(|day| cache.has_day(day))).collect()
+/// Up to `n` shifts, nearest first and alternating sides, whose ADS-B days are already cached; decoys never
+/// trigger a download.
+pub fn shifts(prior: &StartPrior, duration_s: f64, window: (f64, f64), cache: &Cache, n: usize) -> Vec<f64> {
+    let width = prior.hi - prior.lo;
+    let first = (width + duration_s + EXTRA_SHIFT_S).max(MIN_SHIFT_S);
+    let step = width.max(MIN_STEP_S);
+    (0..2 * n)
+        .flat_map(|k| [-1.0, 1.0].map(|sign| sign * (first + k as f64 * step)))
+        .filter(|&d| dates_between(window.0 + d, window.1 + d).iter().all(|day| cache.has_day(day)))
+        .take(n)
+        .collect()
 }
 
-/// Runs `search(shift)` (best score of the shifted search, if any) for every shift and compares with `best`.
-pub fn check(best: f64, shifts: &[f64], search: &mut dyn FnMut(f64) -> Result<Option<f64>>) -> Result<Option<DecoyCheck>> {
-    if shifts.is_empty() {
-        return Ok(None);
+/// Runs `search(shift)` until `n` decoys are compared with `best` or the shifts run out. With `stop_early` it also
+/// ends once so many decoys have matched the answer that it can no longer pass. `None` when nothing could be compared.
+pub fn check(best: f64, shifts: &[f64], n: usize, stop_early: bool, search: &mut dyn FnMut(f64) -> Result<Outcome>) -> Result<Option<DecoyCheck>> {
+    let (mut used, mut scores) = (Vec::new(), Vec::new());
+    let mut beaten = 0;
+    for &d in shifts {
+        if used.len() == n {
+            break;
+        }
+        let Outcome::Searched(s) = search(d)? else { continue };
+        used.push(d);
+        scores.push(s);
+        beaten += usize::from(s.is_some_and(|s| s >= best));
+        if stop_early && beaten > 0 && (1 + beaten) as f64 / (1 + n) as f64 > MAX_P_CHANCE {
+            break;
+        }
     }
-    let scores = shifts.iter().map(|&d| search(d)).collect::<Result<Vec<_>>>()?;
-    let top = scores.iter().flatten().copied().fold(None, |m: Option<f64>, s| Some(m.map_or(s, |m| m.max(s))));
-    Ok(Some(DecoyCheck { shifts_s: shifts.to_vec(), scores, margin: top.map(|t| best - t) }))
+    Ok((!used.is_empty()).then(|| DecoyCheck::new(best, used, scores)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn run(best: f64, scores: &[Outcome], stop: bool) -> Option<DecoyCheck> {
+        run_n(best, scores, REGIONAL, stop)
+    }
+
+    fn run_n(best: f64, scores: &[Outcome], n: usize, stop: bool) -> Option<DecoyCheck> {
+        let shifts: Vec<f64> = (0..scores.len()).map(|i| i as f64).collect();
+        check(best, &shifts, n, stop, &mut |d| Ok(scores[d as usize])).unwrap()
+    }
+
+    fn s(x: f64) -> Outcome {
+        Outcome::Searched(Some(x))
+    }
+
     #[test]
     fn margin_is_best_minus_top_decoy() {
-        let mut f = |d: f64| Ok(if d < 0.0 { Some(40.0) } else { None });
-        let c = check(50.0, &[-900.0, 900.0], &mut f).unwrap().unwrap();
-        assert_eq!(c.margin, Some(10.0));
-        assert!(c.passed());
+        let c = run(50.0, &[s(40.0), Outcome::Searched(None)], false).unwrap();
+        assert_eq!((c.margin, c.compared, c.beaten_by), (Some(10.0), 2, 0));
+        assert!(c.passed_by(3.0) && !c.passed_by(10.0));
     }
 
     #[test]
-    fn passed_by_needs_the_margin() {
-        let mut f = |_: f64| Ok(Some(48.0));
-        let c = check(50.0, &[-900.0], &mut f).unwrap().unwrap();
-        assert!(c.passed() && !c.passed_by(3.0));
+    fn two_decoys_cannot_rule_out_chance() {
+        let c = run(50.0, &[s(10.0), s(10.0)], true).unwrap();
+        assert!((c.p_chance - 1.0 / 3.0).abs() < 1e-12);
+        assert_eq!(c.verdict(), Verdict::Unchecked);
     }
 
     #[test]
-    fn a_decoy_that_ties_fails() {
-        let mut f = |_: f64| Ok(Some(50.0));
-        assert!(!check(50.0, &[-900.0], &mut f).unwrap().unwrap().passed());
+    fn one_better_decoy_in_nine_fails() {
+        let mut v = vec![s(10.0); 19];
+        let c = run(50.0, &v, true).unwrap();
+        assert_eq!((c.verdict(), c.compared), (Verdict::Pass, 9), "stops once enough are compared");
+        v[4] = s(50.0); // a tie counts against the answer
+        let c = run(50.0, &v, true).unwrap();
+        assert_eq!((c.verdict(), c.compared), (Verdict::Chance, 5), "stops at the first");
+        assert_eq!(run(50.0, &v, false).unwrap().compared, 9);
+        assert_eq!(run_n(50.0, &v, 19, true).unwrap().verdict(), Verdict::Pass, "1 of 19 is within the limit");
     }
 
     #[test]
-    fn no_decoy_match_passes() {
-        let mut f = |_: f64| Ok(None);
-        let c = check(50.0, &[-900.0, 900.0], &mut f).unwrap().unwrap();
-        assert_eq!(c.margin, None);
-        assert!(c.passed());
+    fn quiet_skies_are_not_evidence() {
+        assert!(run(50.0, &[Outcome::Skipped; 19], true).is_none());
+        let mut v = vec![Outcome::Skipped; 19];
+        v[..8].fill(Outcome::Searched(None));
+        assert_eq!(run(50.0, &v, true).unwrap().verdict(), Verdict::Unchecked);
+        v[8] = Outcome::Searched(None);
+        assert_eq!(run(50.0, &v, true).unwrap().verdict(), Verdict::Pass);
     }
 }
