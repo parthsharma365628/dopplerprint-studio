@@ -39,7 +39,7 @@ P3 = narrow/conditional or cosmetic-but-wrong.
 ## Open bugs
 
 ### BUG-20261223-01 (P1) — "Locate a recording" breaks after submitting a job
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/app.js:362` (also `:161-166`, `:198-200`, `dom.js:1`)
 - Trigger: upload/rerun a job (sets `form.reuse = job.id`, `form.file = null`),
@@ -54,7 +54,7 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   that touches form child IDs while the form may be detached.
 
 ### BUG-20261223-02 (P1) — "What it considered" shows the wrong candidate, or nothing
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/result.js:15,86-89` vs
   `crates/dp-core/src/app/report.rs:36-62,170-199`, `run.rs:73-131,146-188`
