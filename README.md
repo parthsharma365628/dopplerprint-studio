@@ -26,6 +26,11 @@ Most ordinary recordings can't be located. When the
 
 ## Run it
 
+On Windows, download `Dopplerprint-Windows.zip` from the `windows-app` release, unzip it and double-click
+`Start Dopplerprint.bat`. Nothing else needs installing. The **Windows app** workflow builds and tests it.
+
+To build it yourself:
+
 You need Rust 1.90 or newer. On Windows you also need the Visual Studio C++ build tools.
 
 ```bash

@@ -1,0 +1,2 @@
+*.bat text eol=crlf
+tools/windows/README.txt text eol=crlf

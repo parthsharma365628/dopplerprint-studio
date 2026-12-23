@@ -114,6 +114,18 @@ const CHECKS = {
     assert.deepEqual([await p.inputValue("#start"), await p.inputValue("#tol"), await p.inputValue("#tz")], ["", "120", zone]);
   },
 
+  async "curves can be opened when a search failed or still needs something"(b, base) {
+    for (const [status, then] of [["needs_input", /isn't downloaded yet/], ["error", /Search/]]) {
+      const j = job(status, { files: {}, outcome: { status, message: "The flight data isn't downloaded yet.", needs: [], summary: {} } });
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: j, [`POST /api/jobs/${ID}/trace`]: sample("one-pass-trace") });
+      await go(p, base, `job-${ID}`);
+      await p.click("text=See and fix the curves");
+      await p.waitForFunction((t) => location.hash.startsWith("#trace-") && new RegExp(t).test(document.querySelector("#panel").innerText), then.source, { timeout: 15000 });
+      assert.deepEqual(p.problems, []);
+      await p.close();
+    }
+  },
+
   async "BUG-05 a damaged result file doesn't lose the answer"(b, base) {
     const d = sample("one-pass"), bad = { status: 200, body: "{" };
     for (const broken of ["spectrogram", "geojson"]) {

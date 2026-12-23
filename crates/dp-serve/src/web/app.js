@@ -257,7 +257,8 @@ async function openJob(id, mine) {
 async function finish(job, mine) {
   if (job.outcome.status === "needs_input") {
     newForm(mine, job);
-    form.el.before(h("p", { className: "note", role: "status" }, job.outcome.message));
+    form.el.before(h("p", { className: "note", role: "status" }, job.outcome.message),
+      h("p", {}, "The curves need none of this. ", h("a", { href: `#trace-${job.id}` }, "See and fix the curves")));
     return;
   }
   const [data, blob] = await Promise.all([api.loadResult(job), api.audioBlob(job.audio_url).catch(() => null)]);
@@ -282,7 +283,7 @@ async function curves(id, mine) {
     if (job.state !== "done") { location.hash = `job-${id}`; return; }
     sound = job.audio_url; tracedJob = job;
     open = { title: job.file_name, back: `#job-${id}`, attempt: job.attempt, settings: job.form.settings || null, passes: job.form.passes || null,
-      blocked: job.outcome.status === "needs_input" ? "This recording still needs a time or place. Add those first." : "",
+      blocked: job.outcome.status !== "needs_input" ? "" : job.outcome.needs?.length ? "This recording still needs a time or place. Add those first." : job.outcome.message,
       ask: { trace: (x) => api.trace(id, x), fit: (x, points, snap) => api.fitCurve(id, x, points, snap) } };
   }
   if (mine !== route) return;

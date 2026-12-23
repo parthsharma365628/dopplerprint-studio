@@ -119,6 +119,9 @@ export function resultPanel(cur, on) {
     h("p", {}, FROM[r.passes_from] || "The answer rests on the pitch curves traced from the sound."),
     job?.attempt > 1 && h("p", { className: "note" }, `This was search ${job.attempt} of this recording. Each new try is another chance to match by luck, so trust it less than a first answer.`),
     h("p", {}, h("a", { className: "button", href: `#trace-${job ? job.id : `example-${cur.id}`}` }, job ? "See and fix the curves" : "See how they were found"))));
+  if (job?.outcome?.status === "error") out.push(h("section", {}, h("h2", {}, "The curves"),
+    h("p", {}, "You can still look at the pitch curves in this recording."),
+    h("p", {}, h("a", { className: "button", href: `#trace-${job.id}` }, "See and fix the curves"))));
   if (r) out.push(details(r));
   if (job) {
     const f = job.files || {}, stem = job.file_name.replace(/\.[^.]+$/, "") || "result";
