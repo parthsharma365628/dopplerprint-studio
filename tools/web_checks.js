@@ -233,7 +233,10 @@ const CHECKS = {
     assert.match(await tips({ reasons: [{ code: "single_pass", message: "One pass matched." }] }), /Add a rough place/);
     const chance = { rejected: { lat: 40.4, lon: -83.2, score: 50 }, decoy: { shifts_s: [900, -900], scores: [60, 20], margin: -10, compared: 2, beaten_by: 1 },
       reasons: [{ code: "chance_match", message: "It may be chance." }], checks: [{ name: "chance", passed: false, value: 0.42, threshold: 0.1, message: "" }] };
-    assert.match(await tips(chance), /by luck about 42% of the time/);
+    // The engine stops at the first other time that ties, so a failed check has no meaningful percentage.
+    assert.doesNotMatch(await tips(chance), /% of the time/); assert.match(await tips(chance), /this could be luck/);
+    chance.decoy = { ...chance.decoy, scores: [40, 20], margin: 10, beaten_by: 0 }; chance.checks[0].value = 0.1;
+    assert.match(await tips(chance), /by luck about 10% of the time/);
   },
 
   async "BUG-13 a very large recording isn't decoded in the page"(b, base) {
