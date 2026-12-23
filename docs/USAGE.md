@@ -55,7 +55,7 @@ Method: docs/research/global_search_2026-11-03.md. With
 | `typedb/` | tar1090-db aircraft types and registry (~8 MB, fetched once) |
 | `geocode.json` | Place-name lookups |
 | `weather/openmeteo-*.json` | Archived hourly weather profiles, one per ~1 km site and UTC day (~10 kB) |
-| `dem/*.u16` | Optional ground models from `python/dopplerprint/prep/dem.py`; the first one covering the area is used |
+| `dem/*.u16`, `dem/tiles/` | Ground heights (30 m) for each search area, built from downloaded 1° tiles; `--offline` uses only what is cached |
 
 ADS-B comes from the adsb.lol `globe_history` daily archives (ODbL). A day the cache doesn't have is
 downloaded (~3.5 GB per UTC day the time window touches) after a yes/no question showing its size; `--yes`

@@ -9,6 +9,7 @@ usage: python3 bench_chance.py BIN CACHE DATE OUT_DIR [--n 30] [--jobs 2] [--see
 Prints a summary and writes OUT_DIR/results.jsonl; finished runs are reused.
 """
 import argparse
+import csv
 import datetime as dt
 import json
 import math
@@ -91,6 +92,21 @@ def pick(day_dir, day0, n, seed):
     return out
 
 
+def clips(path, date, seed):
+    """Real phone clips of DATE from zenodo.org/records/24075029 (its CSV beside the unzipped raw_flight_data/)."""
+    rng, out = random.Random(seed), []
+    for r in csv.DictReader(open(path)):
+        if not r["audio_start_utc"].startswith(date):
+            continue
+        wav = next(Path(path).parent.rglob(r["audio_file"]))
+        start = dt.datetime.fromisoformat(r["audio_start_utc"].replace("Z", "+00:00"))
+        sign = 1 if start.hour < 19 else -1  # stay inside the ingested day
+        out.append(dict(id=r["case"], wav=wav, lat=float(r["observer_lat"]), lon=float(r["observer_lon"]), ang=rng.uniform(0, 2 * math.pi),
+                        start=start.timestamp(), d=rng.uniform(0, 1),
+                        wrong_s=sign * rng.uniform(100, 200) * 60, reg=r["case"].split("_")[0]))
+    return out
+
+
 def scenario(c):
     return f"""seed = {c['seed']}
 sample_rate = 4000
@@ -133,6 +149,7 @@ def main():
     ap = argparse.ArgumentParser()
     for x in ("bin", "cache", "date", "out"):
         ap.add_argument(x)
+    ap.add_argument("--clips", help="final_results_40_cases.csv of the Livermore phone recordings, instead of synthetic sound")
     ap.add_argument("--setups", default="tight,rough")
     ap.add_argument("--arms", default="right,wrong")
     ap.add_argument("--n", type=int, default=30)
@@ -142,11 +159,12 @@ def main():
     setups, arms = a.setups.split(","), a.arms.split(",")
     out, day0 = Path(a.out), dt.datetime.fromisoformat(a.date + "T00:00:00+00:00").timestamp()
     out.mkdir(parents=True, exist_ok=True)
-    cases = pick(Path(a.cache) / f"adsb/store/date={a.date}", day0, a.n, a.seed)
+    cases = clips(a.clips, a.date, a.seed)[:a.n] if a.clips else pick(Path(a.cache) / f"adsb/store/date={a.date}", day0, a.n, a.seed)
 
     def sim(c):
         d = out / c["id"]
-        if not (d / "audio.wav").exists():
+        c.setdefault("wav", d / "audio.wav")
+        if not a.clips and not (d / "audio.wav").exists():
             d.mkdir(exist_ok=True)
             (d / "s.toml").write_text(scenario(c))
             subprocess.run([a.bin, "sim", d / "s.toml", "--out", d], check=True, capture_output=True)
@@ -161,7 +179,7 @@ def main():
             lo = c["lon"] + 0.5 * rad * c["d"] * math.sin(c["ang"]) / (111.32 * math.cos(math.radians(la)))
             t = c["start"] + 0.5 * tol * math.sin(c["ang"]) + (c["wrong_s"] if arm == "wrong" else 0)
             iso = dt.datetime.fromtimestamp(round(t), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            r = subprocess.run([a.bin, "locate", out / c["id"] / "audio.wav", "--start", iso, "--start-tolerance", f"{tol}s",
+            r = subprocess.run([a.bin, "locate", c["wav"], "--start", iso, "--start-tolerance", f"{tol}s",
                                 "--near", f"{la:.5f},{lo:.5f},{rad}", "--cache", a.cache, "--offline", "--no-weather", "--json",
                                 "--quiet", "--out", out / "res" / f.stem], capture_output=True, text=True)
             if r.returncode not in (0, 3):
@@ -174,6 +192,7 @@ def main():
                    err_km=spot and km(c["lat"], c["lon"], spot["lat"], spot["lon"]), p=dec and dec["p_chance"], n=dec and dec["compared"])
         # The rule before this check: found unless one of the first two decoys (- and + the first shift) did as well.
         first = max(900.0, 2 * tol + DUR + 600.0)
+        row["flights"] = sorted({m.get("registration") or m.get("icao") or "?" for m in j["aircraft"]}) if spot else []
         row["old_n"] = sum(abs(abs(d) - first) < 1 for d in dec["shifts_s"]) if dec else None
         gate = j["status"] == "found" or bool({"chance_match", "unchecked"} & set(row["codes"]))
         old2 = [s for d, s in zip(dec["shifts_s"], dec["scores"]) if abs(abs(d) - first) < 1 and s is not None] if dec else []
