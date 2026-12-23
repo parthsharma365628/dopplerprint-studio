@@ -59,6 +59,7 @@ function flyNow() {
 
 // ---- showing one result ----
 async function show(data) {
+  previews++;
   const { result: r, geojson } = data, feats = geojson?.features || [];
   map.clear(); test = null; measured = []; pass = -1; closeTool();
   const at = answer(r), best = feats.find((f) => f.properties.kind === "candidate" && f.properties.rank === 1);
@@ -173,15 +174,17 @@ function newForm(mine, job) {
   if (!form.center()) map.fit([[-124, 25], [-67, 49]], 30, 6);
 }
 
+let previews = 0;       // the newest preview wins, and a finished result beats any preview
 async function preview(blob, mine = route) {
+  const me = ++previews, stale = () => mine !== route || me !== previews;
   $("live").textContent = "Drawing the sound…";
   try {
-    const spec = blob.size > 80e6 ? null : await fromFile(blob, (k) => { if (mine === route) $("live").textContent = `Drawing the sound, ${Math.round(k * 100)}%`; });
-    if (mine !== route) return;
+    const spec = blob.size > 80e6 ? null : await fromFile(blob, (k) => { if (!stale()) $("live").textContent = `Drawing the sound, ${Math.round(k * 100)}%`; });
+    if (stale()) return;
     timeline.load({ spec, duration: spec?.t1 || 0 }); player.load(blob, spec?.t1 || 0);
     $("live").textContent = spec ? "Lines that step down from left to right are aircraft going by." : "Too long to preview here. It can still be located.";
   } catch {
-    if (mine === route) $("live").textContent = "This browser can't preview that format. The engine may still read it.";
+    if (!stale()) $("live").textContent = "This browser can't preview that format. The engine may still read it.";
   }
 }
 
