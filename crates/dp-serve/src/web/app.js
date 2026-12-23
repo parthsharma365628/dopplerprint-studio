@@ -51,10 +51,17 @@ player.addEventListener("tick", () => {
   flyNow();
 });
 
+/** The flight matched to a pass; the one being heard at t is that of the nearest pass. */
+const flightOf = (e) => cur.flights.find((f) => f.p.id === e.flight_id);
+function flightAt(t) {
+  const near = cur.events.filter((e) => e.matched && flightOf(e)?.at(cur.start + t)).sort((a, b) => Math.abs(a.t_cpa_s - t) - Math.abs(b.t_cpa_s - t));
+  return near.length ? flightOf(near[0]) : cur.flights.find((f) => f.at(cur.start + t));
+}
+
 function flyNow() {
   const at = test || cur?.mic;
   if (!at || !cur?.start) { $("live").textContent = ""; return; }
-  const t = cur.start + player.t, flight = cur.flights.find((f) => f.at(t));
+  const t = cur.start + player.t, flight = flightAt(player.t);
   const s = map.fly(flight, t, at, cur.ground);
   $("live").textContent = !s ? "" : `Plane ${metresText(s.range)} away${s.delay === null ? "" : `, heard ${s.delay.toFixed(1)} s late`}${s.shift ? `, pitch ${Math.abs((s.shift - 1) * 100).toFixed(0)}% ${s.shift >= 1 ? "high" : "low"}` : ""}.`;
 }
@@ -297,7 +304,7 @@ const TOOLS = {
     const move = (p) => {
       test = p;
       const e = cur.events.filter((x) => x.matched && x.curve), rows = e.map((x) => {
-        const mid = cur.start + x.t_cpa_s, f = cur.flights.find((q) => q.at(mid));
+        const f = flightOf(x);
         return f && [predict(f, x.curve.ridge, cur.start, p, cur.ground), predict(f, x.curve.ridge, cur.start, cur.mic, cur.ground)];
       }).filter((r) => r && r[0] && r[1]);
       timeline.extra = rows.length ? rows.flatMap((r) => [...r[0].curve]) : null;
