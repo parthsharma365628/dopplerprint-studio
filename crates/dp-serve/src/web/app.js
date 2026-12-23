@@ -67,6 +67,7 @@ function flyNow() {
 }
 
 // ---- showing one result ----
+const DECODE_MAX = 80e6; // bytes; decoding a bigger file could exhaust the page's memory
 async function show(data) {
   previews++;
   const { result: r, geojson } = data, feats = geojson?.features || [];
@@ -89,7 +90,7 @@ async function show(data) {
   $("legend").hidden = !at;
   frame();
   let spec = null;
-  try { spec = data.spec || (data.spectrogram ? await fromEngine(data.spectrogram) : data.blob ? await fromFile(data.blob) : null); } catch (e) { console.warn("spectrogram:", e); }
+  try { spec = data.spec || (data.spectrogram ? await fromEngine(data.spectrogram) : data.blob && data.blob.size <= DECODE_MAX ? await fromFile(data.blob) : null); } catch (e) { console.warn("spectrogram:", e); }
   if (cur?.id !== data.id) return;
   const dur = r?.duration_s || spec?.t1 || 0;
   timeline.load({ spec, events, duration: dur });
@@ -187,7 +188,7 @@ async function preview(blob, mine = route) {
   const me = ++previews, stale = () => mine !== route || me !== previews;
   $("live").textContent = "Drawing the sound…";
   try {
-    const spec = blob.size > 80e6 ? null : await fromFile(blob, (k) => { if (!stale()) $("live").textContent = `Drawing the sound, ${Math.round(k * 100)}%`; });
+    const spec = blob.size > DECODE_MAX ? null : await fromFile(blob, (k) => { if (!stale()) $("live").textContent = `Drawing the sound, ${Math.round(k * 100)}%`; });
     if (stale()) return;
     timeline.load({ spec, duration: spec?.t1 || 0 }); player.load(blob, spec?.t1 || 0);
     $("live").textContent = spec ? "Lines that step down from left to right are aircraft going by." : "Too long to preview here. It can still be located.";
