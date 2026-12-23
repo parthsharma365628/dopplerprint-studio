@@ -1,6 +1,6 @@
 name: Release
 
-# Tag vX.Y.Z = workspace version; publishes via PyPI trusted publishing (environment "pypi").
+# Tag vX.Y.Z = workspace version; attaches wheels to a GitHub release. The PyPI name belongs to upstream.
 on:
   push:
     tags: ["v*"]
@@ -64,16 +64,13 @@ jobs:
     needs: [wheels, sdist]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
-    environment: pypi
     permissions:
-      id-token: write
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-      - uses: pypa/gh-action-pypi-publish@release/v1
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
