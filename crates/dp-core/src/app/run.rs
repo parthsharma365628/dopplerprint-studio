@@ -6,13 +6,13 @@ use std::time::Instant;
 use anyhow::{Context, Result, ensure};
 
 use super::cache::Cache;
-use super::decoy;
+use super::decoy::{self, Outcome, Verdict};
 use super::fetch::{FetchOptions, dates_between, ensure_days};
 use super::inputs::{given_start, registrations, resolve_area, start_prior, terrain};
 use super::nationwide;
 use super::place::Area;
 use super::posterior;
-use super::report::{Clock, MIN_EVENT_Z, Report, Status, alternatives, location, matched};
+use super::report::{Check, Clock, Code, MIN_EVENT_Z, Report, Status, alternatives, location, matched};
 use super::results::{self, ResultInput};
 use super::ui::Ui;
 use super::weather::{describe_used, model_atmosphere};
@@ -71,7 +71,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let events = discover_refined(&audio, &spec, &dcfg);
     rep.events_found = events.len();
     if events.is_empty() {
-        return stop(rep, "no aircraft pass found in the audio; dopplerprint needs at least one propeller or helicopter tone that drops in pitch as it goes by.");
+        return stop(rep, Code::NoPasses, "no aircraft pass found in the audio; dopplerprint needs at least one propeller or helicopter tone that drops in pitch as it goes by.");
     }
     let events: Vec<Event> = select(&events, req.max_events).into_iter().map(|i| events[i].clone()).collect();
 
@@ -94,7 +94,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     rep.tracks_considered = tracks.len();
     if tracks.is_empty() {
         let msg = format!("no aircraft in the ADS-B data near {} between {} and {}.", area.label, fmt_utc(window.0), fmt_utc(window.1));
-        return stop(rep, &msg);
+        return stop(rep, Code::NoFlights, &msg);
     }
 
     let (dem, terrain_note) = terrain(req, &cache, &area)?;
@@ -116,7 +116,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     rep.cells_scored = res.cells_scored;
     rep.events_used = used.len();
     if res.abstains() {
-        return stop(rep, "no logged flight explains the passes heard better than an unknown aircraft would; no location is reported.");
+        return stop(rep, Code::UnknownAircraft, "no logged flight explains the passes heard better than an unknown aircraft would; no location is reported.");
     }
     let Some(best) = res.ranked.first() else {
         let msg = format!(
@@ -127,7 +127,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             fmt_utc(prior.lo),
             fmt_utc(prior.hi)
         );
-        return stop(rep, &msg);
+        return stop(rep, Code::NoMatch, &msg);
     };
 
     rep.location = Some(location(best));
@@ -145,46 +145,35 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let weakest = best.events.iter().enumerate().filter(explained).min_by(|a, b| a.1.z.total_cmp(&b.1.z));
     match weakest {
         Some((i, w)) if w.z < MIN_EVENT_Z => {
-            rep.status = Status::Inconclusive;
-            rep.message = Some(format!(
-                "the best spot explains pass {} only weakly (match z {:.1} < {MIN_EVENT_Z}); treat it as a guess.",
+            rep.doubt(Code::WeakFit, format!(
+                "the best spot explains pass {} only weakly (match z {:.1} < {MIN_EVENT_Z}).",
                 i + 1,
                 w.z
             ));
         }
         _ if nationwide && nationwide::independent_passes(&used, &best.events.iter().enumerate().filter(explained).map(|(i, _)| i).collect::<Vec<_>>()) < 2 => {
-            rep.status = Status::Inconclusive;
-            rep.message = Some(
-                "without --near only an answer matched by two or more separate passes is trusted, and here one pass (or two at the same moment) matched; treat the location as a guess and add --near to confirm it.".into(),
+            rep.doubt(
+                Code::SinglePass,
+                "without --near only an answer matched by two or more separate passes is trusted, and here one pass (or two at the same moment) matched. Say roughly where it was recorded to confirm it.",
             );
         }
         _ => rep.status = Status::Found,
     }
-    let shifts = decoy::shifts(&prior, rep.duration_s, window, &cache);
-    if !shifts.is_empty() {
+    if rep.status == Status::Found {
+        let shifts = decoy::shifts(&prior, rep.duration_s, window, &cache, decoy::REGIONAL_SHIFTS);
         ui.step("decoys", 0.8, "Checking the match beats chance: same search against flights from other times...");
-    }
-    let mut search_decoy = |d: f64| -> Result<Option<f64>> {
-        let decoy_tracks = load_tracks(&cache, &area, (window.0 + d, window.1 + d))?;
-        if decoy_tracks.is_empty() {
-            return Ok(None);
-        }
-        let mut pd = p.clone();
-        pd.assoc.t_start_prior = (prior.lo + d, prior.hi + d);
-        let (r, _) = search_dropping_weakest(&audio, events.clone(), &decoy_tracks, &area, dem.as_ref(), &cfg, &pd)?;
-        Ok(r.ranked.first().map(|c| c.score))
-    };
-    rep.decoy = decoy::check(best.score, &shifts, &mut search_decoy)?;
-    // Without --near the area itself came from a nationwide max, so the decoy needs the nationwide margin too.
-    let decoy_margin = if nationwide { AMBIGUITY_MARGIN } else { 0.0 };
-    if let (Status::Found, Some(d)) = (rep.status, &rep.decoy)
-        && !d.passed_by(decoy_margin)
-    {
-        rep.status = Status::Inconclusive;
-        rep.message = Some(format!(
-            "flights logged {:.0} min away from the given start explain these passes as well as the best match does, so the match may be chance; treat the location as a guess, and narrow --start or --near if you can.",
-            d.shifts_s.iter().map(|s| s.abs()).fold(0.0, f64::max) / 60.0
-        ));
+        let mut search_decoy = |d: f64| -> Result<Outcome> {
+            let decoy_tracks = load_tracks(&cache, &area, (window.0 + d, window.1 + d))?;
+            if (decoy_tracks.len() as f64) < decoy::MIN_TRAFFIC * tracks.len() as f64 {
+                return Ok(Outcome::Skipped);
+            }
+            let mut pd = p.clone();
+            pd.assoc.t_start_prior = (prior.lo + d, prior.hi + d);
+            let (r, _) = search_dropping_weakest(&audio, events.clone(), &decoy_tracks, &area, dem.as_ref(), &cfg, &pd)?;
+            Ok(Outcome::Searched(r.ranked.first().map(|c| c.score)))
+        };
+        rep.decoy = decoy::check(best.score, &shifts, decoy::REGIONAL, true, &mut search_decoy)?;
+        judge(rep, nationwide);
     }
 
     let dir = req.out.clone().unwrap_or_else(|| default_out(req));
@@ -205,10 +194,41 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     results::write(&dir, &inp)
 }
 
-fn stop(rep: &mut Report, msg: &str) -> Result<()> {
-    rep.status = Status::Inconclusive;
-    rep.message = Some(msg.to_string());
+fn stop(rep: &mut Report, code: Code, msg: &str) -> Result<()> {
+    rep.doubt(code, msg);
     Ok(())
+}
+
+/// Withholds a found answer that the decoys did not show to be better than chance.
+fn judge(rep: &mut Report, nationwide: bool) {
+    let d = rep.decoy.as_ref();
+    let verdict = d.map_or(Verdict::Unchecked, |d| d.verdict());
+    let (n, beaten) = d.map_or((0, 0), |d| (d.compared, d.beaten_by));
+    // Without --near the area itself came from a nationwide max, so the decoys must clear its margin too.
+    let close = nationwide && d.is_some_and(|d| !d.passed_by(AMBIGUITY_MARGIN));
+    let check = d.map(|d| Check {
+        name: "chance".into(),
+        passed: verdict == Verdict::Pass && !close,
+        value: d.p_chance,
+        threshold: decoy::MAX_P_CHANCE,
+        message: format!("The same search was run against flights from {n} other times; {beaten} matched the recording at least as well."),
+    });
+    rep.checks.extend(check);
+    match verdict {
+        Verdict::Pass if !close => {}
+        Verdict::Unchecked if !close => rep.doubt(
+            Code::Unchecked,
+            format!("only {n} searches against flights from other times could be made, too few to rule out a chance match."),
+        ),
+        _ if beaten == 0 => rep.doubt(
+            Code::ChanceMatch,
+            "flights from another time explain these passes nearly as well as the best match does, so the match may be chance.",
+        ),
+        _ => rep.doubt(
+            Code::ChanceMatch,
+            format!("flights from {beaten} of {n} other times explain these passes as well as the best match does, so the match may be chance."),
+        ),
+    }
 }
 
 fn default_out(req: &LocateRequest) -> PathBuf {
