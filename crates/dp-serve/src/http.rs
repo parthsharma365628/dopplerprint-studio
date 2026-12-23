@@ -5,7 +5,9 @@
 //! - `POST /api/jobs` raw audio body, `X-Filename`, `X-Locate: <percent-encoded JobForm JSON>` → 202 Job
 //! - `GET  /api/jobs/{id}` → Job (job.json plus `files: {html,geojson,json → url}` and `ahead`)
 //! - `POST /api/jobs/{id}/rerun` JobForm JSON → 202 Job, a new job on the same audio
-//! - `GET  /api/jobs/{id}/files/{html|geojson|json}`
+//! - `GET  /api/jobs/{id}/files/{html|geojson|json|gpkg|spectrogram}`
+//! - `GET  /api/jobs/{id}/audio` → the uploaded recording
+//! - `DELETE /api/jobs/{id}` → 200, removes the recording and its results; 409 while it is being analysed
 
 use crate::jobs::{Job, JobForm, Queue, State, Store, now};
 use crate::assets;
@@ -41,7 +43,7 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
     if method == Method::Get
         && let Some((body, ctype)) = assets::get(path.trim_start_matches('/'))
     {
-        return Response::from_data(body.as_bytes())
+        return Response::from_data(body)
             .with_header(h("Content-Type", ctype))
             .with_header(h("Content-Security-Policy", assets::APP_CSP))
             .with_header(h("X-Content-Type-Options", "nosniff"))
@@ -57,6 +59,8 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
             None => not_found(),
         },
         (Method::Post, ["api", "jobs", id, "rerun"]) => rerun(ctx, req, id),
+        (Method::Delete, ["api", "jobs", id]) => delete(ctx, id),
+        (Method::Get, ["api", "jobs", id, "audio"]) => audio(ctx, id),
         (Method::Get, ["api", "jobs", id, "files", kind]) => file(ctx, id, kind),
         (Method::Get | Method::Post, _) => not_found(),
         _ => error(405, "Method not allowed."),
@@ -135,6 +139,26 @@ fn enqueue(ctx: &Ctx, mut job: Job) -> Resp {
     respond_json(202, &view(ctx, &job))
 }
 
+/// Cross-origin DELETE needs a CORS preflight, which is never granted.
+fn delete(ctx: &Ctx, id: &str) -> Resp {
+    let Some(job) = ctx.store.load(id) else { return not_found() };
+    // A queued job leaves the queue first, so the worker can't pick it up half deleted.
+    if job.state != State::Done && !ctx.queue.remove(id) {
+        return error(409, "This recording is being analysed. Wait for it to finish, then delete it.");
+    }
+    ctx.store.discard(id);
+    ok(json!({ "deleted": id }))
+}
+
+fn audio(ctx: &Ctx, id: &str) -> Resp {
+    let Some(job) = ctx.store.load(id) else { return not_found() };
+    let Ok(f) = std::fs::File::open(ctx.store.dir(id).join(&job.audio)) else { return not_found() };
+    Response::from_file(f)
+        .with_header(h("Content-Type", "application/octet-stream"))
+        .with_header(h("X-Content-Type-Options", "nosniff"))
+        .boxed()
+}
+
 fn file(ctx: &Ctx, id: &str, kind: &str) -> Resp {
     let Some(job) = ctx.store.load(id) else { return not_found() };
     let Some(path) = ctx.store.artifact(&job, kind) else { return not_found() };
@@ -142,6 +166,7 @@ fn file(ctx: &Ctx, id: &str, kind: &str) -> Resp {
     let ctype = match kind {
         "html" => "text/html; charset=utf-8",
         "geojson" => "application/geo+json",
+        "gpkg" => "application/geopackage+sqlite3",
         _ => "application/json",
     };
     let resp = Response::from_file(f).with_header(h("Content-Type", ctype)).boxed();
@@ -165,12 +190,13 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
 
 fn view(ctx: &Ctx, job: &Job) -> Value {
     let mut v = serde_json::to_value(job).unwrap_or(Value::Null);
-    let files: serde_json::Map<String, Value> = ["html", "geojson", "json"]
+    let files: serde_json::Map<String, Value> = ["html", "geojson", "json", "gpkg", "spectrogram"]
         .into_iter()
         .filter(|k| ctx.store.artifact(job, k).is_some())
         .map(|k| (k.to_string(), json!(format!("/api/jobs/{}/files/{k}", job.id))))
         .collect();
     v["files"] = Value::Object(files);
+    v["audio_url"] = json!(format!("/api/jobs/{}/audio", job.id));
     v["ahead"] = json!(ctx.queue.ahead_of(&job.id));
     if let Some(o) = v.get_mut("outcome").and_then(Value::as_object_mut) {
         for k in ["html", "geojson", "json", "result"] {

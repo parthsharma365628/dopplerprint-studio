@@ -30,6 +30,14 @@ impl Queue {
         }
     }
 
+    /// Takes a waiting job out of the queue; false when it wasn't waiting.
+    pub fn remove(&self, id: &str) -> bool {
+        let mut ids = self.ids.lock().unwrap();
+        let n = ids.len();
+        ids.retain(|q| q != id);
+        ids.len() < n
+    }
+
     /// Number of jobs waiting ahead of `id`, or `None` if it isn't queued.
     pub fn ahead_of(&self, id: &str) -> Option<usize> {
         self.ids.lock().unwrap().iter().position(|q| q == id)

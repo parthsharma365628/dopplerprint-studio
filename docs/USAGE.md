@@ -98,6 +98,7 @@ Files go to `./dopplerprint-results/<name>/` (`--out` to change):
 | `result.html` | Single-file map: score heatmap, candidate spots, tracks, passes and the spectrogram |
 | `result.geojson` | Cells, candidates, tracks and passes (WGS84) |
 | `result.gpkg` | The same layers for QGIS, styled (docs/GEO.md) |
+| `spectrogram.json` | The spectrogram image and its axes, for the web app |
 | `result.json` | The report |
 
 Exit codes: 0 found, 1 error, 2 needs input (a missing time or place, or a download to confirm), 3
@@ -122,8 +123,8 @@ This opens a local page at `http://127.0.0.1:8737/` that runs the same pipeline 
 recording on it, say when it started (a rough time is fine; widen "give or take" to match) and roughly where.
 Then press **Locate**. The page shows progress (including any ADS-B download) and then the result: the best
 location and its confidence level, the mirror solution if one scores nearly as well, the aircraft it matched,
-the `result.html` map, and GeoJSON/JSON downloads. If the time or place is missing, the page marks the field.
-Fill it in and press **Run again**; the recording doesn't have to be uploaded again.
+the flyover replayed on a map, and downloads ([WEB.md](WEB.md)). If the time or place is missing, the page marks the field.
+Fill it in and press **Locate** again; the recording doesn't have to be uploaded again.
 
 The page can't ask the yes/no download question, so starting the server counts as the yes: a missing ADS-B
 day is downloaded into the [cache](#cache) unless that would pass `--max-cache-gb`.

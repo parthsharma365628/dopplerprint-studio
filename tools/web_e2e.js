@@ -1,0 +1,91 @@
+// Drives the site in a real browser against the real engine, through every HTTP endpoint.
+//
+//   cargo run --release -p dp-cli --example web_samples -- /tmp/samples /tmp/dp-cache
+//   dopplerprint serve --port 8077 --cache /tmp/dp-cache --jobs /tmp/dp-jobs --allow-download false
+//   node tools/web_e2e.js http://localhost:8077/ /tmp/samples/one-pass/recording.wav [<screenshot dir>]     (needs playwright)
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+
+const [, , U, WAV, SHOTS] = process.argv;
+
+(async () => {
+  const b = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"] });
+  const p = await b.newPage({ viewport: { width: 1440, height: 900 }, timezoneId: "America/New_York" });
+  const hits = new Set(), errors = [];
+  p.on("request", (r) => {
+    const u = new URL(r.url());
+    if (u.pathname.startsWith("/api/")) hits.add(`${r.method()} ${u.pathname.replace(/[0-9a-f]{12}-[0-9a-f]{6}/, "{id}")}`);
+  });
+  p.on("pageerror", (e) => errors.push(e.message));
+  const shot = (name) => SHOTS && p.screenshot({ path: `${SHOTS}/${name}.png` });
+
+  // The player falls back to a silent clock, so look at the audio element itself.
+  await p.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () { globalThis.sound = this; return play.call(this); };
+  });
+  await p.goto(`${U}#new`);
+  await p.waitForSelector("#start");
+  await p.waitForTimeout(1500);
+  await p.setInputFiles("#file", WAV);
+  await p.fill("#near", "40.4246, -83.2120");
+  await p.selectOption("#radius", "5");
+  await p.fill("#start", "2026-09-08T09:23:30");
+  await p.selectOption("#tol", "60");
+  await p.click("#submit");
+  await p.waitForSelector(".steps", { timeout: 15000 });
+  await p.waitForTimeout(1200);
+  await shot("e-run");
+  await p.waitForSelector(".coords", { timeout: 60000 });
+  await p.waitForTimeout(2500);
+  await shot("e-found");
+  const at = (await p.textContent(".coords")).split(",").map(Number);
+  assert.ok(Math.hypot(at[0] - 40.4126, at[1] + 83.201) < 0.003, `found ${at}`);
+  const files = await p.$$eval(".links a", (a) => Promise.all(a.map(async (x) => [x.textContent, (await fetch(x.href)).status])));
+  for (const [name, status] of files) assert.equal(status, 200, name);
+  assert.equal(files.length, 5, String(files));
+
+  await p.click("#play");
+  await p.waitForTimeout(1500);
+  const heard = await p.evaluate(() => ({ at: globalThis.sound?.currentTime, error: globalThis.sound?.error?.message ?? null }));
+  assert.ok(heard.at > 0.5 && !heard.error, `a job's own recording must play: ${JSON.stringify(heard)}`);
+  await p.click("#play");
+
+  await p.click("text=Change details and run again");
+  await p.waitForTimeout(1000);
+  assert.equal(await p.inputValue("#start"), "2026-09-08T09:23:30");
+  await p.fill("#start", "2026-09-08T10:23:30");
+  await p.click("#submit");
+  await p.waitForSelector('h1:has-text("Can\'t tell")', { timeout: 60000 });
+  await p.waitForTimeout(1500);
+  await shot("e-inconclusive");
+  assert.equal(await p.$(".pin-best"), null, "an inconclusive result must not show an answer pin");
+  await p.click("#considered summary");
+  assert.match(await p.textContent("#considered"), /Turned down: [\d.]+, -[\d.]+|nothing to show on the map/);
+  assert.equal(await p.$(".pin-best"), null, "opening what it considered must not create an answer");
+
+  await p.click("text=Change details and run again");
+  await p.waitForTimeout(800);
+  await p.fill("#start", "");
+  await p.click("#submit");
+  await p.waitForSelector("fieldset.need", { timeout: 30000 });
+  await p.waitForTimeout(800);
+  await shot("e-needs");
+
+  await p.goto(`${U}#recordings`);
+  await p.waitForSelector(".jobs");
+  await p.waitForTimeout(500);
+  await shot("e-list");
+  const before = (await p.$$(".jobs li")).length;
+  await p.click(".jobs .plain");
+  await p.click("dialog .danger");
+  await p.waitForTimeout(800);
+  assert.equal((await p.$$(".jobs li")).length, before - 1);
+
+  const want = ["DELETE /api/jobs/{id}", "GET /api/info", "GET /api/jobs", "GET /api/jobs/{id}", "GET /api/jobs/{id}/audio",
+    ...["geojson", "gpkg", "html", "json", "spectrogram"].map((k) => `GET /api/jobs/{id}/files/${k}`), "POST /api/jobs", "POST /api/jobs/{id}/rerun"];
+  assert.deepEqual([...hits].sort(), want.sort());
+  assert.deepEqual(errors, []);
+  console.log(`ok: ${want.length} endpoints used, answer ${at}`);
+  await b.close();
+})().catch((e) => { console.error(e); process.exit(1); });
