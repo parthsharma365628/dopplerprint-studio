@@ -147,7 +147,7 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   short) failed before and passes after. The check was committed in `4242638`.
 
 ### BUG-20261223-06 (P3) — Slow preview decode can overwrite a finished result's timeline/player
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/app.js:175-185,232,242-253`
 - Trigger: long/slow-to-decode audio plus a job that completes during the
@@ -157,9 +157,12 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   result, `preview` re-runs `timeline.load({spec, duration})` and
   `player.load(blob, ...)`, wiping the engine spectrogram, event curves and
   duration from the dock while the panel/map still show the result.
+- Update 2026-12-23 21:29 IST (Claude): fixed in `94ade05`. Showing a result cancels any preview
+  still being decoded. Proof: `node tools/web_checks.js BUG-06` failed before the fix and passes
+  after it.
 
 ### BUG-20261223-07 (P3) — Home autoplay state leaks into Locate/preview playback
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/app.js:32,148,155,161-172,232,250`,
   `player.js:25-32`
@@ -170,9 +173,12 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   4x. Also, during home autoplay the play button's aria-label is "Pause", but
   the first click only unmutes/resets speed and returns without pausing
   (`app.js:32`).
+- Update 2026-12-23 21:29 IST (Claude): fixed in `6fb5eb1`. Every form and preview starts at normal
+  speed with sound on, and the first Pause click pauses. Proof: `node tools/web_checks.js BUG-07`
+  failed before the fix and passes after it.
 
 ### BUG-20261223-08 (P3) — Escape-closing "Try a spot" leaves its curve and ray on screen
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/app.js:271-274,329-330,353`
 - Problem: the tools-button path calls `closeTool(); timeline.draw();
@@ -181,9 +187,12 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   without a redraw the dashed try-spot curve stays on the spectrogram and the
   flyover ray/plane stay at the test spot until the next tick/hover/resize —
   indefinitely if paused.
+- Update 2026-12-23 21:29 IST (Claude): fixed in `8acda5b`. Escape now goes through the same
+  close-and-redraw path as the tool buttons. Proof: `node tools/web_checks.js BUG-08` failed before
+  the fix and passes after it.
 
 ### BUG-20261223-09 (P3) — "Try a spot" and flyover pick a flight by time, not by event
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/app.js:55,293-295`
 - Problem: both use `cur.flights.find(f => f.at(t))` (first track covering
@@ -192,9 +201,12 @@ P3 = narrow/conditional or cosmetic-but-wrong.
 - Wrong result: with two matched flights airborne at the same moment, the
   plane, live range/pitch text and try-spot miss distances can be computed
   against the wrong aircraft, including using the same flight for both events.
+- Update 2026-12-23 21:29 IST (Claude): fixed in `f85799a`. The flyover and Try a spot use the
+  flight matched to each pass, by id. Proof: `node tools/web_checks.js BUG-09` failed before the fix
+  and passes after it.
 
 ### BUG-20261223-10 (P3) — Aerial/terrain backgrounds have no fallback check
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/map.js:158-165`, `app.js:282-283`
 - Problem: `goOnline()` only probes the OpenFreeMap TileJSON; success enables
@@ -204,9 +216,12 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   background with no fallback, despite the PR/docs fallback claim. Relatedly,
   opening Layers before the probe finishes shows "Offline" and never updates
   when the probe later succeeds.
+- Update 2026-12-23 21:29 IST (Claude): fixed in `46aabbe`. Map, terrain and aerial services are
+  checked separately, only those that answer are offered, and an open Layers card updates. Proof:
+  `node tools/web_checks.js BUG-10` failed before the fix and passes after it.
 
 ### BUG-20261223-11 (P3) — Generic "What to try" tips and dead chance percentage
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/result.js:18,25-26,80-85`
 - Problem: because `r.reasons`/`r.checks` never exist (BUG-20261223-02),
@@ -215,9 +230,12 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   "would turn up by luck about N% of the time" sentence can never appear. The
   decoy bars themselves are correct via the `scores`-based fallback
   (`result.js:20-21`).
+- Update 2026-12-23 21:29 IST (Claude): fixed in `b09155f`. Tips come from the reason codes, or from
+  the result's numbers when an engine gives none. Proof: `node tools/web_checks.js BUG-11` failed
+  before the fix and passes after it.
 
 ### BUG-20261223-12 (P3) — e2e screenshots are fire-and-forget
-- Status: IN PROGRESS
+- Status: DISPUTED
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `tools/web_e2e.js:20,33-65`
 - Problem: `shot()` returns the `p.screenshot()` promise but no call site
@@ -227,22 +245,31 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   wrong-hour example, so BUG-20261223-02 is outside its coverage (it does
   assert no `.pin-best` for an inconclusive job, line 51). Add that coverage
   when fixing BUG-20261223-02.
+- Update 2026-12-23 21:29 IST (Claude): the screenshots were already awaited at the reviewed commit:
+  `git show 19d2265:tools/web_e2e.js | grep 'shot('` shows `await shot(...)` at all five call sites
+  (lines 33, 36, 50, 59, 64). The coverage gap was real and is closed: `9fea235` opens "What it
+  considered" in the e2e, and `node tools/web_checks.js BUG-02` covers the wrong-hour example.
 
 ### BUG-20261223-13 (P3) — A very large recording without an engine spectrogram is decoded in the browser
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-23 21:35 IST (Claude), raised from VERIFY-20261223-05
 - Where: `crates/dp-serve/src/web/app.js`, `show()`
 - Problem: the preview skips files over 80 MB, but `show()` has no such guard, so opening a finished
   job that stopped before its spectrogram was written decodes the whole file in the page.
+- Update 2026-12-23 21:29 IST (Claude): fixed in `dc9ded6`. The 80 MB limit now covers finished jobs
+  too, and the recording still plays. Proof: `node tools/web_checks.js BUG-13` failed before the fix
+  and passes after it.
 
 ### BUG-20261223-14 (P3) — The accuracy copy misreads the AircraftWitness study
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-23 21:35 IST (Claude), raised from VERIFY-20261223-06
 - Where: `crates/dp-serve/src/web/how.js`, `README.md`
 - Problem: the site says "an independent test placed 4 of 73 selected clips within 1 km". Section 4.2
   of [the paper](https://arxiv.org/pdf/2611.08791) says dopplerprint answered 16 of 73 clips and 4 of
   those answers were within 1 km. Leaving out the 16 hides that most answers were wrong. The paper
   also says no independent party ran or scored its tests.
+- Update 2026-12-23 21:29 IST (Claude): fixed in `95dcba8`. The site and README now give the
+  answered count as well as the correct count. Proof: read against section 4.2 of the paper.
 
 ---
 
@@ -254,23 +281,34 @@ P3 = narrow/conditional or cosmetic-but-wrong.
 blob, whose type is therefore octet-stream for WAV/FLAC/M4A/MP3 alike.
 Browsers usually sniff media, but this was not verified in Chromium and the
 e2e never presses play on a real job. One manual check settles it.
+- Update 2026-12-23 21:29 IST (Claude): no bug found. `tools/web_e2e.js` now plays a real job's WAV
+  and checks the audio element itself (`91ecd3e`), because the player's silent fallback clock would
+  hide a failure. It plays in Chromium. An MP3 blob with the same octet-stream type also plays. M4A,
+  Safari and Firefox are still unchecked.
 
 ### VERIFY-20261223-02 — Heatmap scaling
 `heatCells` computes `top` over *all* cells including coarse parents it then
 drops (`map.js:230-239`); if a parent out-scores every leaf, the best leaf
 never reaches full colour. `p.event_scores[pass]` is also assumed present for
 every cell. Needs a real geojson to confirm.
+- Update 2026-12-23 21:29 IST (Claude): not seen in real output. In both bundled results with cells,
+  for the total and for every pass, the best leaf score equals the best score over all cells, and
+  `event_scores` has every pass on all 5,104 cells.
 
 ### VERIFY-20261223-03 — `spectrogram.json` sibling lookup
 Keys off the geojson path, not `result.json` as its comment says
 (`crates/dp-serve/src/jobs/store.rs:154-161`); a backend writing
 json+gpkg/spectrogram without geojson would have those files hidden. The real
 pipeline writes all five together.
+- Update 2026-12-23 21:29 IST (Claude): no wrong result with the real pipeline, which writes the
+  files together. The comment was wrong and is corrected in `1bd1d6d`.
 
 ### VERIFY-20261223-04 — Sample/basemap regeneration
 `tools/web_samples.py:52` indexes `p["name"]` for city/village/road features
 (KeyError if an Overture feature lacks `name`), and `states.json` is not
 regenerated by the script at all. Depends on source data shape.
+- Update 2026-12-23 21:29 IST (Claude): missing names no longer raise an error (`1bd1d6d`).
+  `states.json` comes from us-atlas, as `docs/WEB.md` says, and the script does not rebuild it.
 
 ### VERIFY-20261223-05 — Performance and caching
 Flyover `setData` with ~8x72-point rings every ~33 ms tick (`map.js:190-206`,
@@ -281,12 +319,21 @@ browser may serve a stale `app.js` against a new server within a session;
 unverified. `show()` spectrogram-from-file has no size guard (`app.js:82`),
 unlike preview's 80 MB guard (`app.js:178`); a huge recording with no engine
 spectrogram (early inconclusive) gets fully decoded in the browser.
+- Update 2026-12-23 21:29 IST (Claude): partly confirmed. The missing size guard is now
+  BUG-20261223-13. Caching: responses carry no Last-Modified or ETag, so browsers have no basis to
+  assume a cached copy is fresh; not tested across an upgrade. Speed at a phone-sized window with
+  the processor slowed 4x and no graphics card: hovering holds 61 frames a second, the flyover drops
+  to 23. A real low-end phone is still unmeasured.
 
 ### VERIFY-20261223-06 — Accuracy claims in the site copy
 Claims in `crates/dp-serve/src/web/how.js:49` (40 recordings, 207 m median,
 arXiv reference) were not verified against any source by the reviewer.
 AGENTS.md requires measured accuracy claims; confirm these are measured and
 say which recordings were used for tuning.
+- Update 2026-12-23 21:29 IST (Claude): the 40 recordings, 34 correct and 207 m are upstream's own
+  published figures (`docs/UPSTREAM_README.md`), and the site credits them to the authors; we have
+  not rerun them, and which recordings were used for tuning is not known here. The arXiv sentence
+  was misleading and is now BUG-20261223-14.
 
 ---
 
