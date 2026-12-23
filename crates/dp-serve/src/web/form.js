@@ -37,7 +37,7 @@ export class LocateForm extends EventTarget {
   }
 
   mounted() {
-    if (!this.ready) { fillZones($("tz")); this.ready = true; }
+    if (!this.ready) { fillZones($("tz")); this.zone = $("tz").value; this.ready = true; }
     this.hints();
   }
 
@@ -85,9 +85,10 @@ export class LocateForm extends EventTarget {
     const f = job.form;
     this.file = null; this.reuse = job.id;
     this.show(job.file_name, "Already uploaded");
+    $("start").value = ""; $("tz").value = this.zone;
     if (f.start) fromIso(f.start, $("start"), $("tz"));
     const add = (id, v, t) => { const s = $(id); if (v != null && ![...s.options].some((o) => o.value === String(v))) s.append(new Option(t, v)); s.value = v ?? ""; };
-    if (f.tolerance_s != null) add("tol", f.tolerance_s, `${f.tolerance_s} seconds`);
+    add("tol", f.tolerance_s ?? 120, `${f.tolerance_s} seconds`);
     add("radius", f.radius_km, `${f.radius_km} km`);
     $("near").value = f.near || "";
     this.need(job.outcome?.needs || []);
