@@ -12,8 +12,9 @@ use super::inputs::{given_start, registrations, resolve_area, start_prior, terra
 use super::nationwide;
 use super::place::Area;
 use super::posterior;
-use super::report::{Check, Clock, Code, MIN_EVENT_Z, Report, Status, alternatives, location, matched};
+use super::report::{Check, Clock, Code, MIN_EVENT_Z, PassesFrom, Report, Status, alternatives, location, matched};
 use super::results::{self, ResultInput};
+use super::tracing::Heard;
 use super::ui::Ui;
 use super::weather::{describe_used, model_atmosphere};
 use super::when::{fmt_utc, StartPrior};
@@ -58,7 +59,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let near = req.near.is_some().then(|| resolve_area(req, &cache, ui)).transpose()?;
     rep.area = near.clone();
 
-    let mut dcfg = DiscoverConfig::default();
+    let mut dcfg = req.tuning.as_ref().map_or_else(|| Ok(DiscoverConfig::default()), |t| t.config())?;
     dcfg.front.mains_hz = req.mains_hz.or(dcfg.front.mains_hz);
     ui.step("audio", 0.05, &format!("Reading {}...", req.audio.display()));
     let (audio, _) = audio::decode_band(&req.audio, dcfg.front.f_max)?;
@@ -68,12 +69,22 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
 
     ui.step("passes", 0.15, "Listening for aircraft passes...");
     let spec = dcfg.front.spectrogram(&audio);
-    let events = discover_refined(&audio, &spec, &dcfg);
+    let tuned = req.tuning.as_ref().is_some_and(|t| !t.is_default());
+    rep.passes_from = if req.passes.is_some() { PassesFrom::Edited } else if tuned { PassesFrom::Tuned } else { PassesFrom::Engine };
+    let heard = Heard { audio, spec, cfg: dcfg, tuning: req.tuning.clone().unwrap_or_default() };
+    let events = match &req.passes {
+        Some(p) => heard.events(p)?,
+        None => discover_refined(&heard.audio, &heard.spec, &heard.cfg),
+    };
+    let Heard { audio, spec, .. } = heard;
     rep.events_found = events.len();
     if events.is_empty() {
         return stop(rep, Code::NoPasses, "no aircraft pass found in the audio; dopplerprint needs at least one propeller or helicopter tone that drops in pitch as it goes by.");
     }
-    let events: Vec<Event> = select(&events, req.max_events).into_iter().map(|i| events[i].clone()).collect();
+    let events: Vec<Event> = match req.passes {
+        Some(_) => events,
+        None => select(&events, req.max_events).into_iter().map(|i| events[i].clone()).collect(),
+    };
 
     let window = (prior.lo - TRACK_MARGIN_S, prior.hi + rep.duration_s + TRACK_MARGIN_S);
     let fo = FetchOptions { offline: req.offline, yes: req.yes, keep_raw: req.keep_raw, max_cache_gb: req.max_cache_gb };

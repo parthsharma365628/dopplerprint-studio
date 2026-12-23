@@ -8,6 +8,7 @@ import { fromEngine, fromFile } from "./spectrum.js";
 import { LocateForm } from "./form.js";
 import { resultPanel, answer, guess } from "./result.js";
 import { howPage } from "./how.js";
+import { TraceView } from "./trace.js";
 import { STATUS, STAGES, metresText, sentence } from "./explain.js";
 
 const SAMPLES = [
@@ -22,6 +23,7 @@ const map = new ChartMap($("map"));
 const timeline = new Timeline($("spectrum"), $("scrub"));
 const player = new Player();
 const form = new LocateForm();
+const tracer = new TraceView($("trace"));
 let engine = null;      // /api/info, or null when the page has no engine behind it
 let cur = null;         // what is on the map: {result, geojson, flights, mic, ground, ...}
 let route = 0;          // bumps on every navigation; stale async work compares and stops
@@ -47,7 +49,7 @@ player.addEventListener("tick", () => {
   $("time").textContent = `${clock(player.t)} / ${clock(player.dur)}`;
   if (player.playing && performance.now() - drawn < 30) return;
   drawn = performance.now();
-  timeline.at(player.t);
+  timeline.at(player.t); tracer.at(player.t);
   flyNow();
 });
 
@@ -265,6 +267,39 @@ async function finish(job, mine) {
   await ready;
 }
 
+/** The curve viewer, for a finished recording or a bundled example. */
+async function curves(id, mine) {
+  map.clear(); cur = null; closeTool(); $("legend").hidden = true; timeline.load({}); player.load(null, 0);
+  const sample = /^example-(.+)$/.exec(id)?.[1], s = SAMPLES.find((x) => x.id === sample);
+  if (sample && !s) { location.hash = "home"; return; }
+  let sound, open;
+  if (s) {
+    sound = `samples/${s.audio}.mp3`;
+    open = { title: `Example: ${s.title.toLowerCase()}`, back: `#example-${s.id}`, trace: await api.loadSample(`${s.audio}-trace`) };
+  } else {
+    const job = await api.getJob(id);
+    if (mine !== route) return;
+    if (job.state !== "done") { location.hash = `job-${id}`; return; }
+    sound = job.audio_url; tracedJob = job;
+    open = { title: job.file_name, back: `#job-${id}`, attempt: job.attempt, settings: job.form.settings || null, passes: job.form.passes || null,
+      blocked: job.outcome.status === "needs_input" ? "This recording still needs a time or place. Add those first." : "",
+      ask: { trace: (x) => api.trace(id, x), fit: (x, points, snap) => api.fitCurve(id, x, points, snap) } };
+  }
+  if (mine !== route) return;
+  panel(tracer.panel);
+  const blob = api.audioBlob(sound).catch(() => null);
+  if (!(await tracer.open(open))) return;
+  const b = await blob;
+  if (mine === route) player.load(b, tracer.trace.duration_s);
+}
+let tracedJob = null;
+tracer.addEventListener("seek", (e) => player.seek(e.detail));
+tracer.addEventListener("search", async ({ detail }) => {
+  const { start, tolerance_s, near, radius_km } = tracedJob.form;
+  try { location.hash = `job-${(await api.rerun(tracedJob.id, { start, tolerance_s, near, radius_km, ...detail })).id}`; }
+  catch (e) { toast(e.message); }
+});
+
 async function recordings(mine) {
   if (!engine) { panel(h("h1", {}, "My recordings"), h("p", {}, "Recordings you locate are kept on your own computer. This page has no engine behind it, so there is nothing to list."), h("h2", {}, "Examples"), examples()); return; }
   const jobs = await api.jobs();
@@ -365,19 +400,20 @@ addEventListener("drop", (e) => {
   if (!f) return;
   if (!form.el.isConnected) { form.reuse = null; location.hash = "new"; setTimeout(() => form.choose(f), 50); } else form.choose(f);
 });
-addEventListener("keydown", (e) => { if (e.key === " " && !e.target.closest("button,a,input,select,textarea,summary")) { e.preventDefault(); $("play").click(); } if (e.key === "Escape") { if (!$("how").hidden) location.hash = "home"; else dropTool(); } });
+addEventListener("keydown", (e) => { if (e.key === " " && !e.target.closest("button,a,input,select,textarea,summary")) { e.preventDefault(); $("play").click(); } if (e.key === "Escape") { if (!$("how").hidden) location.hash = "home"; else if (tracer.pen) tracer.drawing(false); else dropTool(); } });
 
 async function go() {
   const mine = ++route, name = location.hash.slice(1) || "home", [view, ...rest] = name.split("-"), id = rest.join("-");
   player.pause(); normal(); $("live").textContent = "";
   document.querySelectorAll("nav a").forEach((a) => { if (a.hash === `#${name}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-  $("how").hidden = view !== "how"; document.body.dataset.view = view;
+  $("how").hidden = view !== "how"; $("trace").hidden = view !== "trace"; tracer.close(); document.body.dataset.view = view;
   if (view === "how") { $("how").replaceChildren(...howPage({ close: () => { location.hash = "home"; } })); $("how").scrollTop = 0; return; }
   try {
     if (view === "new") newForm(mine);
     else if (view === "recordings") await recordings(mine);
     else if (view === "example") await example(id, mine);
     else if (view === "job") await openJob(id, mine);
+    else if (view === "trace") await curves(id, mine);
     else if (view === "again") { const job = await api.getJob(id); if (mine === route) newForm(mine, job); }
     else await home(mine);
   } catch (e) {

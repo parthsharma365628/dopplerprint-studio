@@ -1,10 +1,14 @@
 //! `dopplerprint serve`'s real backend: one `dp_core::app::locate` call per job, its report mapped to the page.
 
 use std::cell::Cell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
+use anyhow::Context;
+use dp_core::app::tracing::{Heard, Tuning};
 use dp_core::app::{self, Report, Ui};
 use dp_serve::{Aircraft, LocateBackend, LocateOutcome, LocateRequest, Location, Progress, Status, Summary};
+use serde_json::Value;
 
 pub struct AppBackend {
     /// Stands in for the CLI's y/N download question, which the page can't ask.
@@ -12,9 +16,40 @@ pub struct AppBackend {
     pub cache: Option<PathBuf>,
     pub max_cache_gb: f64,
     pub config: Option<PathBuf>,
+    pub last: Mutex<Option<(PathBuf, Arc<Heard>)>>,
+}
+
+impl AppBackend {
+    /// The recording as heard under `settings`; the last one is kept, since each edit asks again.
+    fn heard(&self, audio: &Path, settings: &Value) -> anyhow::Result<Arc<Heard>> {
+        let tuning: Tuning = parse(settings, "settings")?.unwrap_or_default();
+        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((path, h)) = &*last
+            && path == audio
+            && h.tuning == tuning
+        {
+            return Ok(h.clone());
+        }
+        let h = Arc::new(Heard::load(audio, &tuning)?);
+        *last = Some((audio.to_path_buf(), h.clone()));
+        Ok(h)
+    }
+}
+
+fn parse<T: serde::de::DeserializeOwned>(v: &Value, what: &str) -> anyhow::Result<Option<T>> {
+    serde_json::from_value(v.clone()).with_context(|| format!("The {what} aren't in a form the engine can read"))
 }
 
 impl LocateBackend for AppBackend {
+    fn trace(&self, audio: &Path, settings: &Value) -> anyhow::Result<Value> {
+        Ok(self.heard(audio, settings)?.trace(app::LocateRequest::default().max_events))
+    }
+
+    fn fit(&self, audio: &Path, settings: &Value, draw: &Value) -> anyhow::Result<Value> {
+        let points: Vec<[f64; 2]> = parse(&draw["points"], "points")?.unwrap_or_default();
+        self.heard(audio, settings)?.fit(&points, draw["snap"].as_bool().unwrap_or(true))
+    }
+
     fn locate(&self, req: LocateRequest, progress: &dyn Fn(Progress)) -> anyhow::Result<LocateOutcome> {
         let app_req = app::LocateRequest {
             audio: req.audio.clone(),
@@ -26,6 +61,8 @@ impl LocateBackend for AppBackend {
             out: Some(req.out_dir.clone()),
             config: self.config.clone(),
             max_cache_gb: self.max_cache_gb,
+            tuning: parse(&req.options.settings.clone().unwrap_or_default(), "settings")?,
+            passes: parse(&req.options.passes.clone().unwrap_or_default(), "passes")?,
             ..app::LocateRequest::default()
         };
         let ui = PageUi { progress, allow_download: self.allow_download, refused: Cell::new(false), fraction: Cell::new(None), pct: Cell::new(u64::MAX) };

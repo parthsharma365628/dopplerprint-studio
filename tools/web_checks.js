@@ -241,6 +241,78 @@ const CHECKS = {
     await p.click("#play"); await sleep(300);
     assert.equal(await p.getAttribute("#play", "aria-label"), "Pause", "it can still be played");
   },
+
+  async "Curves: steps, choosing, adjusting, drawing, undo and searching again"(b, base) {
+    const trace = sample("two-passes-trace"), asked = [], sent = [];
+    const edited = job("found", { attempt: 3, form: { ...job("found").form, tolerance_s: 60 } });
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: edited,
+      [`POST /api/jobs/${ID}/trace`]: (q) => { asked.push(q.postDataJSON().settings); return trace; },
+      [`POST /api/jobs/${ID}/fit`]: (q) => { const { points } = q.postDataJSON(); sent.push(points); return points[0][1] > 900 ? { status: 422, json: { error: "No flyby shape fits that curve." } } : { ...trace.passes[1], line: points, fit: points }; },
+      [`POST /api/jobs/${ID}/rerun`]: (q) => { sent.rerun = q.postDataJSON(); return { status: 202, json: job("found") }; } });
+    await p.goto(`${base}#trace-${ID}`);
+    await p.waitForSelector(".curves li");
+    const n = () => p.$$eval("#panel .curves:first-of-type > li", (e) => e.length), rows = await n();
+    assert.match(await p.textContent("#panel"), /searched 3 times/);
+    assert.ok(await p.isDisabled("text=Search again with these curves"), "nothing has changed yet");
+    for (let i = 1; i <= 6; i++) { await p.click(`.how-steps li:nth-child(${i}) button`); assert.ok((await p.textContent(".caption")).length > 40); }
+
+    await p.uncheck('[data-act="use-f0"]');
+    assert.ok(await p.isEnabled("text=Search again with these curves"));
+    await p.click('[data-act="see-f1"]'); await p.click('[data-act="fix-f1"]');
+    await p.waitForSelector(".grab");
+    await p.focus('.grab[data-i="2"]'); await p.keyboard.press("Shift+ArrowDown"); await sleep(500);
+    assert.ok(sent.at(-1)[2][1] < sent[0][2][1], "the arrow key lowered the point");
+    assert.equal(await p.evaluate(() => document.activeElement.dataset.i), "2", "focus stays on the point");
+
+    await p.click("text=Whole recording"); await p.click("text=Draw a curve");
+    const c = await (await p.$(".chart")).boundingBox();
+    await p.mouse.move(c.x + 200, c.y + 200); await p.mouse.down(); await p.mouse.move(c.x + 400, c.y + 240, { steps: 8 }); await p.mouse.up();
+    await sleep(400);
+    assert.equal(await n(), rows + 1); assert.match(await p.textContent("#panel"), /drawn by you/);
+    await p.click("text=Undo"); assert.equal(await n(), rows);
+
+    await p.click("text=Search again with these curves");
+    await p.waitForFunction((id) => location.hash === `#job-${id}`, ID);
+    const r = sent.rerun;
+    assert.deepEqual([r.near, r.tolerance_s, r.settings], ["40.4246, -83.2120", 60, null]);
+    assert.deepEqual(r.passes.map((x) => (x.points ? "drawn" : x.found)), trace.passes.filter((x) => x.used && x.id > 0).map((x) => (x.id === 1 ? "drawn" : x.id)));
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "Curves: settings trace again, and can be undone"(b, base) {
+    const trace = sample("one-pass-trace"), asked = [];
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), [`POST /api/jobs/${ID}/trace`]: (q) => { const { settings } = q.postDataJSON(); asked.push(settings); return settings?.min_snr > 15 ? { ...trace, settings, passes: [] } : { ...trace, settings: settings || trace.settings }; } });
+    await p.goto(`${base}#trace-${ID}`); await p.waitForSelector(".curves li");
+    await p.click("summary:has-text('Change how it listens')");
+    await p.locator("[data-setting=min_snr]").fill("18");
+    await p.waitForSelector("text=No aircraft was found");
+    assert.equal(asked.length, 2); assert.equal(asked[1].min_snr, 18);
+    assert.ok(await p.isDisabled("text=Search again with these curves"));
+    await p.click("#trace >> text=Undo");
+    await p.waitForSelector('[data-act="see-f0"]');
+    assert.equal(await p.inputValue("[data-setting=min_snr]"), String(trace.settings.min_snr));
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "Curves: an example can be looked at without an engine"(b, base) {
+    const p = await open(b, base, { "GET /api/info": { status: 404, json: {} } });
+    await p.goto(`${base}#example-one-pass`); await p.click("text=See how they were found");
+    await p.waitForSelector(".curves li");
+    assert.equal(await p.isVisible("text=Draw a curve"), false); assert.ok(await p.isDisabled('[data-act="use-f0"]'));
+    await p.click("text=Play the steps"); assert.match(await p.textContent(".how-steps [aria-current]"), /Raw/);
+    await p.click("text=Back to the result"); await p.waitForSelector(".pin-best");
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "Curves: hand-made curves go along when the time is changed"(b, base) {
+    const passes = [{ points: [[1, 200], [30, 180], [60, 170]], snap: true }]; let sent;
+    const j = job("inconclusive", { files: {}, form: { ...job("found").form, passes } });
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: j, [`POST /api/jobs/${ID}/rerun`]: (q) => { sent = q.postDataJSON(); return { status: 202, json: j }; } });
+    await go(p, base, `again-${ID}`);
+    assert.ok(await p.isChecked("#keep-curves"));
+    await p.click("#submit"); await p.waitForFunction(() => location.hash.startsWith("#job"));
+    assert.deepEqual(sent.passes, passes);
+  },
 };
 
 (async () => {

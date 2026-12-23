@@ -15,6 +15,7 @@ pub mod report;
 pub mod results;
 mod run;
 pub mod text;
+pub mod tracing;
 pub mod ui;
 pub mod weather;
 pub mod when;
@@ -62,6 +63,10 @@ pub struct LocateRequest {
     pub max_cache_gb: f64,
     /// Strongest passes used in the search.
     pub max_events: usize,
+    /// Detection settings other than the defaults.
+    pub tuning: Option<tracing::Tuning>,
+    /// Passes picked or drawn by hand, used instead of the ones found.
+    pub passes: Option<Vec<tracing::PassSpec>>,
 }
 
 impl Default for LocateRequest {
@@ -83,6 +88,8 @@ impl Default for LocateRequest {
             keep_raw: false,
             max_cache_gb: DEFAULT_MAX_CACHE_GB,
             max_events: 4,
+            tuning: None,
+            passes: None,
         }
     }
 }
