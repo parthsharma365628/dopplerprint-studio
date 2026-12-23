@@ -32,9 +32,57 @@ impl Status {
     }
 }
 
+/// Why a report is inconclusive.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Reason {
+    pub code: Code,
+    /// One plain sentence.
+    pub message: String,
+}
+
+/// A test the answer had to pass.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Check {
+    pub name: String,
+    pub passed: bool,
+    pub value: f64,
+    pub threshold: f64,
+    pub message: String,
+}
+
+/// The best spot of an answer that was not trusted.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct Rejected {
+    pub lat: f64,
+    pub lon: f64,
+    pub score: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Code {
+    NoPasses,
+    NoFlights,
+    NoMatch,
+    /// An unknown aircraft explains the passes better than any logged flight.
+    UnknownAircraft,
+    WeakFit,
+    /// Nationwide search matched by fewer than two separate passes.
+    SinglePass,
+    /// Flights from other times fit as well.
+    ChanceMatch,
+    /// Too little ADS-B from other times to tell a match from chance.
+    Unchecked,
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Report {
     pub status: Status,
+    /// Empty unless inconclusive.
+    pub reasons: Vec<Reason>,
+    pub checks: Vec<Check>,
+    /// Set instead of `location` when the search ran but its best spot is not trusted.
+    pub rejected: Option<Rejected>,
     /// Why there is no location (needs input / inconclusive).
     pub message: Option<String>,
     pub audio: String,
@@ -65,6 +113,9 @@ impl Report {
     pub fn new(audio: &str) -> Self {
         Report {
             status: Status::Inconclusive,
+            reasons: Vec::new(),
+            checks: Vec::new(),
+            rejected: None,
             message: None,
             audio: audio.into(),
             duration_s: 0.0,
@@ -85,6 +136,20 @@ impl Report {
             runtime_s: 0.0,
             files: Vec::new(),
             decoy: None,
+        }
+    }
+
+    /// Marks the report inconclusive and moves any location to `rejected`.
+    pub fn doubt(&mut self, code: Code, message: impl Into<String>) {
+        let message = message.into();
+        self.status = Status::Inconclusive;
+        self.reasons.push(Reason { code, message: message.clone() });
+        self.message = Some(message);
+        if let Some(l) = self.location.take() {
+            self.rejected = Some(Rejected { lat: l.lat, lon: l.lon, score: l.score });
+        }
+        if let Some(c) = &mut self.confidence {
+            c.level = "low".into();
         }
     }
 
@@ -283,6 +348,19 @@ mod tests {
         assert_eq!((alts[0].direction.as_str(), alts[0].same_aircraft), ("S", false));
         assert_eq!(conf.level, "high");
         assert_eq!(alternatives(&ranked[..1]).1.margin, None);
+    }
+
+    #[test]
+    fn a_doubted_answer_has_no_location() {
+        let mut r = Report::new("a.wav");
+        let ranked = [cand(37.68, -121.77, 30.0, &["a"])];
+        r.status = Status::Found;
+        r.location = Some(location(&ranked[0]));
+        r.confidence = Some(alternatives(&ranked).1);
+        r.doubt(Code::ChanceMatch, "chance");
+        assert!(r.location.is_none() && r.rejected.is_some_and(|x| x.lat == 37.68));
+        assert_eq!((r.status, r.confidence.unwrap().level.as_str()), (Status::Inconclusive, "low"));
+        assert_eq!(serde_json::to_value(&r.reasons).unwrap()[0]["code"], "chance_match");
     }
 
     #[test]

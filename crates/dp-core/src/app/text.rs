@@ -27,6 +27,9 @@ pub fn render(r: &Report) -> String {
         },
         (Status::Inconclusive, _) => {
             let _ = writeln!(s, "\nInconclusive: {}", r.message.as_deref().unwrap_or("no location stands out"));
+            if let Some(x) = &r.rejected {
+                let _ = writeln!(s, "Not trusted: {:.5}, {:.5} scored best but failed the check above", x.lat, x.lon);
+            }
         }
         _ => {
             let _ = writeln!(s, "\n{}", r.message.as_deref().unwrap_or("Need more input."));
@@ -36,7 +39,7 @@ pub fn render(r: &Report) -> String {
     if r.location.as_ref().is_some_and(|l| l.hypothesis_cap_hit) {
         s.push_str("Warning:     so many flights fit here that only the most likely pairings were scored; the true\n             pairing may have been skipped.\n");
     }
-    if let Some(p) = &r.posterior {
+    if let (Some(p), Status::Found) = (&r.posterior, r.status) {
         posterior_lines(&mut s, p);
     } else if let (Some(c), Some(l)) = (&r.confidence, &r.location) {
         let why = match (c.margin, r.alternatives.first()) {
