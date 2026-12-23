@@ -15,8 +15,10 @@ const EXTRA_SHIFT_S: f64 = 600.0;
 /// Further shifts are this far apart (s), or the start window's width if that is more, so that no two search
 /// the same clock hypothesis.
 const MIN_STEP_S: f64 = 300.0;
-/// Decoys of a regional answer.
-pub const REGIONAL: usize = 19;
+/// Decoys compared for a regional answer: the fewest that can reach `MAX_P_CHANCE`, so one better decoy fails it.
+pub const REGIONAL: usize = 9;
+/// Shifts to try for them, since some may be skipped.
+pub const REGIONAL_SHIFTS: usize = 19;
 /// Decoys of a nationwide answer: each costs minutes, and it must also clear `AMBIGUITY_MARGIN`.
 pub const NATIONWIDE: usize = 2;
 /// A regional answer is reported only if chance does as well at most this often.
@@ -101,17 +103,20 @@ pub fn shifts(prior: &StartPrior, duration_s: f64, window: (f64, f64), cache: &C
         .collect()
 }
 
-/// Runs `search(shift)` for every shift and compares with `best`. With `stop_early` it ends once so many decoys
-/// have matched the answer that it can no longer pass. `None` when nothing could be compared.
-pub fn check(best: f64, shifts: &[f64], stop_early: bool, search: &mut dyn FnMut(f64) -> Result<Outcome>) -> Result<Option<DecoyCheck>> {
+/// Runs `search(shift)` until `n` decoys are compared with `best` or the shifts run out. With `stop_early` it also
+/// ends once so many decoys have matched the answer that it can no longer pass. `None` when nothing could be compared.
+pub fn check(best: f64, shifts: &[f64], n: usize, stop_early: bool, search: &mut dyn FnMut(f64) -> Result<Outcome>) -> Result<Option<DecoyCheck>> {
     let (mut used, mut scores) = (Vec::new(), Vec::new());
     let mut beaten = 0;
     for &d in shifts {
+        if used.len() == n {
+            break;
+        }
         let Outcome::Searched(s) = search(d)? else { continue };
         used.push(d);
         scores.push(s);
         beaten += usize::from(s.is_some_and(|s| s >= best));
-        if stop_early && beaten > 0 && (1 + beaten) as f64 / (1 + shifts.len()) as f64 > MAX_P_CHANCE {
+        if stop_early && beaten > 0 && (1 + beaten) as f64 / (1 + n) as f64 > MAX_P_CHANCE {
             break;
         }
     }
@@ -123,8 +128,12 @@ mod tests {
     use super::*;
 
     fn run(best: f64, scores: &[Outcome], stop: bool) -> Option<DecoyCheck> {
+        run_n(best, scores, REGIONAL, stop)
+    }
+
+    fn run_n(best: f64, scores: &[Outcome], n: usize, stop: bool) -> Option<DecoyCheck> {
         let shifts: Vec<f64> = (0..scores.len()).map(|i| i as f64).collect();
-        check(best, &shifts, stop, &mut |d| Ok(scores[d as usize])).unwrap()
+        check(best, &shifts, n, stop, &mut |d| Ok(scores[d as usize])).unwrap()
     }
 
     fn s(x: f64) -> Outcome {
@@ -146,14 +155,15 @@ mod tests {
     }
 
     #[test]
-    fn one_better_decoy_in_nineteen_passes_two_do_not() {
+    fn one_better_decoy_in_nine_fails() {
         let mut v = vec![s(10.0); 19];
-        v[4] = s(60.0);
-        assert_eq!(run(50.0, &v, true).unwrap().verdict(), Verdict::Pass);
-        v[7] = s(50.0); // a tie counts against the answer
         let c = run(50.0, &v, true).unwrap();
-        assert_eq!((c.verdict(), c.compared), (Verdict::Chance, 8), "stops at the second");
-        assert_eq!(run(50.0, &v, false).unwrap().compared, 19);
+        assert_eq!((c.verdict(), c.compared), (Verdict::Pass, 9), "stops once enough are compared");
+        v[4] = s(50.0); // a tie counts against the answer
+        let c = run(50.0, &v, true).unwrap();
+        assert_eq!((c.verdict(), c.compared), (Verdict::Chance, 5), "stops at the first");
+        assert_eq!(run(50.0, &v, false).unwrap().compared, 9);
+        assert_eq!(run_n(50.0, &v, 19, true).unwrap().verdict(), Verdict::Pass, "1 of 19 is within the limit");
     }
 
     #[test]

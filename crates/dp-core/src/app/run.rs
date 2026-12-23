@@ -160,7 +160,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         _ => rep.status = Status::Found,
     }
     if rep.status == Status::Found {
-        let shifts = decoy::shifts(&prior, rep.duration_s, window, &cache, decoy::REGIONAL);
+        let shifts = decoy::shifts(&prior, rep.duration_s, window, &cache, decoy::REGIONAL_SHIFTS);
         ui.step("decoys", 0.8, "Checking the match beats chance: same search against flights from other times...");
         let mut search_decoy = |d: f64| -> Result<Outcome> {
             let decoy_tracks = load_tracks(&cache, &area, (window.0 + d, window.1 + d))?;
@@ -172,7 +172,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             let (r, _) = search_dropping_weakest(&audio, events.clone(), &decoy_tracks, &area, dem.as_ref(), &cfg, &pd)?;
             Ok(Outcome::Searched(r.ranked.first().map(|c| c.score)))
         };
-        rep.decoy = decoy::check(best.score, &shifts, true, &mut search_decoy)?;
+        rep.decoy = decoy::check(best.score, &shifts, decoy::REGIONAL, true, &mut search_decoy)?;
         judge(rep, nationwide);
     }
 

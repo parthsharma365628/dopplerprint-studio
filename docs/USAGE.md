@@ -104,12 +104,18 @@ Exit codes: 0 found, 1 error, 2 needs input (a missing time or place, or a downl
 inconclusive (no passes heard, no flights in the window, or a match too weak to trust; the report says
 which).
 
-<a id="decoy"></a>**Chance check.** After a match, the same search runs twice more against flights from times
-the recording was not made (start shifted by the window plus the recording plus 10 min, at least 15 min,
-each way; only ADS-B days already cached). If a decoy scores as well as the best match, the run is
-inconclusive: some flight fits the passes by chance, which happens with a wide `--start` window or a large
-`--near` radius. This roughly triples search time. `decoy` in the JSON holds the decoy scores and the margin.
-Validation: docs/research/decoy_check_2026-11-04.md.
+<a id="decoy"></a>**Chance check.** After a match, the same search runs up to nine more times against flights from times the
+recording was not made, on both sides of the start (first shift: the window plus the recording plus 10 min, at
+least 15 min; only ADS-B days already cached). If any of them scores as well as the best match, some flight fits
+the passes by chance and the run is inconclusive. A chance match gets through about 1 time in 10, for each run:
+trying many windows or areas until one passes defeats the check. Fewer than nine usable comparisons (days not
+cached, or under half the traffic) also gives inconclusive. A run that passes takes up to ten times one search;
+narrow `--start` and `--near` to make every search cheaper. Validation:
+docs/research/decoy_rank_2026-12-23.md.
+
+An inconclusive run has `location: null` in the JSON. `reasons` lists why (`code` and `message`), `rejected` is the
+spot that scored best but is not trusted, `checks` has the chance check's value and threshold, and `decoy` the
+score of every comparison.
 
 <a id="browser-app"></a>
 ## Browser app
