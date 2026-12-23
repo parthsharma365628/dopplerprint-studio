@@ -5,8 +5,8 @@ $url = "http://127.0.0.1:8737"
 $bat = Join-Path (Resolve-Path $App) "Start Dopplerprint.bat"
 
 function Start-App([string] $log) {
-    Set-Content "$env:RUNNER_TEMP\answer.txt" "n"
-    Start-Process $bat -PassThru -RedirectStandardInput "$env:RUNNER_TEMP\answer.txt" -RedirectStandardOutput $log
+    Set-Content "$log.in" "n"  # one per start: the running copy keeps its own open
+    Start-Process $bat -PassThru -RedirectStandardInput "$log.in" -RedirectStandardOutput $log
 }
 
 $first = "$env:RUNNER_TEMP\first.log"
@@ -30,7 +30,7 @@ $job | ConvertTo-Json -Depth 6
 if ($job.state -ne "done") { throw "the recording was not analysed" }
 
 $trace = Invoke-RestMethod "$url/api/jobs/$($job.id)/trace" -Method Post -ContentType "application/json" -Body '{"settings":null}'
-$trace | ConvertTo-Json -Depth 2 -Compress -WarningAction SilentlyContinue | ForEach-Object { $_.Substring(0, [Math]::Min(600, $_.Length)) }
+"Curves found: $(@($trace.passes).Count)"
 if (-not $trace.passes) { throw "no curve was found in the example" }
 if (-not (Test-Path (Join-Path $App "data\jobs"))) { throw "data is not kept beside the app" }
 
