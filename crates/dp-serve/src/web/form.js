@@ -75,6 +75,12 @@ export class LocateForm extends EventTarget {
       () => this.error("Your location isn't available. Type a place instead."), { timeout: 15000 });
   }
 
+  /** Back to an empty file box once its recording has been handed over. The form must be on the page. */
+  forget() {
+    this.reuse = null; $("file").value = "";
+    $("file-name").textContent = "Drop a file here, or choose one"; $("file-note").textContent = "WAV, MP3, FLAC, OGG or M4A";
+  }
+
   fill(job) {
     const f = job.form;
     this.file = null; this.reuse = job.id;

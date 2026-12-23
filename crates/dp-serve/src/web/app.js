@@ -164,6 +164,7 @@ function newForm(mine, job) {
   map.set({ showCoverage: true, picking: false });
   panel(form.el, !engine && h("p", { className: "note" }, "This page has no engine behind it, so it can show your recording but not locate it. Build it from the project's repository, run ", h("code", {}, "dopplerprint serve --open"), " and use the page that opens."));
   form.mounted();
+  if (!job && form.reuse && !form.file) form.forget();
   if (job) { form.fill(job); api.audioBlob(job.audio_url).then((b) => mine === route && preview(b, mine)).catch(() => {}); }
   else if (form.file) preview(form.file, mine);
   else if (!form.reuse) form.need([]);
@@ -359,7 +360,7 @@ async function go() {
   $("how").hidden = view !== "how"; document.body.dataset.view = view;
   if (view === "how") { $("how").replaceChildren(...howPage({ close: () => { location.hash = "home"; } })); $("how").scrollTop = 0; return; }
   try {
-    if (view === "new") { if (form.reuse && !form.file) { form.reuse = null; if (form.ready) { $("file-name").textContent = "Drop a file here, or choose one"; $("file-note").textContent = "WAV, MP3, FLAC, OGG or M4A"; } } newForm(mine); }
+    if (view === "new") newForm(mine);
     else if (view === "recordings") await recordings(mine);
     else if (view === "example") await example(id, mine);
     else if (view === "job") await openJob(id, mine);
