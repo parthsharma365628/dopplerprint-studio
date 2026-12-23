@@ -46,7 +46,7 @@ export const howPage = (on) => [
       h("dt", {}, "Blue line and rings"), h("dd", {}, "The matched flight, and its sound spreading out at real speed. The dashed ray joins you to where the plane was when it made the sound you hear now."),
       h("dt", {}, "Ring with a question mark"), h("dd", {}, "A candidate that was turned down. Never an answer.")),
     h("h2", {}, "How good is it?"),
-    h("p", {}, "In the authors' test on 40 real recordings near Livermore, California, it picked the right aircraft in 34, with a middle error of 207 m. Those runs knew the start time to 2 seconds and were told when each flyover happened. Expect much less from an ordinary phone clip: ", h("a", { href: "https://arxiv.org/abs/2611.08791", target: "_blank", rel: "noopener" }, "an independent test"), " placed 4 of 73 selected clips within 1 km."),
+    h("p", {}, "In the authors' test on 40 real recordings near Livermore, California, it picked the right aircraft in 34, with a middle error of 207 m. Those runs knew the start time to 2 seconds and were told when each flyover happened. Expect much less from an ordinary clip. In ", h("a", { href: "https://arxiv.org/abs/2611.08791", target: "_blank", rel: "noopener" }, "a later study"), " of 73 clips, it gave an answer for 16, and only 4 of those were within 1 km. Treat an answer as a lead to check, not proof."),
     h("ul", { className: "plain" },
       h("li", {}, "One plane flying straight always leaves two mirror-image spots."),
       h("li", {}, "A start time an hour out can match the wrong plane, so check the time zone."),
