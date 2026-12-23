@@ -154,7 +154,7 @@ impl Store {
         let sibling;
         let rel = match (rel, kind) {
             (Some(r), _) => r,
-            // Written next to result.json by the pipeline.
+            // The pipeline writes these next to result.geojson.
             (None, "gpkg") => { sibling = o.geojson.as_ref()?.with_file_name("result.gpkg"); &sibling }
             (None, "spectrogram") => { sibling = o.geojson.as_ref()?.with_file_name("spectrogram.json"); &sibling }
             _ => return None,
