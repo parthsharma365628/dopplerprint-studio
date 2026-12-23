@@ -141,6 +141,7 @@ dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
 .p-test { fill: var(--blue); stroke: var(--halo); stroke-width: 1.5; } .p-hole { fill: var(--halo); }
 .p-plane { fill: var(--blue); stroke: var(--halo); stroke-width: 1.4; }
 .maplibregl-ctrl-attrib { font: 12px/1.4 Barlow, sans-serif; }
+@media (min-width: 821px) { .maplibregl-ctrl-bottom-right { max-width: calc(100% - 300px); } }
 .maplibregl-ctrl-attrib a { color: #12263f; }
 
 #dock { border-top: 1px solid var(--line); background: var(--panel); }
