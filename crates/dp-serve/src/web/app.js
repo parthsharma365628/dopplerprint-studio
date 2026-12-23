@@ -276,6 +276,8 @@ function closeTool() {
   tool = null; $("card").hidden = true; test = null; map.unpin("test"); timeline.extra = null; map.measure([]);
   document.querySelectorAll("#tools [data-tool]").forEach((b) => b.dataset.tool !== "tilt" && b.setAttribute("aria-pressed", false));
 }
+/** Closes the open tool and redraws what it had drawn over. */
+const dropTool = () => { closeTool(); timeline.draw(); flyNow(); };
 const card = (...kids) => { $("card").replaceChildren(...kids.flat(Infinity).filter(Boolean)); $("card").hidden = false; };
 const check = (key, label, title) => h("label", { className: "check" }, h("input", { type: "checkbox", checked: map.s[key], onchange: (e) => map.set({ [key]: e.target.checked }) }), h("span", {}, label, h("small", {}, title)));
 
@@ -330,7 +332,7 @@ $("tools").addEventListener("click", (e) => {
   if (t === "recentre") { frame(); return; }
   if (t === "tilt") { const on = !map.s.tilt; b.setAttribute("aria-pressed", on); map.tilt(on); return; }
   const was = tool;
-  closeTool(); timeline.draw(); flyNow();
+  dropTool();
   if (was === t) return;
   tool = t; b.setAttribute("aria-pressed", true); TOOLS[t]();
 });
@@ -354,7 +356,7 @@ addEventListener("drop", (e) => {
   if (!f) return;
   if (!form.el.isConnected) { form.reuse = null; location.hash = "new"; setTimeout(() => form.choose(f), 50); } else form.choose(f);
 });
-addEventListener("keydown", (e) => { if (e.key === " " && !e.target.closest("button,a,input,select,textarea,summary")) { e.preventDefault(); $("play").click(); } if (e.key === "Escape") { if (!$("how").hidden) location.hash = "home"; else closeTool(); } });
+addEventListener("keydown", (e) => { if (e.key === " " && !e.target.closest("button,a,input,select,textarea,summary")) { e.preventDefault(); $("play").click(); } if (e.key === "Escape") { if (!$("how").hidden) location.hash = "home"; else dropTool(); } });
 
 async function go() {
   const mine = ++route, name = location.hash.slice(1) || "home", [view, ...rest] = name.split("-"), id = rest.join("-");
