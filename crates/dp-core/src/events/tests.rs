@@ -206,3 +206,54 @@ fn clipped_flat_top_reads_as_its_centre() {
     let row = [0.0, 1.0, 8.0, 8.0, 1.0, 0.0];
     assert_eq!(candidate::peak_near(&row, 3.0), Some((2.5, 8.0)));
 }
+
+/// A steady-noise flyover with its audio, spectrogram and the default settings.
+fn heard_flyover() -> (Audio, crate::audio::LogSpectrogram, crate::events::DiscoverConfig) {
+    let fly = flyover(90.0, 55.0, 600.0, 60.0, vec![(1, 0.03), (2, 0.02), (3, 0.012)]);
+    let audio = Audio { sample_rate: 4000, samples: fly.render(4000, 120.0, 0.2, &mut Rng(7)) };
+    let cfg = crate::events::DiscoverConfig::default();
+    let spec = cfg.front.spectrogram(&audio);
+    (audio, spec, cfg)
+}
+
+#[test]
+fn trace_shows_its_working_and_finds_the_same_events() {
+    let (audio, spec, cfg) = heard_flyover();
+    let tr = crate::events::explain::trace(&audio, &spec, &cfg);
+    let plain = crate::events::discover_refined(&audio, &spec, &cfg);
+    assert_eq!(events_json(&tr.events), events_json(&plain));
+    assert_eq!(plain.len(), 1);
+    assert!(!tr.pieces.is_empty() && tr.stacked.data.len() == spec.data.len());
+
+    let mut strict = cfg.clone();
+    strict.params.min_duration_s = 500.0;
+    let tr = crate::events::explain::trace(&audio, &spec, &strict);
+    assert!(tr.events.is_empty());
+    assert!(matches!(tr.dropped[0].1, crate::events::Dropped::TooShort(s) if s > 30.0), "{:?}", tr.dropped[0].1);
+}
+
+fn events_json(e: &[Event]) -> String {
+    crate::events::events_to_json(e).unwrap()
+}
+
+#[test]
+fn a_rough_drawn_curve_snaps_to_the_real_line() {
+    use crate::events::explain::{DrawError, event_from_curve};
+    let (audio, spec, cfg) = heard_flyover();
+    // Second overtone, drawn 3% sharp with five points.
+    let f = |t: f64| 1.03 * 2.0 * super::fit::cv_freq(90.0, 55.0, 600.0, 60.0, C, t);
+    let pts: Vec<[f64; 2]> = [20.0, 45.0, 60.0, 75.0, 105.0].map(|t| [t, f(t)]).to_vec();
+    let (e, objection) = event_from_curve(&audio, &spec, &cfg, &pts, true).unwrap();
+    assert_eq!((e.ridge_harmonic, objection), (2, None), "{:?}", e.harmonics);
+    let b = &e.fit.best;
+    assert!((b.f0 / 180.0 - 1.0).abs() < 0.01 && (b.t_cpa_arrive - 60.0).abs() < 1.5, "{b:?}");
+    assert!(within(600.0, e.fit.d_range) && within(55.0, e.fit.v_range), "{:?}", e.fit);
+
+    let (raw, _) = event_from_curve(&audio, &spec, &cfg, &pts, false).unwrap();
+    assert!((raw.ridge.f_hz[0] / f(raw.ridge.t[0]) - 1.0).abs() < 1e-3, "used as drawn");
+
+    let err = |p: &[[f64; 2]]| event_from_curve(&audio, &spec, &cfg, p, true).unwrap_err();
+    assert_eq!(err(&[]), DrawError::TooShort);
+    assert_eq!(err(&[[10.0, 200.0], [11.0, 190.0]]), DrawError::TooShort);
+    assert_eq!(err(&[[10.0, 200.0], [40.0, 5.0]]), DrawError::OutOfRange);
+}

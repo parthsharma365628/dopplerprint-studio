@@ -81,6 +81,7 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
         keep_raw: a.keep_raw,
         max_cache_gb: a.max_cache_gb,
         max_events: a.max_events,
+        ..LocateRequest::default()
     };
     let ui = ConsoleUi::new(true, a.quiet || a.json);
     let report = app::locate(&req, &ui)?;

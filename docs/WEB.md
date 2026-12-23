@@ -11,6 +11,7 @@
 | Result | The location, confidence, other possible areas, aircraft heard, and the chance check |
 | Map | Likelihood heatmap (flat or 3D), 90% region, flights, and the flyover replayed with its sound waves at real speed |
 | Spectrogram | Click to play from there. Shows the pitch curve that was fitted |
+| See and fix the curves | How each pitch curve was found, step by step. Curves can be left out, moved, redrawn, or found again with other settings, and then searched again |
 | Try a spot | Drag a pin to see the pitch a microphone there would have heard |
 | Measure | Distance from the answer to a known spot |
 | Examples | Three bundled results that work with no data and no internet |
@@ -20,8 +21,8 @@ there was a best candidate, opening it also shows that spot and the areas that c
 
 ## What the site reads from result.json
 
-Agreed between the engine and the site. `rejected`, `reasons` and `checks` come from the engine's better-abstention
-work; until that is merged the site uses the older field in the last column.
+Agreed between the engine and the site. Results saved before `rejected`, `reasons` and `checks` existed use the
+older field in the last column.
 
 | Field | Meaning | Without it |
 |---|---|---|
@@ -33,6 +34,19 @@ work; until that is merged the site uses the older field in the last column.
 
 `alternatives` are other spots, never the best one.
 
+`passes_from` says who chose the curves: `engine`, `tuned` (settings were changed) or `edited` (picked or drawn by hand).
+
+## Correcting curves
+
+`rerun` accepts two extra form fields. `settings` is the whole settings object from `trace`. `passes` is a list of
+`{found: id}`, an id from `trace` under the same settings, and `{points: [[s, Hz]], snap}`; with it, only those curves
+are searched, at most 8. Points may follow any overtone. With `snap` the curve moves onto the strongest line nearby.
+
+Each job carries `attempt`, how many searches its recording has had. Trying again until something fits weakens the
+chance check, so the site shows the count beside the result and in the editor.
+
+`samples/*-trace.json` are saved `trace` answers, shrunk by `tools/web_trace_samples.py`.
+
 ## HTTP endpoints
 
 | Endpoint | Returns | Used by |
@@ -42,6 +56,8 @@ work; until that is merged the site uses the older field in the last column.
 | `POST /api/jobs` | A new job. Body is the audio; `X-Filename` and `X-Locate` carry the form | Locate |
 | `GET /api/jobs/{id}` | State, progress and outcome | Progress and result |
 | `POST /api/jobs/{id}/rerun` | A new job on the same audio | Change details and run again |
+| `POST /api/jobs/{id}/trace` | Every step from sound to curves, under `{settings}` (null for the usual ones) | See and fix the curves |
+| `POST /api/jobs/{id}/fit` | The curve that `{settings, points: [[s, Hz]], snap}` gives | Moving or drawing a curve |
 | `DELETE /api/jobs/{id}` | Removes the recording and results; 409 while it is being analysed | Delete |
 | `GET /api/jobs/{id}/audio` | The uploaded file | Player |
 | `GET /api/jobs/{id}/files/{json,geojson,gpkg,html,spectrogram}` | Result files | Result, map, downloads |

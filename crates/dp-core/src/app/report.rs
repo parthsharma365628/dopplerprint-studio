@@ -32,6 +32,17 @@ impl Status {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PassesFrom {
+    /// Found with the default settings.
+    Engine,
+    /// Found with changed detection settings.
+    Tuned,
+    /// Picked or drawn by hand.
+    Edited,
+}
+
 /// Why a report is inconclusive.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Reason {
@@ -99,6 +110,8 @@ pub struct Report {
     pub terrain: String,
     /// Model atmosphere: archived layer winds and c, or why still air was used.
     pub air: String,
+    /// Who chose the passes: anything but `engine` means a person tuned or corrected the detection.
+    pub passes_from: PassesFrom,
     pub events_found: usize,
     pub events_used: usize,
     pub tracks_considered: usize,
@@ -129,6 +142,7 @@ impl Report {
             area: None,
             terrain: String::new(),
             air: String::new(),
+            passes_from: PassesFrom::Engine,
             events_found: 0,
             events_used: 0,
             tracks_considered: 0,
