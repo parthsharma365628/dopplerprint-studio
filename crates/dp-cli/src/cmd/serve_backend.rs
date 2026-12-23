@@ -93,7 +93,7 @@ fn status(rep: &Report) -> Status {
 fn message(rep: &Report, req: &LocateRequest, needs: &[&str], download_refused: bool) -> String {
     if download_refused {
         return "The flight data for this time isn't downloaded yet, and this app was started with downloads turned off. \
-                Restart it without --allow-download false to fetch it."
+                Close it and start it again with downloads allowed."
             .into();
     }
     let blank = |field: &Option<String>| field.as_deref().is_none_or(|s| s.trim().is_empty());
