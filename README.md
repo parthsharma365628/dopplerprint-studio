@@ -20,8 +20,9 @@ on real recordings yet.
 - The time the recording started, to within a few minutes, and roughly where it was made.
 - A place in the contiguous US. Other areas aren't supported yet.
 
-Most ordinary recordings can't be located. In an independent test of Dopplerprint,
-[AircraftWitness](https://arxiv.org/abs/2611.08791), 4 of 73 selected clips were placed within 1 km.
+Most ordinary recordings can't be located. When the
+[AircraftWitness](https://arxiv.org/abs/2611.08791) study ran Dopplerprint on 73 clips, it answered
+16, and 4 of those answers were within 1 km.
 
 ## Run it
 
