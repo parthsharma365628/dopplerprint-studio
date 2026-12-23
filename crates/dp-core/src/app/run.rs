@@ -146,7 +146,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     match weakest {
         Some((i, w)) if w.z < MIN_EVENT_Z => {
             rep.doubt(Code::WeakFit, format!(
-                "the best spot explains pass {} only weakly (match z {:.1} < {MIN_EVENT_Z}); treat it as a guess.",
+                "the best spot explains pass {} only weakly (match z {:.1} < {MIN_EVENT_Z}).",
                 i + 1,
                 w.z
             ));
@@ -154,7 +154,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         _ if nationwide && nationwide::independent_passes(&used, &best.events.iter().enumerate().filter(explained).map(|(i, _)| i).collect::<Vec<_>>()) < 2 => {
             rep.doubt(
                 Code::SinglePass,
-                "without --near only an answer matched by two or more separate passes is trusted, and here one pass (or two at the same moment) matched; treat the location as a guess and add --near to confirm it.",
+                "without --near only an answer matched by two or more separate passes is trusted, and here one pass (or two at the same moment) matched. Say roughly where it was recorded to confirm it.",
             );
         }
         _ => rep.status = Status::Found,
@@ -217,15 +217,15 @@ fn judge(rep: &mut Report, nationwide: bool) {
         Verdict::Pass if !close => {}
         Verdict::Unchecked if !close => rep.doubt(
             Code::Unchecked,
-            format!("only {n} searches against flights from other times could be made, too few to rule out a chance match; treat the location as a guess, or add ADS-B for the neighbouring days."),
+            format!("only {n} searches against flights from other times could be made, too few to rule out a chance match."),
         ),
         _ if beaten == 0 => rep.doubt(
             Code::ChanceMatch,
-            "flights from another time explain these passes nearly as well as the best match does, so the match may be chance; treat the location as a guess, and narrow --start or --near if you can.",
+            "flights from another time explain these passes nearly as well as the best match does, so the match may be chance.",
         ),
         _ => rep.doubt(
             Code::ChanceMatch,
-            format!("flights from {beaten} of {n} other times explain these passes as well as the best match does, so the match may be chance; treat the location as a guess, and narrow --start or --near if you can."),
+            format!("flights from {beaten} of {n} other times explain these passes as well as the best match does, so the match may be chance."),
         ),
     }
 }
