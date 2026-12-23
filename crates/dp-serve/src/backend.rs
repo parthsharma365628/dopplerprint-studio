@@ -1,7 +1,7 @@
 //! The contract between the web app and whatever actually locates a recording.
 
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What the user asked for. `audio` and `out_dir` are server-owned paths inside the job directory.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -22,6 +22,11 @@ pub struct LocateRequest {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct LocateOptions {
     pub radius_km: Option<f64>,
+    /// Detection settings and hand-picked passes, in the backend's own format; see `trace`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passes: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -131,8 +136,19 @@ impl LocateOutcome {
     }
 }
 
-/// Runs one locate. Called from a single worker thread, one job at a time.
-/// An `Err` is reported to the user as an error outcome with the error's message.
 pub trait LocateBackend: Send + Sync + 'static {
+    /// Runs one locate. Called from a single worker thread, one job at a time.
+    /// An `Err` is reported to the user as an error outcome with the error's message.
     fn locate(&self, req: LocateRequest, progress: &dyn Fn(Progress)) -> anyhow::Result<LocateOutcome>;
+
+    /// How passes are found in a recording, step by step, under `settings` (null for the defaults).
+    /// Called from request threads; an `Err` is shown to the user.
+    fn trace(&self, _audio: &Path, _settings: &serde_json::Value) -> anyhow::Result<serde_json::Value> {
+        anyhow::bail!("This engine can't show how passes are traced.")
+    }
+
+    /// The pass a hand-drawn curve gives: `draw` is `{points: [[s, Hz]], snap}`.
+    fn fit(&self, _audio: &Path, _settings: &serde_json::Value, _draw: &serde_json::Value) -> anyhow::Result<serde_json::Value> {
+        anyhow::bail!("This engine can't use drawn curves.")
+    }
 }

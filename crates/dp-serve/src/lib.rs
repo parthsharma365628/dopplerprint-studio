@@ -76,7 +76,8 @@ pub fn start(args: &ServeArgs, backend: Box<dyn LocateBackend>) -> Result<Handle
     }
     let (server, addr) = bind(&args.host, args.port)?;
     let server = Arc::new(server);
-    jobs::spawn_worker(store.clone(), queue.clone(), Arc::from(backend));
+    let backend: Arc<dyn LocateBackend> = Arc::from(backend);
+    jobs::spawn_worker(store.clone(), queue.clone(), backend.clone());
 
     let loopback = addr.ip().is_loopback();
     let hosts = (!addr.ip().is_unspecified()).then(|| {
@@ -87,7 +88,7 @@ pub fn start(args: &ServeArgs, backend: Box<dyn LocateBackend>) -> Result<Handle
         }
         hs
     });
-    let ctx = Arc::new(http::Ctx { store, queue, max_upload: args.max_upload_mb.saturating_mul(1024 * 1024), hosts });
+    let ctx = Arc::new(http::Ctx { store, queue, backend, max_upload: args.max_upload_mb.saturating_mul(1024 * 1024), hosts });
     let srv = server.clone();
     let accept = std::thread::Builder::new().name("dp-serve-accept".into()).spawn(move || {
         for req in srv.incoming_requests() {

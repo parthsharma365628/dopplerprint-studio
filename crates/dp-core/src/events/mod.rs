@@ -4,6 +4,7 @@ mod candidate;
 mod comb;
 mod cvlm;
 mod discover;
+pub mod explain;
 mod fit;
 mod linalg;
 mod merge;
@@ -28,7 +29,7 @@ use crate::audio::{Audio, FrontEnd, IfRefiner, LogSpectrogram};
 use crate::physics::cv::CvParams;
 
 pub use fit::{FitParams, fit_cv_with};
-pub use passlike::{MAX_EVENT_D_RATIO, MIN_PASS_P, PassFeatures, features as pass_features, pass_likeness, select};
+pub use passlike::{MAX_EVENT_D_RATIO, MIN_PASS_P, PassFeatures, SAME_PASS_S, features as pass_features, pass_likeness, select};
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Ridge {
@@ -180,7 +181,7 @@ pub fn fit_to_json(fit: &CvFit) -> anyhow::Result<String> {
     Ok(serde_json::to_string(fit)?)
 }
 
-pub use discover::discover_with;
+pub use discover::{Dropped, discover_with};
 
 pub fn fit_cv(ridge: &Ridge, c: f64) -> CvFit {
     fit_cv_with(ridge, c, &FitParams::default())

@@ -12,7 +12,7 @@ use super::split::split_inconsistent;
 use super::stitch::stitch;
 use super::track::{Tracker, TrackerParams};
 use super::passlike::{features as pass_features, pass_likeness};
-use super::{DiscoverParams, Event, Ridge};
+use super::{CvFit, DiscoverParams, Event, Ridge};
 use crate::audio::{IfRefiner, LogSpectrogram};
 
 const SUPPRESS_HALF_BINS: i64 = 3;
@@ -22,7 +22,7 @@ const MAX_RISE_BINS: f32 = 4.0;
 
 /// Repeatedly take the best-scoring path, cut it into Doppler-plausible segments, analyse them, and floor the
 /// whole harmonic family in the emission image so the next pass finds something else.
-fn peel_tracks(spec: &LogSpectrogram, p: &DiscoverParams) -> Vec<Cand> {
+pub(super) fn peel_tracks(spec: &LogSpectrogram, p: &DiscoverParams) -> Vec<Cand> {
     let (n_t, n_f) = (spec.n_t, spec.n_f);
     let mut e: Vec<f32> = spec.data.iter().map(|x| x.clamp(-2.0, 6.0)).collect();
     let mut comb = Comb::new(spec.bins_per_octave, p.harmonics, n_f);
@@ -75,22 +75,44 @@ pub(super) fn discover_impl(spec: &LogSpectrogram, refiner: Option<&IfRefiner>, 
     if spec.n_t < 8 || spec.n_f < 8 {
         return Vec::new();
     }
-    let cands = peel_tracks(spec, p);
+    let judged = judge(spec, join(peel_tracks(spec, p), spec, p), refiner, p);
+    number(judged.into_iter().filter_map(|j| j.1.ok()).collect())
+}
+
+/// Fragments of one source become one candidate; candidates that hop between sources are cut.
+pub(super) fn join(cands: Vec<Cand>, spec: &LogSpectrogram, p: &DiscoverParams) -> Vec<Cand> {
     let cands = split_inconsistent(cands, spec, p);
     let cands = merge_related(cands, spec, p);
     let cands = stitch(cands, spec, p);
-    let cands = merge_related(cands, spec, p);
-    let valid: Vec<(Cand, Event)> = cands
+    merge_related(cands, spec, p)
+}
+
+/// Each candidate with its event, or why it isn't one.
+pub(super) fn judge(
+    spec: &LogSpectrogram,
+    cands: Vec<Cand>,
+    refiner: Option<&IfRefiner>,
+    p: &DiscoverParams,
+) -> Vec<(Cand, Result<Event, Dropped>)> {
+    let mut all: Vec<(Cand, Result<Event, Dropped>)> = cands
         .into_par_iter()
-        .filter_map(|cd| finalize(spec, &cd, refiner, p).map(|e| (cd, e)))
+        .map(|cd| {
+            let e = finalize(spec, &cd, refiner, p);
+            (cd, e)
+        })
         .collect();
-    let (kept, events): (Vec<Cand>, Vec<Event>) = valid.into_iter().unzip();
-    let keep = same_source_keep(&kept, spec);
-    let mut events: Vec<Event> = events
-        .into_iter()
-        .zip(keep)
-        .filter_map(|(e, k)| k.then_some(e))
-        .collect();
+    let valid: Vec<usize> = (0..all.len()).filter(|&i| all[i].1.is_ok()).collect();
+    let kept: Vec<Cand> = valid.iter().map(|&i| all[i].0.clone()).collect();
+    for (i, keep) in valid.into_iter().zip(same_source_keep(&kept, spec)) {
+        if !keep {
+            all[i].1 = Err(Dropped::SameSource);
+        }
+    }
+    all
+}
+
+/// Events in closest-approach order, with ids to match.
+pub(super) fn number(mut events: Vec<Event>) -> Vec<Event> {
     events.sort_by(|a, b| a.fit.best.t_cpa_arrive.total_cmp(&b.fit.best.t_cpa_arrive));
     events.iter_mut().enumerate().for_each(|(i, ev)| ev.id = i);
     events
@@ -130,25 +152,62 @@ pub(super) fn confident(r: &Ridge) -> Ridge {
     }
 }
 
-fn finalize(spec: &LogSpectrogram, cd: &Cand, refiner: Option<&IfRefiner>, p: &DiscoverParams) -> Option<Event> {
-    if (cd.base.len() as f64) * spec.dt < p.min_duration_s || cd.score < p.min_snr {
-        return None;
+/// Why a traced line is not an aircraft pass. Values are what was measured; limits are in `DiscoverParams`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Dropped {
+    /// Lasts this many seconds.
+    TooShort(f64),
+    /// Detection z.
+    TooFaint(f64),
+    /// Inlier rmse relative to the rest frequency.
+    Ragged(f64),
+    /// Fitted speed (m/s).
+    TooFast(f64),
+    /// Fitted closest distance (m).
+    TooClose(f64),
+    /// Fall over the ridge relative to the rest frequency.
+    TooFlat(f64),
+    /// A weaker line of a source that is already kept.
+    SameSource,
+}
+
+/// The shape tests a fitted ridge must pass.
+pub(super) fn check_shape(ridge: &Ridge, fit: &CvFit, p: &DiscoverParams) -> Result<(), Dropped> {
+    let b = &fit.best;
+    if fit.rmse_hz.is_nan() || fit.rmse_hz > p.max_rmse_rel * b.f0 {
+        return Err(Dropped::Ragged(fit.rmse_hz / b.f0));
+    }
+    if b.v > p.max_speed_mps {
+        return Err(Dropped::TooFast(b.v));
+    }
+    if b.d_cpa < p.min_cpa_m {
+        return Err(Dropped::TooClose(b.d_cpa));
+    }
+    let f_at = |t: f64| cv_freq(b.f0, b.v, b.d_cpa, b.t_cpa_arrive, b.c, t);
+    let (Some(&t0), Some(&t1)) = (ridge.t.first(), ridge.t.last()) else { return Err(Dropped::TooShort(0.0)) };
+    let drop = (f_at(t0) - f_at(t1)) / b.f0;
+    if drop < p.min_drop { Err(Dropped::TooFlat(drop)) } else { Ok(()) }
+}
+
+fn finalize(spec: &LogSpectrogram, cd: &Cand, refiner: Option<&IfRefiner>, p: &DiscoverParams) -> Result<Event, Dropped> {
+    let len = (cd.base.len() as f64) * spec.dt;
+    if len < p.min_duration_s {
+        return Err(Dropped::TooShort(len));
+    }
+    if cd.score < p.min_snr {
+        return Err(Dropped::TooFaint(cd.score));
     }
     let ridge = match refiner {
         Some(r) => refined_ridge(spec, cd, r),
         None => ridge_of(spec, cd, cd.strongest as f64),
     };
     let fit = fit_cv_with(&confident(&ridge), p.c, &p.fit);
-    let b = &fit.best;
-    if fit.rmse_hz.is_nan() || fit.rmse_hz > p.max_rmse_rel * b.f0 || b.v > p.max_speed_mps || b.d_cpa < p.min_cpa_m {
-        return None;
-    }
-    let f_at = |t: f64| cv_freq(b.f0, b.v, b.d_cpa, b.t_cpa_arrive, b.c, t);
-    let drop = (f_at(ridge.t[0]) - f_at(*ridge.t.last()?)) / b.f0;
-    if drop < p.min_drop {
-        return None;
-    }
+    check_shape(&ridge, &fit, p)?;
+    Ok(event(ridge, fit, cd))
+}
+
+pub(super) fn event(ridge: Ridge, fit: CvFit, cd: &Cand) -> Event {
     let mut e = Event { id: 0, ridge, harmonics: cd.harmonics.clone(), fit, ridge_harmonic: cd.strongest, snr: cd.score, pass_p: 0.0 };
     e.pass_p = pass_likeness(&pass_features(&e));
-    Some(e)
+    e
 }

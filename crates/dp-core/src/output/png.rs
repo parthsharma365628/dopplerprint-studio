@@ -11,6 +11,11 @@ const Z_HI: f32 = 6.0;
 
 /// Render a whitened spectrogram, high frequencies at the top, max-pooled to at most `max_w` columns.
 pub fn spectrogram_image(s: &LogSpectrogram, max_w: usize) -> SpectrogramImage {
+    scaled_image(s, max_w, (Z_LO, Z_HI))
+}
+
+/// `spectrogram_image` for values other than whitened z: `range` maps to black..white.
+pub fn scaled_image(s: &LogSpectrogram, max_w: usize, (lo, hi): (f32, f32)) -> SpectrogramImage {
     let pool = s.n_t.div_ceil(max_w.max(1)).max(1);
     let w = s.n_t.div_ceil(pool).max(1);
     let h = s.n_f.max(1);
@@ -19,7 +24,7 @@ pub fn spectrogram_image(s: &LogSpectrogram, max_w: usize) -> SpectrogramImage {
         let frames = x * pool..((x + 1) * pool).min(s.n_t);
         for b in 0..s.n_f {
             let v = frames.clone().map(|t| s.data[t * s.n_f + b]).fold(f32::MIN, f32::max);
-            let g = ((v - Z_LO) / (Z_HI - Z_LO)).clamp(0.0, 1.0);
+            let g = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
             px[(h - 1 - b) * w + x] = (255.0 * g) as u8;
         }
     }
