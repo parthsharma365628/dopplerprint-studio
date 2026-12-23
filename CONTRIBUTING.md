@@ -38,7 +38,7 @@ tests run without it. A change that claims an accuracy or speed gain should come
 ## Releases
 
 Bump `version` in the root `Cargo.toml` (the Python package takes its version from it), merge, then push a
-tag `vX.Y.Z`. The release workflow builds abi3 wheels and an sdist, publishes them to PyPI and attaches
-them to a GitHub release.
+tag `vX.Y.Z`. The release workflow builds abi3 wheels and an sdist and attaches them to a GitHub
+release. It does not publish to PyPI, where the `dopplerprint` name belongs to upstream.
 
 By contributing you agree your work is released under the MIT licence (`LICENSE`).
