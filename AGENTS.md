@@ -27,6 +27,7 @@ cargo test --release -p dp-core --test app_locate      # offline end-to-end loca
 cargo test --release --workspace                       # everything
 cargo test --release -p dp-serve                       # web server and embedded files
 node tools/web_e2e.js <url> <wav>                      # the site in a real browser, see docs/WEB.md
+node tools/web_checks.js                                 # the site alone, engine faked, in seconds
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 

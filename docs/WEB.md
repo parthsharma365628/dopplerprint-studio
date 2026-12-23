@@ -15,8 +15,23 @@
 | Measure | Distance from the answer to a known spot |
 | Examples | Three bundled results that work with no data and no internet |
 
-Only status `found` is drawn as an answer. For `inconclusive`, `rejected`, `posterior` and `alternatives` appear only
-after the user opens "What it considered".
+Only status `found` is drawn as an answer. For `inconclusive`, "What it considered" says how far the search got. When
+there was a best candidate, opening it also shows that spot and the areas that came closest.
+
+## What the site reads from result.json
+
+Agreed between the engine and the site. `rejected`, `reasons` and `checks` come from the engine's better-abstention
+work; until that is merged the site uses the older field in the last column.
+
+| Field | Meaning | Without it |
+|---|---|---|
+| `status` | `found`, `needs_input` or `inconclusive` | |
+| `location` | The answer. Null unless `found` | |
+| `rejected` | `{lat, lon, score}` of the turned-down best candidate | `location` of an `inconclusive` result |
+| `reasons` | `[{code, message}]`, why there is no answer | `message` |
+| `checks` | `[{name: "chance", passed, value, threshold, message}]` | `decoy.scores` against the best score |
+
+`alternatives` are other spots, never the best one.
 
 ## HTTP endpoints
 

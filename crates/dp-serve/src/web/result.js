@@ -12,7 +12,8 @@ export function answer(r) {
   const p = r.posterior?.answer || r.location;
   return [p.lon, p.lat];
 }
-export const guess = (r) => (r && r.status !== "found" ? r.rejected || r.alternatives?.[0] || null : null);
+/** The best spot of a result that isn't an answer. Older engines leave it in `location`. */
+export const guess = (r) => (r && r.status !== "found" ? r.rejected || r.location || null : null);
 
 function chance(r) {
   const d = r.decoy, scores = (d?.scores || []).filter((x) => x != null), check = (r.checks || []).find((c) => c.name === "chance");
@@ -39,13 +40,28 @@ function aircraft(r, on) {
   })), h("p", { className: "hint" }, "Choose one to jump to the moment it was closest."));
 }
 
+const areas = (modes, first, on) => h("div", { className: "bars" }, modes.map((m, i) => h("button", { type: "button", className: `bar ${i ? "decoy" : "real"}`, onclick: () => on.go([m.lon, m.lat]) },
+  h("span", {}, i ? `${metresText(m.distance_km * 1000)} ${m.direction}${m.mirror ? ", mirror" : ""}` : first), h("i", {}, h("b", { style: { width: `${m.probability * 100}%` } })), h("em", {}, `${Math.round(m.probability * 100)}%`))));
+
 function spots(r, on) {
   const modes = r.posterior?.modes || [];
   if (modes.length < 2 || modes[0].probability > 0.97) return null;
   return h("section", {}, h("h2", {}, "Possible areas"),
     r.posterior.side_resolved === false && h("p", {}, "Only one straight pass was matched. A plane sounds the same from equal distances on either side of its path, so there is a mirror spot. A second aircraft, or a turn, would settle it."),
-    h("div", { className: "bars" }, modes.map((m, i) => h("button", { type: "button", className: `bar ${i ? "decoy" : "real"}`, onclick: () => on.go([m.lon, m.lat]) },
-      h("span", {}, i ? `${metresText(m.distance_km * 1000)} ${m.direction}${m.mirror ? ", mirror" : ""}` : "Best spot"), h("i", {}, h("b", { style: { width: `${m.probability * 100}%` } })), h("em", {}, `${Math.round(m.probability * 100)}%`)))));
+    areas(modes, "Best spot", on));
+}
+
+/** What a can't-tell search looked at: its best candidate if it had one, or how far it got. */
+function considered(r, on) {
+  const g = guess(r), modes = r.posterior?.modes || [], n = (k, one, many = `${one}s`) => `${k.toLocaleString()} ${k === 1 ? one : many}`;
+  if (!g && r.events_found == null) return null;
+  return h("details", { id: "considered", ontoggle: (e) => on.considered(e.target.open) }, h("summary", {}, "What it considered"),
+    g ? [h("p", {}, "The best candidate was turned down, so don't treat it as the location. Opening this shows it on the map as a grey question mark, with the areas that came closest."),
+      h("p", {}, `Turned down: ${coordText(g.lat, g.lon)}.`),
+      modes.length > 1 && [areas(modes, "Turned down", on), h("p", { className: "hint" }, "How the areas compare with each other. All of them could be wrong.")],
+      r.decoy && chance(r)]
+      : h("p", {}, r.events_found === 0 ? "No aircraft was heard, so no spot was tested."
+        : `It heard ${n(r.events_found, "possible aircraft pass", "possible aircraft passes")} and compared ${r.events_found === 1 ? "it" : "them"} with ${n(r.tracks_considered, "logged flight")}${r.cells_scored ? `, testing ${n(r.cells_scored, "spot")}` : ""}. No spot fitted well enough to become a candidate, so there is nothing to show on the map.`));
 }
 
 function kml(name, r) {
@@ -83,10 +99,7 @@ export function resultPanel(cur, on) {
       reasons.map((x) => h("p", {}, sentence(x.message))),
       !failed && h("p", {}, "That is a real result: the evidence isn't strong enough, so no location is given."),
       h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, [...new Set(reasons.map((x) => TIPS[x.code]).filter(Boolean))].concat(reasons.some((x) => TIPS[x.code]) ? [] : [TIPS.no_match, TIPS.weak_fit]).map((t) => h("li", {}, t)))));
-    const g = guess(r), post = r?.posterior;
-    if (g || post) out.push(h("details", { ontoggle: (e) => on.considered(e.target.open) }, h("summary", {}, "What it considered"),
-      h("p", {}, "The best candidate was turned down, so don't treat it as the location. Opening this shows it on the map as a grey question mark, with the areas that came closest."),
-      g && h("p", {}, `Turned down: ${coordText(g.lat, g.lon)}.`), r.decoy && chance(r)));
+    if (r && !failed) out.push(considered(r, on));
     if (truth) out.push(h("p", { className: "truth" }, "This is an example with a known answer: the microphone was at the diamond on the map, but the time given was half an hour out. Saying nothing is the right result."));
   }
   if (r) out.push(details(r));

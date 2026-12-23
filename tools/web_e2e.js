@@ -49,6 +49,9 @@ const [, , U, WAV, SHOTS] = process.argv;
   await p.waitForTimeout(1500);
   await shot("e-inconclusive");
   assert.equal(await p.$(".pin-best"), null, "an inconclusive result must not show an answer pin");
+  await p.click("#considered summary");
+  assert.match(await p.textContent("#considered"), /Turned down: [\d.]+, -[\d.]+|nothing to show on the map/);
+  assert.equal(await p.$(".pin-best"), null, "opening what it considered must not create an answer");
 
   await p.click("text=Change details and run again");
   await p.waitForTimeout(800);
