@@ -1,10 +1,26 @@
 // The recording as a picture you can scrub: spectrogram, heard and fitted pitch curves, and the playhead.
 
 export const clock = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
-const NICE = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
+export const NICE = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
 const LEFT = 52, BOTTOM = 22;
-const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+export const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+/** A spectrogram in the page's colours, kept until the theme changes. */
+export function tint(spec) {
+  const key = css("--spec-lo") + css("--spec-hi");
+  if (spec.tint?.key === key) return spec.tint.img;
+  const { gray, w, h } = spec, a = rgb(css("--spec-lo")), b = rgb(css("--spec-hi"));
+  const img = new OffscreenCanvas(w, h), g = img.getContext("2d"), d = g.createImageData(w, h);
+  for (let i = 0; i < gray.length; i++) {
+    const k = Math.max(0, gray[i] / 255 - 0.12) / 0.88;
+    for (let c = 0; c < 3; c++) d.data[i * 4 + c] = a[c] + (b[c] - a[c]) * k;
+    d.data[i * 4 + 3] = 255;
+  }
+  g.putImageData(d, 0, 0);
+  spec.tint = { key, img };
+  return img;
+}
 
 export class Timeline extends EventTarget {
   constructor(canvas, slider) {
@@ -20,7 +36,7 @@ export class Timeline extends EventTarget {
   }
 
   load({ spec = null, events = [], duration = 0 }) {
-    Object.assign(this, { spec, events, extra: null, dur: duration || spec?.t1 || 0, t: 0, img: null });
+    Object.assign(this, { spec, events, extra: null, dur: duration || spec?.t1 || 0, t: 0 });
     this.slider.max = this.dur; this.slider.disabled = !this.dur;
     this.at(0);
   }
@@ -41,21 +57,6 @@ export class Timeline extends EventTarget {
     this.draw();
   }
 
-  image() {
-    const key = css("--spec-lo") + css("--spec-hi");
-    if (this.img && this.key === key) return this.img;
-    this.key = key;
-    const { gray, w, h } = this.spec, a = rgb(css("--spec-lo")), b = rgb(css("--spec-hi"));
-    const cv = new OffscreenCanvas(w, h), g = cv.getContext("2d"), d = g.createImageData(w, h);
-    for (let i = 0; i < gray.length; i++) {
-      const k = Math.max(0, gray[i] / 255 - 0.12) / 0.88;
-      for (let c = 0; c < 3; c++) d.data[i * 4 + c] = a[c] + (b[c] - a[c]) * k;
-      d.data[i * 4 + 3] = 255;
-    }
-    g.putImageData(d, 0, 0);
-    return (this.img = cv);
-  }
-
   draw() {
     const [W, H] = this.size(), k = devicePixelRatio || 1, cv = this.canvas;
     if (!W || !H) return;
@@ -68,7 +69,7 @@ export class Timeline extends EventTarget {
     if (this.spec) {
       const s = this.spec, S = Math.log(s.hi / s.lo), top = Math.log(s.hi / hi) / S * s.h, bot = Math.log(s.hi / lo) / S * s.h;
       g.imageSmoothingQuality = "high";
-      g.drawImage(this.image(), 0, top, s.w, bot - top, X(s.t0), 0, X(s.t1) - X(s.t0), h);
+      g.drawImage(tint(s), 0, top, s.w, bot - top, X(s.t0), 0, X(s.t1) - X(s.t0), h);
     }
     const line = (pts, color, width, dash = []) => {
       g.beginPath(); g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash); g.lineJoin = "round";

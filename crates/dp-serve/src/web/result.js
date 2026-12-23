@@ -87,6 +87,11 @@ function details(r) {
     row("Ground height", sentence(r.terrain)), row("Air", sentence(r.air)), row("Time taken", r.runtime_s ? secondsText(r.runtime_s) : null)));
 }
 
+const FROM = {
+  tuned: "These curves were found with settings you changed.",
+  edited: "These curves were picked or drawn by hand, so the answer is only as good as they are.",
+};
+
 export function resultPanel(cur, on) {
   const { result: r, job, title, truth } = cur, at = answer(r), out = [];
   out.push(h("p", { className: "file" }, title));
@@ -110,6 +115,10 @@ export function resultPanel(cur, on) {
     if (r && !failed) out.push(considered(r, on));
     if (truth) out.push(h("p", { className: "truth" }, "This is an example with a known answer: the microphone was at the diamond on the map, but the time given was half an hour out. Saying nothing is the right result."));
   }
+  if (r && (r.events_found > 0 || r.events_found === 0) && job?.outcome?.status !== "error") out.push(h("section", {}, h("h2", {}, "The curves behind this"),
+    h("p", {}, FROM[r.passes_from] || "The answer rests on the pitch curves traced from the sound."),
+    job?.attempt > 1 && h("p", { className: "note" }, `This was search ${job.attempt} of this recording. Each new try is another chance to match by luck, so trust it less than a first answer.`),
+    h("p", {}, h("a", { className: "button", href: `#trace-${job ? job.id : `example-${cur.id}`}` }, job ? "See and fix the curves" : "See how they were found"))));
   if (r) out.push(details(r));
   if (job) {
     const f = job.files || {}, stem = job.file_name.replace(/\.[^.]+$/, "") || "result";

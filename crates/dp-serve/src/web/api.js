@@ -20,9 +20,12 @@ export const info = () => call("/api/info");
 export const jobs = () => call("/api/jobs").then((r) => r.jobs);
 export const getJob = (id) => call(job(id));
 export const remove = (id) => call(job(id), { method: "DELETE" });
-export const rerun = (id, form) => call(`${job(id)}/rerun`, {
-  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form),
-});
+const post = (path, body) => call(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export const rerun = (id, form) => post(`${job(id)}/rerun`, form);
+/** How passes are found in a recording, step by step. */
+export const trace = (id, settings) => post(`${job(id)}/trace`, { settings });
+/** The pass a hand-drawn curve gives. */
+export const fitCurve = (id, settings, points, snap) => post(`${job(id)}/fit`, { settings, points, snap });
 
 /** Uploads with progress (0..1), which fetch can't report. */
 export function upload(file, form, onProgress) {
