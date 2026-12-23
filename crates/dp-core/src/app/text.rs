@@ -3,7 +3,7 @@
 use std::fmt::Write;
 
 use super::posterior::Posterior;
-use super::report::{Alternative, Matched, Report, Status};
+use super::report::{Alternative, Code, Matched, Report, Status};
 use super::when::fmt_duration;
 
 pub fn render(r: &Report) -> String {
@@ -29,6 +29,9 @@ pub fn render(r: &Report) -> String {
             let _ = writeln!(s, "\nInconclusive: {}", r.message.as_deref().unwrap_or("no location stands out"));
             if let Some(x) = &r.rejected {
                 let _ = writeln!(s, "Not trusted: {:.5}, {:.5} scored best but failed the check above", x.lat, x.lon);
+            }
+            if r.reasons.iter().any(|x| matches!(x.code, Code::ChanceMatch | Code::Unchecked)) {
+                let _ = writeln!(s, "Try:         a narrower --start or --near, if you know them better");
             }
         }
         _ => {
