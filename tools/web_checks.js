@@ -88,6 +88,43 @@ const CHECKS = {
     assert.equal(await p.$(".pin-best, .pin-guess"), null);
     assert.deepEqual(p.problems, []);
   },
+
+  async "BUG-03 place names are drawn on the bundled chart"(b, base) {
+    const p = await open(b, base);
+    // The glyph drawer asks the browser to paint each letter; record what it paints.
+    await p.addInitScript(() => {
+      globalThis.painted = new Set();
+      for (const { prototype: ctx } of [CanvasRenderingContext2D, OffscreenCanvasRenderingContext2D]) {
+        const draw = ctx.fillText;
+        ctx.fillText = function (s, ...a) { if (/Barlow/.test(this.font) && s.length === 1) globalThis.painted.add(s); return draw.call(this, s, ...a); };
+      }
+    });
+    await go(p, base, "example-one-pass");
+    await p.waitForFunction(() => globalThis.painted.size > 8, null, { timeout: 8000 });
+  },
+
+  async "BUG-04 a reused form doesn't keep the last recording's time"(b, base) {
+    const blank = job("needs_input", { form: { start: null, tolerance_s: null, near: "40.4246, -83.2120", radius_km: null }, files: {} });
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: blank });
+    await go(p, base, "new");
+    const zone = await p.inputValue("#tz");
+    await p.fill("#start", "2026-01-02T03:04:05"); await p.selectOption("#tol", "3600"); await p.selectOption("#tz", { index: 3 });
+    await p.evaluate((h) => { location.hash = h; }, `again-${ID}`);
+    await p.waitForFunction(() => /walk/.test(document.querySelector("#file-name")?.textContent));
+    assert.deepEqual([await p.inputValue("#start"), await p.inputValue("#tol"), await p.inputValue("#tz")], ["", "120", zone]);
+  },
+
+  async "BUG-05 a damaged result file doesn't lose the answer"(b, base) {
+    const d = sample("one-pass"), bad = { status: 200, body: "{" };
+    for (const broken of ["spectrogram", "geojson"]) {
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d), [`GET /api/jobs/${ID}/files/${broken}`]: broken === "spectrogram" ? { status: 200, body: "null" } : bad });
+      await go(p, base, `job-${ID}`);
+      await p.waitForSelector(".coords");
+      await p.waitForSelector(".pin-best");
+      assert.deepEqual(p.problems, []);
+      await p.close();
+    }
+  },
 };
 
 (async () => {
