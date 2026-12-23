@@ -19,6 +19,11 @@ const [, , U, WAV, SHOTS] = process.argv;
   p.on("pageerror", (e) => errors.push(e.message));
   const shot = (name) => SHOTS && p.screenshot({ path: `${SHOTS}/${name}.png` });
 
+  // The player falls back to a silent clock, so look at the audio element itself.
+  await p.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () { globalThis.sound = this; return play.call(this); };
+  });
   await p.goto(`${U}#new`);
   await p.waitForSelector("#start");
   await p.waitForTimeout(1500);
@@ -39,6 +44,12 @@ const [, , U, WAV, SHOTS] = process.argv;
   const files = await p.$$eval(".links a", (a) => Promise.all(a.map(async (x) => [x.textContent, (await fetch(x.href)).status])));
   for (const [name, status] of files) assert.equal(status, 200, name);
   assert.equal(files.length, 5, String(files));
+
+  await p.click("#play");
+  await p.waitForTimeout(1500);
+  const heard = await p.evaluate(() => ({ at: globalThis.sound?.currentTime, error: globalThis.sound?.error?.message ?? null }));
+  assert.ok(heard.at > 0.5 && !heard.error, `a job's own recording must play: ${JSON.stringify(heard)}`);
+  await p.click("#play");
 
   await p.click("text=Change details and run again");
   await p.waitForTimeout(1000);
