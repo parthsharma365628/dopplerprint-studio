@@ -46,9 +46,11 @@ export function upload(file, form, onProgress) {
 
 /** A finished job's result files, in the shape the bundled samples use. */
 export async function loadResult(j) {
-  const get = (kind) => (j.files[kind] ? call(j.files[kind]) : null);
-  const [result, geojson, spectrogram] = await Promise.all([get("json"), get("geojson"), get("spectrogram")]);
-  return { result: result?.status ? result : fromSummary(j.outcome), geojson, spectrogram };
+  const missing = [];
+  // Each file stands alone: without the map layers or the picture the answer is still the answer.
+  const get = (kind, what) => (j.files[kind] ? call(j.files[kind]).catch((e) => { console.warn(`${kind}:`, e.message); missing.push(what); return null; }) : null);
+  const [result, geojson, spectrogram] = await Promise.all([get("json", "full details"), get("geojson", "map layers"), get("spectrogram", "picture of the sound")]);
+  return { result: result?.status ? result : fromSummary(j.outcome), geojson, spectrogram, missing };
 }
 
 /** Backends that write no report (`serve --demo`) still give an outcome summary. */

@@ -85,7 +85,7 @@ async function show(data) {
   timeline.load({ spec, events, duration: dur });
   player.load(data.blob || null, dur);
 }
-const regions = () => cur.geojson.features.filter((f) => f.properties.kind === "region" && f.properties.region !== "ellipse");
+const regions = () => (cur.geojson?.features || []).filter((f) => f.properties.kind === "region" && f.properties.region !== "ellipse");
 function heat() { map.put("heat", cur?.geojson ? heatCells(cur.geojson, window_, pass) : []); }
 
 /** Keeps the map's subject clear of the panel. */
@@ -246,11 +246,11 @@ async function finish(job, mine) {
     form.el.before(h("p", { className: "note", role: "status" }, job.outcome.message));
     return;
   }
-  const [data, blob] = await Promise.all([api.loadResult(job).catch((e) => { toast(e.message); return {}; }), api.audioBlob(job.audio_url).catch(() => null)]);
+  const [data, blob] = await Promise.all([api.loadResult(job), api.audioBlob(job.audio_url).catch(() => null)]);
   if (mine !== route) return;
   setSpeed(1); player.setSilent(false);
   const ready = show({ ...data, blob, job, id: job.id, title: job.file_name });
-  panel(resultPanel(cur, actions(job)));
+  panel(data.missing.length > 0 && h("p", { className: "note", role: "status" }, `Some of this result couldn't be read: ${data.missing.join(", ")}. Run it again to rebuild ${data.missing.length > 1 ? "them" : "it"}.`), resultPanel(cur, actions(job)));
   await ready;
 }
 
