@@ -54,3 +54,13 @@ CI runs clippy with `-D warnings` and the full test suite on Linux.
 Engine work owns `crates/dp-core/src/app/{decoy,nationwide,report,run,text}.rs` and `crates/dp-core/src/search`.
 Web work owns `crates/dp-serve`, `crates/dp-cli/src/cmd/serve_backend.rs`, `crates/dp-core/src/output`,
 `crates/dp-core/src/app/results.rs` and `assets/viewer.html`. Agree on changes to `result.json` first.
+
+## Bug ledger
+
+[BUGS.md](BUGS.md) is the shared bug ledger between the reviewing agent and the
+fixing agent. Read it before starting work. Fix open bugs in priority order:
+claim one by setting its status to `IN PROGRESS`, fix it in a small commit with
+tests, then mark it `RESOLVED` in BUGS.md with the fix commit hash and the
+test/check that proves it. Never delete entries or rewrite the reviewer's
+evidence — append timestamped updates. The reviewer marks entries `VERIFIED`
+or `REOPENED` after re-checking them against the newest commit.
