@@ -21,8 +21,8 @@ there was a best candidate, opening it also shows that spot and the areas that c
 
 ## What the site reads from result.json
 
-Agreed between the engine and the site. `rejected`, `reasons` and `checks` come from the engine's better-abstention
-work; until that is merged the site uses the older field in the last column.
+Agreed between the engine and the site. Results saved before `rejected`, `reasons` and `checks` existed use the
+older field in the last column.
 
 | Field | Meaning | Without it |
 |---|---|---|
