@@ -214,3 +214,55 @@ fn jobs_survive_a_restart_and_interrupted_runs_fail_cleanly() {
     assert_eq!(request(&h, "GET", "/api/jobs", &[], b"").json()["jobs"].as_array().unwrap().len(), 2);
     h.stop();
 }
+
+#[test]
+fn recordings_can_be_played_back_and_deleted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let id = upload(&h, "a.wav", json!({ "start": START }), WAV).json()["id"].as_str().unwrap().to_string();
+    let job = wait_done(&h, &id);
+    let audio = request(&h, "GET", job["audio_url"].as_str().unwrap(), &[], b"");
+    assert_eq!((audio.status, audio.body.as_slice()), (200, WAV));
+    let path = format!("/api/jobs/{id}");
+    assert_eq!(request(&h, "DELETE", &path, &[], b"").json()["deleted"], id.as_str());
+    assert_eq!(job_dirs(tmp.path()), 0);
+    for (method, p) in [("DELETE", path.clone()), ("GET", format!("{path}/audio")), ("DELETE", "/api/jobs/..%2F..%2Fx".into())] {
+        assert_eq!(request(&h, method, &p, &[], b"").status, 404, "{method} {p}");
+    }
+    h.stop();
+}
+
+#[test]
+fn a_recording_being_analysed_is_not_deleted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let args = ServeArgs { host: "127.0.0.1".into(), port: 0, open: false, jobs: Some(tmp.path().into()), max_upload_mb: 1 };
+    let h = dp_serve::start(&args, Box::new(FakeBackend { step_delay: Duration::from_millis(300) })).unwrap();
+    let new = |n: &str| upload(&h, n, json!({ "start": START }), WAV).json()["id"].as_str().unwrap().to_string();
+    let (running, waiting) = (new("a.wav"), new("b.wav"));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(request(&h, "DELETE", &format!("/api/jobs/{running}"), &[], b"").status, 409);
+    assert_eq!(request(&h, "DELETE", &format!("/api/jobs/{waiting}"), &[], b"").status, 200);
+    assert_eq!(wait_done(&h, &running)["outcome"]["status"], "found");
+    assert_eq!(request(&h, "GET", "/api/jobs", &[], b"").json()["jobs"].as_array().unwrap().len(), 1);
+    h.stop();
+}
+
+/// Every local file the page and its modules refer to is embedded.
+#[test]
+fn the_site_serves_all_its_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/web");
+    for dir in ["", "samples/", "vendor/"] {
+        for f in std::fs::read_dir(root.join(dir)).unwrap().flatten().filter(|f| f.path().is_file()) {
+            let name = f.file_name().into_string().unwrap();
+            if name.ends_with(".txt") {
+                continue;
+            }
+            let r = request(&h, "GET", &format!("/{dir}{name}"), &[], b"");
+            assert_eq!(r.status, 200, "{dir}{name} is missing from assets.rs");
+            assert!(r.headers.contains("Content-Security-Policy"));
+        }
+    }
+    h.stop();
+}

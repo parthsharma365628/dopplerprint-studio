@@ -1,0 +1,104 @@
+// "Locate a recording": file, time, place. The same form answers a needs-details result.
+import { h, $ } from "./dom.js";
+import { fillZones, toIso, fromIso, utcText } from "./when.js";
+import { covered } from "./map.js";
+
+const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
+const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
+
+export class LocateForm extends EventTarget {
+  constructor() {
+    super();
+    Object.assign(this, { file: null, reuse: null, maxUpload: Infinity });
+    const opt = (rows, sel) => rows.map(([v, t]) => new Option(t, v, v === sel, v === sel));
+    const change = () => { this.hints(); this.area(); };
+    this.el = h("form", { noValidate: true, onsubmit: (e) => { e.preventDefault(); this.submit(); } },
+      h("h1", {}, "Locate a recording"),
+      h("p", {}, "You need a clip with a propeller plane or helicopter passing by, and a rough idea of when and where it was made. Coverage is the 48 connected US states for now."),
+      h("fieldset", { id: "f-file" }, h("legend", {}, "Recording"),
+        h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A")),
+        h("input", { id: "file", type: "file", className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.m4a,.aac", onchange: (e) => this.choose(e.target.files[0]) })),
+      h("fieldset", { id: "f-start" }, h("legend", {}, "When did it start?"),
+        h("label", {}, "Date and time", h("input", { id: "start", type: "datetime-local", step: 1, oninput: change })),
+        h("label", {}, "Time zone where it was recorded", h("select", { id: "tz", onchange: change })),
+        h("label", {}, "Give or take", h("select", { id: "tol", onchange: change }, opt([["10", "10 seconds"], ["30", "30 seconds"], ["60", "1 minute"], ["120", "2 minutes"], ["300", "5 minutes"], ["900", "15 minutes"], ["3600", "1 hour"], ["10800", "3 hours"]], "120"))),
+        h("p", { className: "hint", id: "start-hint" })),
+      h("fieldset", { id: "f-near" }, h("legend", {}, "Roughly where?"),
+        h("label", {}, "Place or coordinates", h("input", { id: "near", autocomplete: "off", placeholder: "Livermore, CA, or 37.69, -121.81", oninput: change })),
+        h("p", { className: "row" },
+          h("button", { type: "button", id: "pick", onclick: () => this.dispatchEvent(new Event("pickarea")) }, "Click it on the map"),
+          h("button", { type: "button", id: "here", onclick: () => this.here() }, "Use my location")),
+        h("label", {}, "Search within", h("select", { id: "radius", onchange: change }, opt([["2", "2 km"], ["5", "5 km"], ["", "10 km, the usual choice"], ["25", "25 km"], ["50", "50 km"]], ""))),
+        h("p", { className: "hint", id: "near-hint" })),
+      h("p", { id: "form-error", className: "error", role: "alert" }),
+      h("p", { className: "row" }, h("button", { id: "submit", className: "primary" }, "Locate"), h("progress", { id: "upload", max: 1, value: 0, hidden: true, "aria-label": "Upload" })),
+      h("p", { className: "hint" }, "The recording stays on this computer. The first search for any day downloads that day's public flight log, about 3.5 GB, and keeps it. Only locate recordings that are yours or that you have permission to use."));
+    this.ready = false;
+  }
+
+  mounted() {
+    if (!this.ready) { fillZones($("tz")); this.ready = true; }
+    this.hints();
+  }
+
+  values() {
+    const num = (v) => (v === "" ? null : Number(v));
+    return { start: toIso($("start").value, $("tz").value), tolerance_s: num($("tol").value), near: $("near").value.trim() || null, radius_km: num($("radius").value) };
+  }
+  center() { const m = COORDS.exec($("near").value); return m ? [+m[2], +m[1]] : null; }
+  setCenter([lng, lat]) { $("near").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; this.hints(); this.area(); }
+  area() { const c = this.center(); this.dispatchEvent(new CustomEvent("area", { detail: { center: c, km: +$("radius").value || 10 } })); }
+
+  hints() {
+    const v = this.values(), c = this.center();
+    $("start-hint").textContent = v.start ? `That is ${utcText(v.start)}. Check the time zone: an hour out is the most common reason for no answer.`
+      : "Leave empty to use the time saved in the file, if it has one. A rough time is fine with a wider “give or take”.";
+    const out = c && !covered(c);
+    $("near-hint").textContent = out ? "That point is outside the covered area, so there is no flight match to be made there."
+      : v.near ? "The true spot must be inside this distance. Smaller is faster and less likely to match by luck."
+        : "Leave empty to search the whole country. That takes 15 to 20 minutes and needs two separate aircraft in the clip.";
+    $("near-hint").classList.toggle("error", !!out);
+  }
+
+  choose(f) {
+    this.error("");
+    if (!f) return;
+    if (f.size > this.maxUpload) { this.error(`That file is ${size(f.size)} and the limit is ${size(this.maxUpload)}. Trim it to the part with aircraft.`); return; }
+    this.file = f; this.show(f.name, size(f.size));
+    this.dispatchEvent(new CustomEvent("file", { detail: f }));
+  }
+  show(name, note) { $("file-name").textContent = name; $("file-note").textContent = `${note}. Choose again to change it.`; }
+
+  here() {
+    if (!navigator.geolocation) { this.error("This browser can't share its location. Type a place instead."); return; }
+    navigator.geolocation.getCurrentPosition((p) => this.setCenter([p.coords.longitude, p.coords.latitude]),
+      () => this.error("Your location isn't available. Type a place instead."), { timeout: 15000 });
+  }
+
+  fill(job) {
+    const f = job.form;
+    this.file = null; this.reuse = job.id;
+    this.show(job.file_name, "Already uploaded");
+    if (f.start) fromIso(f.start, $("start"), $("tz"));
+    const add = (id, v, t) => { const s = $(id); if (v != null && ![...s.options].some((o) => o.value === String(v))) s.append(new Option(t, v)); s.value = v ?? ""; };
+    if (f.tolerance_s != null) add("tol", f.tolerance_s, `${f.tolerance_s} seconds`);
+    add("radius", f.radius_km, `${f.radius_km} km`);
+    $("near").value = f.near || "";
+    this.need(job.outcome?.needs || []);
+    this.hints(); this.area();
+  }
+  need(fields) {
+    for (const k of ["start", "near"]) $(`f-${k}`).classList.toggle("need", fields.includes(k));
+    if (fields[0]) $(fields[0])?.focus();
+  }
+  error(t) { $("form-error").textContent = t; }
+  busy(text) { $("submit").disabled = !!text; $("submit").textContent = text || "Locate"; $("upload").hidden = !text || !this.file; }
+
+  submit() {
+    this.error("");
+    if (!this.file && !this.reuse) { this.error("Choose a recording first."); $("file").focus(); return; }
+    const c = this.center();
+    if (c && !covered(c)) { this.error("Pick a place inside the 48 connected US states."); $("near").focus(); return; }
+    this.dispatchEvent(new CustomEvent("locate", { detail: { file: this.file, reuse: this.reuse, form: this.values() } }));
+  }
+}
