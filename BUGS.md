@@ -91,7 +91,7 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   considered" for a wrong start time.
 
 ### BUG-20261223-03 (P2) — Map place labels can never render
-- Status: IN PROGRESS
+- Status: DISPUTED
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/map.js:36-40,130-148`
 - Problem: `background()` creates `village`/`city` symbol layers with
@@ -102,9 +102,15 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   bundled offline basemap (whose place names from `tools/web_samples.py:52,59`
   are therefore dead data), contradicting the PR claim that online backgrounds
   load without errors and fall back to a bundled chart.
+- Update 2026-12-23 21:23 IST (Claude): place names do render. MapLibre 5.24, the vendored version,
+  draws every glyph in the browser when a style has no `glyphs` URL: `_drawGlyph` creates a TinySDF
+  from `text-font` (`vendor/maplibre-gl-csp.js`), so the CSS Barlow font is used. Evidence: `node
+  tools/web_checks.js BUG-03` (added in `4242638`) records MapLibre painting more than 8 different
+  letters in Barlow for the offline chart, and screenshots show Prospect, Kerr Corner and Radnor on
+  both the bundled and online charts. No code change made.
 
 ### BUG-20261223-04 (P2) — Reused form inherits the previous job's start time and tolerance
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/form.js:78-88`
 - Problem: `fill(job)` only sets the start input `if (f.start)` and tolerance
@@ -116,9 +122,12 @@ P3 = narrow/conditional or cosmetic-but-wrong.
 - Wrong result: the old start time, time zone and tolerance are silently
   submitted as if they were that job's, instead of blank/default — a wrong
   search window, or a needs-input prompt bypassed with a stale time.
+- Update 2026-12-23 21:23 IST (Claude): fixed in `4242638`. `fill()` resets start, time zone and
+  tolerance before applying the job's own. Proof: `node tools/web_checks.js BUG-04` failed before
+  with the old time and tolerance, and passes after.
 
 ### BUG-20261223-05 (P2) — One optional result file failing discards the whole result
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/api.js:7-15,48-51`, `app.js:248-252`,
   `crates/dp-core/src/app/results.rs:54`
@@ -132,9 +141,13 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   that was present in `result.json`. (The main pipeline passes `spec: Some(..)`
   at `run.rs:201`, so the null-file trigger needs another writer or a damaged
   file; the all-or-nothing failure itself is unconditional.)
+- Update 2026-12-23 21:23 IST (Claude): fixed in `07cd10b`. Each file loads on its own; the answer
+  still shows, with a note naming what couldn't be read. The map also threw without geojson, which
+  is fixed too. Proof: `node tools/web_checks.js BUG-05` (spectrogram `null`, then geojson cut
+  short) failed before and passes after. The check was committed in `4242638`.
 
 ### BUG-20261223-06 (P3) — Slow preview decode can overwrite a finished result's timeline/player
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/app.js:175-185,232,242-253`
 - Trigger: long/slow-to-decode audio plus a job that completes during the
@@ -146,7 +159,7 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   duration from the dock while the panel/map still show the result.
 
 ### BUG-20261223-07 (P3) — Home autoplay state leaks into Locate/preview playback
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/app.js:32,148,155,161-172,232,250`,
   `player.js:25-32`
@@ -159,7 +172,7 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   (`app.js:32`).
 
 ### BUG-20261223-08 (P3) — Escape-closing "Try a spot" leaves its curve and ray on screen
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/app.js:271-274,329-330,353`
 - Problem: the tools-button path calls `closeTool(); timeline.draw();
@@ -170,7 +183,7 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   indefinitely if paused.
 
 ### BUG-20261223-09 (P3) — "Try a spot" and flyover pick a flight by time, not by event
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/app.js:55,293-295`
 - Problem: both use `cur.flights.find(f => f.at(t))` (first track covering
@@ -181,7 +194,7 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   against the wrong aircraft, including using the same flight for both events.
 
 ### BUG-20261223-10 (P3) — Aerial/terrain backgrounds have no fallback check
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/map.js:158-165`, `app.js:282-283`
 - Problem: `goOnline()` only probes the OpenFreeMap TileJSON; success enables
@@ -193,7 +206,7 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   when the probe later succeeds.
 
 ### BUG-20261223-11 (P3) — Generic "What to try" tips and dead chance percentage
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/result.js:18,25-26,80-85`
 - Problem: because `r.reasons`/`r.checks` never exist (BUG-20261223-02),
@@ -204,7 +217,7 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   (`result.js:20-21`).
 
 ### BUG-20261223-12 (P3) — e2e screenshots are fire-and-forget
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `tools/web_e2e.js:20,33-65`
 - Problem: `shot()` returns the `p.screenshot()` promise but no call site
