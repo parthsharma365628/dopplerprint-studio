@@ -26,8 +26,8 @@ Most ordinary recordings can't be located. When the
 
 ## Run it
 
-On Windows, the **Windows app** workflow under Actions builds a ready-to-run folder. Unzip it and double-click
-`Start Dopplerprint.bat`; nothing else needs installing.
+On Windows, download `Dopplerprint-Windows.zip` from the `windows-app` release, unzip it and double-click
+`Start Dopplerprint.bat`. Nothing else needs installing. The **Windows app** workflow builds and tests it.
 
 To build it yourself:
 

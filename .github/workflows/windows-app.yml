@@ -6,6 +6,10 @@ on:
   pull_request:
     paths: ["tools/windows/**", ".github/workflows/windows-app.yml"]
 
+concurrency:
+  group: windows-app-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -34,3 +38,26 @@ jobs:
         run: |
           Copy-Item -Recurse out\Dopplerprint "$env:RUNNER_TEMP\with space"
           tools\windows\smoke.ps1 -App "$env:RUNNER_TEMP\with space" -Audio crates\dp-serve\src\web\samples\one-pass.mp3
+
+  # Only a build that passed the launcher checks is offered for download.
+  publish:
+    needs: app
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Dopplerprint-Windows
+          path: out
+      - run: |
+          (cd out && zip -r ../Dopplerprint-Windows.zip Dopplerprint)
+          gh release view windows-app >/dev/null 2>&1 || gh release create windows-app --prerelease --target "$SHA" \
+            --title "Dopplerprint for Windows" --notes "Building..."
+          gh release upload windows-app Dopplerprint-Windows.zip --clobber
+          gh release edit windows-app --notes "Unzip, then double-click Start Dopplerprint.bat. Built from $SHA."
