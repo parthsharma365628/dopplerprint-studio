@@ -29,7 +29,9 @@ let tool = null, test = null, measured = [], window_ = 25, pass = -1;
 
 // ---- playback ----
 timeline.addEventListener("seek", (e) => player.seek(e.detail));
-$("play").onclick = () => { if (player.loop) { player.loop = false; setSpeed(1); player.setSilent(false); if (player.playing) return; } player.toggle(); };
+/** Ordinary playback: the home page's silent, fast loop is only for show. */
+const normal = () => { player.loop = false; setSpeed(1); player.setSilent(false); };
+$("play").onclick = () => { if (player.loop && !player.playing) normal(); player.toggle(); };
 $("mute").onclick = () => player.setSilent(!player.silent);
 $("speed").onchange = (e) => player.setSpeed(+e.target.value);
 $("zoom").onclick = () => { timeline.zoom = !timeline.zoom; $("zoom").setAttribute("aria-pressed", timeline.zoom); timeline.draw(); };
@@ -153,7 +155,6 @@ async function example(id, mine) {
   if (!SAMPLES.some((s) => s.id === id)) { location.hash = "home"; return; }
   const data = await sampleData(id);
   if (mine !== route) return;
-  setSpeed(1); player.setSilent(false);
   const ready = show(data);
   panel(resultPanel(cur, actions()), h("section", {}, h("h2", {}, "Other examples"), examples(), madeOf()));
   await ready;
@@ -251,7 +252,6 @@ async function finish(job, mine) {
   }
   const [data, blob] = await Promise.all([api.loadResult(job), api.audioBlob(job.audio_url).catch(() => null)]);
   if (mine !== route) return;
-  setSpeed(1); player.setSilent(false);
   const ready = show({ ...data, blob, job, id: job.id, title: job.file_name });
   panel(data.missing.length > 0 && h("p", { className: "note", role: "status" }, `Some of this result couldn't be read: ${data.missing.join(", ")}. Run it again to rebuild ${data.missing.length > 1 ? "them" : "it"}.`), resultPanel(cur, actions(job)));
   await ready;
@@ -358,7 +358,7 @@ addEventListener("keydown", (e) => { if (e.key === " " && !e.target.closest("but
 
 async function go() {
   const mine = ++route, name = location.hash.slice(1) || "home", [view, ...rest] = name.split("-"), id = rest.join("-");
-  player.pause(); $("live").textContent = "";
+  player.pause(); normal(); $("live").textContent = "";
   document.querySelectorAll("nav a").forEach((a) => { if (a.hash === `#${name}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   $("how").hidden = view !== "how"; document.body.dataset.view = view;
   if (view === "how") { $("how").replaceChildren(...howPage({ close: () => { location.hash = "home"; } })); $("how").scrollTop = 0; return; }
