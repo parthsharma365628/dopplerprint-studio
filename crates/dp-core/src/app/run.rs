@@ -199,6 +199,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         tracks: &tracks,
         window: clock_window,
         spec: Some(&spec),
+        dem: dem.as_ref(),
         region: calibrated.as_ref().map(|c| (&c.1, c.2.as_slice())),
     };
     results::write(&dir, &inp)

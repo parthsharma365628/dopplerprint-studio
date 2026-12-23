@@ -141,7 +141,7 @@ impl Store {
         Ok(queued)
     }
 
-    /// Absolute path of a named artifact (`html`, `geojson`, `json`) of a finished job, if it stays
+    /// Absolute path of a named artifact (`html`, `geojson`, `json`, `gpkg`, `spectrogram`) of a finished job, if it stays
     /// inside the job dir.
     pub fn artifact(&self, job: &Job, kind: &str) -> Option<PathBuf> {
         let o = job.outcome.as_ref()?;
@@ -150,7 +150,15 @@ impl Store {
             "geojson" => o.geojson.as_ref(),
             "json" => o.json.as_ref(),
             _ => None,
-        }?;
+        };
+        let sibling;
+        let rel = match (rel, kind) {
+            (Some(r), _) => r,
+            // The pipeline writes these next to result.geojson.
+            (None, "gpkg") => { sibling = o.geojson.as_ref()?.with_file_name("result.gpkg"); &sibling }
+            (None, "spectrogram") => { sibling = o.geojson.as_ref()?.with_file_name("spectrogram.json"); &sibling }
+            _ => return None,
+        };
         let dir = self.dir(&job.id).canonicalize().ok()?;
         let path = dir.join(rel).canonicalize().ok()?;
         path.starts_with(&dir).then_some(path)

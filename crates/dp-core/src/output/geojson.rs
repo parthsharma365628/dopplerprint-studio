@@ -33,7 +33,7 @@ pub fn feature_collection(r: &Results) -> Value {
     for t in &r.tracks {
         let coords: Vec<[f64; 3]> = t.points.iter().map(|p| [p[1], p[0], p[2]]).collect();
         let props = json!({ "id": t.id, "icao24": t.icao24, "type_code": t.type_code, "engine": t.engine,
-            "t_start": t.t_start, "t_end": t.t_end });
+            "t_start": t.t_start, "t_end": t.t_end, "times": t.times });
         out.push(feature("track", json!({ "type": "LineString", "coordinates": coords }), props));
     }
     for e in &r.events {

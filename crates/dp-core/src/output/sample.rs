@@ -41,17 +41,18 @@ pub fn demo_results() -> Results {
         t_start: t0,
         t_end: t0 + 600.0,
         points: (0..=20).map(|k| [lat - 0.1 + dlat * k as f64, lon - 0.15 + dlon * k as f64, 900.0 + 5.0 * k as f64]).collect(),
+        times: (0..=20).map(|k| t0 + 30.0 * k as f64).collect(),
     };
     let events = vec![
-        EventRow { index: 0, name: "event1_prop".into(), t_cpa_s: 2155.7, f0_hz: 112.4, band_lo_hz: 75.0, band_hi_hz: 190.0, snr_z: 14.0, flight_id: Some("a1dfeb:1".into()) },
-        EventRow { index: 1, name: "event2_prop".into(), t_cpa_s: 3076.4, f0_hz: 96.0, band_lo_hz: 60.0, band_hi_hz: 160.0, snr_z: 9.5, flight_id: Some("ace391:0".into()) },
+        EventRow { index: 0, name: "event1_prop".into(), t_cpa_s: 2155.7, f0_hz: 112.4, band_lo_hz: 75.0, band_hi_hz: 190.0, snr_z: 14.0, flight_id: Some("a1dfeb:1".into()), curve: None },
+        EventRow { index: 1, name: "event2_prop".into(), t_cpa_s: 3076.4, f0_hz: 96.0, band_lo_hz: 60.0, band_hi_hz: 160.0, snr_z: 9.5, flight_id: Some("ace391:0".into()), curve: None },
     ];
     let regions = vec![
         RegionRow { rank: 1, kind: RegionKind::Ellipse, mass: 0.68, area_km2: 0.38, ring: ellipse_ring(lat, lon, 450.0, 270.0, 35.0, 48) },
         RegionRow { rank: 1, kind: RegionKind::Credible90, mass: 0.9, area_km2: 0.36, ring: ellipse_ring(lat, lon, 400.0, 300.0, 0.0, 6) },
     ];
     Results {
-        run: RunInfo { audio: "demo.wav".into(), date_utc: "2026-09-08".into(), version: env!("CARGO_PKG_VERSION").into(), note: "synthetic demo".into() },
+        run: RunInfo { audio: "demo.wav".into(), date_utc: "2026-09-08".into(), version: env!("CARGO_PKG_VERSION").into(), ground_h_ell_m: None, note: "synthetic demo".into() },
         cells,
         candidates,
         tracks: vec![track("a1dfeb", "PC12", "turboprop", 0.01, 0.015, 1788900000.0), track("ace391", "B350", "turboprop", 0.008, 0.002, 1788900900.0)],

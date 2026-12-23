@@ -19,11 +19,13 @@ pub struct SpectrogramImage {
     pub log_freq: bool,
 }
 
+pub fn spectrogram_json(s: &SpectrogramImage) -> serde_json::Value {
+    json!({ "png_b64": base64(&s.png), "t0_s": s.t0_s, "t1_s": s.t1_s, "f_lo_hz": s.f_lo_hz,
+            "f_hi_hz": s.f_hi_hz, "log_freq": s.log_freq })
+}
+
 pub fn render(r: &Results, spec: Option<&SpectrogramImage>) -> String {
-    let spec = spec.map(|s| {
-        json!({ "png_b64": base64(&s.png), "t0_s": s.t0_s, "t1_s": s.t1_s, "f_lo_hz": s.f_lo_hz,
-                "f_hi_hz": s.f_hi_hz, "log_freq": s.log_freq })
-    });
+    let spec = spec.map(spectrogram_json);
     let data = json!({ "fc": feature_collection(r), "spectrogram": spec }).to_string();
     // A literal "</script>" inside the embedded JSON would close the script element early.
     TEMPLATE.replacen(SLOT, &data.replace("</", "<\\/"), 1)

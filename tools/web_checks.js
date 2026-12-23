@@ -1,0 +1,261 @@
+// Regression checks for the site alone: serves the web files, answers /api itself, and needs no engine or build.
+//
+//   node tools/web_checks.js [name filter]     (needs playwright)
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs"), http = require("node:http"), path = require("node:path");
+
+const WEB = path.join(__dirname, "../crates/dp-serve/src/web");
+const TYPES = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json", ".mp3": "audio/mpeg", ".woff2": "font/woff2" };
+const sample = (id) => JSON.parse(fs.readFileSync(path.join(WEB, `samples/${id}.json`)));
+const mp3 = fs.readFileSync(path.join(WEB, "samples/one-pass.mp3"));
+const ID = "0123456789ab-cdef01";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const server = http.createServer((q, r) => {
+  const f = path.join(WEB, q.url.split("?")[0] === "/" ? "index.html" : path.normalize(q.url.split("?")[0]));
+  if (!f.startsWith(WEB) || !fs.existsSync(f)) { r.writeHead(404); r.end(); return; }
+  r.writeHead(200, { "Content-Type": TYPES[path.extname(f)] || "application/octet-stream" }); fs.createReadStream(f).pipe(r);
+});
+
+const job = (status, extra = {}) => ({
+  id: ID, created: 1788873325, updated: 1788873325, file_name: "walk.wav", audio: "audio.wav", bytes: 1000, state: "done", events: [], ahead: null,
+  form: { start: "2026-09-08T09:23:30-04:00", tolerance_s: 60, near: "40.4246, -83.2120", radius_km: 5 },
+  outcome: { status, message: "", needs: [], summary: {} }, audio_url: `/api/jobs/${ID}/audio`,
+  files: Object.fromEntries(["json", "geojson", "spectrogram"].map((k) => [k, `/api/jobs/${ID}/files/${k}`])), ...extra,
+});
+
+/** A page whose engine is `api`: {"GET /api/jobs/…": value | function | Response options}. Outside hosts are blocked unless listed. */
+async function open(b, base, api = {}, { outside = {}, ...options } = {}) {
+  const p = await b.newPage({ viewport: { width: 1300, height: 850 }, timezoneId: "America/New_York", ...options });
+  p.problems = [];
+  p.on("pageerror", (e) => p.problems.push(e.message));
+  const all = { "GET /api/info": { version: "test", max_upload_bytes: 1e9 }, "GET /api/jobs": { jobs: [] }, [`GET /api/jobs/${ID}/audio`]: { status: 200, body: mp3 }, ...api };
+  await p.route("**/*", async (route) => {
+    const q = route.request(), u = new URL(q.url());
+    if (u.origin !== new URL(base).origin) {
+      if (/^(blob|data):/.test(q.url())) return route.continue();
+      const hit = Object.keys(outside).find((h) => u.host === h);
+      return hit ? route.fulfill(outside[hit]) : route.abort();
+    }
+    if (!u.pathname.startsWith("/api/")) return route.continue();
+    let v = all[`${q.method()} ${u.pathname}`];
+    if (typeof v === "function") v = await v(q);
+    if (v === undefined) return route.fulfill({ status: 404, json: { error: "Not found." } });
+    return route.fulfill(v?.status >= 200 && ("body" in v || "json" in v) ? v : { json: v });
+  });
+  return p;
+}
+const files = (d) => ({ [`GET /api/jobs/${ID}/files/json`]: d.result, [`GET /api/jobs/${ID}/files/geojson`]: d.geojson, [`GET /api/jobs/${ID}/files/spectrogram`]: d.spectrogram });
+const go = async (p, base, hash) => { await p.goto(`${base}#${hash}`); await p.waitForFunction(() => document.querySelector("#engine").textContent && !document.querySelector("#panel .quiet")); };
+
+const CHECKS = {
+  async "BUG-01 Locate opens again after a job was submitted"(b, base) {
+    const p = await open(b, base, { "POST /api/jobs": { status: 202, json: job("inconclusive", { files: {} }) }, [`GET /api/jobs/${ID}`]: job("inconclusive", { files: {} }) });
+    await go(p, base, "new");
+    await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    await p.click("#submit");
+    await p.waitForSelector('h1:has-text("Can\'t tell")');
+    await p.click('nav a:has-text("Locate")');
+    await p.waitForSelector("#submit", { timeout: 3000 });
+    assert.match(await p.textContent("#file-name"), /Drop a file/);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-02 What it considered shows the turned-down spot, not an alternative"(b, base) {
+    const alternative = { lat: 40.5106, lon: -83.1903, distance_km: 1.4, direction: "NE", score_gap: 2, same_aircraft: true };
+    // Both shapes: the engine before `rejected` existed, and after.
+    for (const shape of ["location", "rejected"]) {
+      const d = sample("two-passes"), spot = d.result.location, r = { ...d.result, status: "inconclusive", message: "It may be chance.", location: null, alternatives: [alternative], [shape]: spot };
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("inconclusive"), ...files({ ...d, result: r }) });
+      await go(p, base, `job-${ID}`);
+      await p.waitForSelector("#considered");
+      assert.equal(await p.$(".pin-guess"), null, "nothing is drawn before it is opened");
+      await p.click("#considered summary");
+      await p.waitForSelector(".pin-guess");
+      assert.match(await p.textContent("#considered"), new RegExp(`Turned down: ${spot.lat.toFixed(5)}, ${spot.lon.toFixed(5)}`));
+      assert.equal(await p.$(".pin-best"), null);
+      assert.deepEqual(p.problems, []);
+      await p.close();
+    }
+  },
+
+  async "BUG-02 the wrong-hour example says how far the search got"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-wrong-hour");
+    await p.click("#considered summary");
+    assert.match(await p.textContent("#considered"), /heard 1 possible aircraft pass .*logged flight.*nothing to show on the map/);
+    assert.equal(await p.$(".pin-best, .pin-guess"), null);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-03 place names are drawn on the bundled chart"(b, base) {
+    const p = await open(b, base);
+    // The glyph drawer asks the browser to paint each letter; record what it paints.
+    await p.addInitScript(() => {
+      globalThis.painted = new Set();
+      for (const { prototype: ctx } of [CanvasRenderingContext2D, OffscreenCanvasRenderingContext2D]) {
+        const draw = ctx.fillText;
+        ctx.fillText = function (s, ...a) { if (/Barlow/.test(this.font) && s.length === 1) globalThis.painted.add(s); return draw.call(this, s, ...a); };
+      }
+    });
+    await go(p, base, "example-one-pass");
+    await p.waitForFunction(() => globalThis.painted.size > 8, null, { timeout: 8000 });
+  },
+
+  async "BUG-04 a reused form doesn't keep the last recording's time"(b, base) {
+    const blank = job("needs_input", { form: { start: null, tolerance_s: null, near: "40.4246, -83.2120", radius_km: null }, files: {} });
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: blank });
+    await go(p, base, "new");
+    const zone = await p.inputValue("#tz");
+    await p.fill("#start", "2026-01-02T03:04:05"); await p.selectOption("#tol", "3600"); await p.selectOption("#tz", { index: 3 });
+    await p.evaluate((h) => { location.hash = h; }, `again-${ID}`);
+    await p.waitForFunction(() => /walk/.test(document.querySelector("#file-name")?.textContent));
+    assert.deepEqual([await p.inputValue("#start"), await p.inputValue("#tol"), await p.inputValue("#tz")], ["", "120", zone]);
+  },
+
+  async "BUG-05 a damaged result file doesn't lose the answer"(b, base) {
+    const d = sample("one-pass"), bad = { status: 200, body: "{" };
+    for (const broken of ["spectrogram", "geojson"]) {
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d), [`GET /api/jobs/${ID}/files/${broken}`]: broken === "spectrogram" ? { status: 200, body: "null" } : bad });
+      await go(p, base, `job-${ID}`);
+      await p.waitForSelector(".coords");
+      await p.waitForSelector(".pin-best");
+      assert.deepEqual(p.problems, []);
+      await p.close();
+    }
+  },
+
+  async "BUG-06 a slow preview doesn't replace a finished result"(b, base) {
+    const d = sample("one-pass"); let done = false;
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: () => (done ? job("found") : job("found", { state: "running", outcome: null, files: {} })), ...files(d) });
+    await p.addInitScript(() => {
+      const real = OfflineAudioContext.prototype.decodeAudioData;
+      OfflineAudioContext.prototype.decodeAudioData = async function (x) { globalThis.decoding = true; await new Promise((r) => { globalThis.release = r; }); return real.call(this, x); };
+    });
+    await go(p, base, `job-${ID}`);
+    await p.waitForFunction(() => globalThis.decoding);
+    done = true;
+    await p.waitForSelector(".pin-best");
+    await p.evaluate(() => globalThis.release());
+    await sleep(2500);
+    // The zoom button is only offered while the engine's curves are loaded.
+    await p.evaluate(() => document.querySelector("#scrub").dispatchEvent(new Event("input")));
+    await p.click("#play"); await sleep(200);
+    assert.ok(await p.isVisible("#zoom"), "the fitted curves are gone");
+    assert.doesNotMatch(await p.textContent("#live"), /Lines that step down/);
+  },
+
+  async "BUG-07 playback starts normal on Locate, and Pause pauses"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "home");
+    await p.waitForSelector('#play[aria-label="Pause"]');
+    await p.click("#play");
+    assert.equal(await p.getAttribute("#play", "aria-label"), "Play");
+    await p.click("#play");
+    assert.deepEqual([await p.inputValue("#speed"), await p.getAttribute("#mute", "aria-pressed")], ["1", "false"], "playing it on purpose is normal speed with sound");
+    await p.evaluate(() => { location.hash = "how"; }); await p.evaluate(() => { location.hash = "home"; });
+    await p.waitForFunction(() => document.querySelector("#speed").value === "4");
+    await p.click('nav a:has-text("Locate")');
+    await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    await p.waitForFunction(() => /Lines that/.test(document.querySelector("#live").textContent));
+    assert.deepEqual([await p.inputValue("#speed"), await p.getAttribute("#mute", "aria-pressed")], ["1", "false"]);
+  },
+
+  async "BUG-08 Escape clears the tried spot from the picture and map"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass");
+    await p.waitForSelector(".pin-best"); await sleep(1200);
+    const live = await p.textContent("#live");
+    const look = () => p.evaluate(() => { let x = 0; for (const c of document.querySelector("#spectrum").toDataURL()) x = (x * 31 + c.charCodeAt(0)) | 0; return x; });
+    await p.click("#zoom"); await p.mouse.move(5, 5);
+    const before = await look();
+    await p.click("[data-tool=try]");
+    await p.mouse.move(5, 5);
+    assert.notEqual(await look(), before); assert.notEqual(await p.textContent("#live"), live);
+    await p.keyboard.press("Escape");
+    assert.equal(await look(), before, "the dashed curve is still drawn");
+    assert.equal(await p.textContent("#live"), live);
+  },
+
+  async "BUG-09 each pass uses its own flight"(b, base) {
+    // A second matched flight, in the air all along and first in the file, 60 km north.
+    const d = sample("one-pass"), f = d.geojson.features, ev = f.find((x) => x.properties.kind === "event"), tr = f.find((x) => x.properties.kind === "track" && x.properties.id === ev.properties.flight_id);
+    const far = structuredClone(tr); far.properties.id = "far/1"; far.geometry.coordinates.forEach((c) => { c[1] += 0.54; });
+    f.unshift(far);
+    f.find((x) => x.properties.kind === "candidate" && x.properties.rank === 1).properties.flight_ids.push("far/1");
+    f.push({ ...structuredClone(ev), properties: { ...structuredClone(ev.properties), flight_id: "far/1", index: 1, t_cpa_s: 1e4 } });
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d) });
+    await go(p, base, `job-${ID}`);
+    await p.waitForSelector(".pin-best");
+    await p.waitForFunction(() => /away/.test(document.querySelector("#live").textContent));
+    const km = /Plane ([\d.]+) (k?m) away/.exec(await p.textContent("#live"));
+    assert.ok(km[2] === "m" || +km[1] < 20, km[0]);
+  },
+
+  async "BUG-10 a background that can't be reached isn't offered"(b, base) {
+    let release; const wait = new Promise((r) => { release = r; });
+    const ok = { status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ tilejson: "3.0.0", tiles: ["https://tiles.openfreemap.org/{z}/{x}/{y}.pbf"] }) };
+    const png = { ...ok, contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") };
+    const p = await open(b, base, {}, { outside: { "s3.amazonaws.com": png } });
+    await p.route("https://tiles.openfreemap.org/planet", async (r) => { await wait; await r.fulfill(ok); });
+    await go(p, base, "example-one-pass");
+    await p.click("[data-tool=layers]");
+    const state = () => p.$$eval("input[name=base]", (e) => e.map((x) => !x.disabled));
+    assert.deepEqual(await state(), [true, false, false]);
+    release();
+    await p.waitForFunction(() => !document.querySelectorAll("input[name=base]")[1].disabled, null, { timeout: 5000 });
+    assert.deepEqual(await state(), [true, true, false], "aerial photos are blocked here");
+    assert.match(await p.textContent("#card"), /Aerial photos.*can't be reached/);
+  },
+
+  async "BUG-11 tips fit what went wrong, and the chance check is worded"(b, base) {
+    const d = sample("wrong-hour"), tips = async (r) => {
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("inconclusive", { files: { json: `/api/jobs/${ID}/files/json` } }), ...files({ ...d, result: { ...d.result, reasons: undefined, checks: undefined, ...r } }) });
+      await go(p, base, `job-${ID}`); await p.waitForSelector("#considered");
+      const t = await p.textContent("#panel"); await p.close(); return t;
+    };
+    assert.match(await tips({ events_found: 0 }), /Use a clip where a propeller plane/);
+    assert.match(await tips({ tracks_considered: 0 }), /Check the date, time zone and place/);
+    assert.doesNotMatch(await tips({ events_found: 0 }), /longer clip that includes the whole flyover/);
+    assert.match(await tips({ reasons: [{ code: "single_pass", message: "One pass matched." }] }), /Add a rough place/);
+    const chance = { rejected: { lat: 40.4, lon: -83.2, score: 50 }, decoy: { shifts_s: [900, -900], scores: [60, 20], margin: -10, compared: 2, beaten_by: 1 },
+      reasons: [{ code: "chance_match", message: "It may be chance." }], checks: [{ name: "chance", passed: false, value: 0.42, threshold: 0.1, message: "" }] };
+    // The engine stops at the first other time that ties, so a failed check has no meaningful percentage.
+    assert.doesNotMatch(await tips(chance), /% of the time/); assert.match(await tips(chance), /this could be luck/);
+    chance.decoy = { ...chance.decoy, scores: [40, 20], margin: 10, beaten_by: 0 }; chance.checks[0].value = 0.1;
+    assert.match(await tips(chance), /by luck about 10% of the time/);
+  },
+
+  async "BUG-13 a very large recording isn't decoded in the page"(b, base) {
+    const d = sample("wrong-hour");
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("inconclusive", { files: { json: `/api/jobs/${ID}/files/json` } }), ...files(d) });
+    await p.addInitScript(() => {
+      const size = Object.getOwnPropertyDescriptor(Blob.prototype, "size").get, real = OfflineAudioContext.prototype.decodeAudioData;
+      Object.defineProperty(Blob.prototype, "size", { get() { return size.call(this) * 1e5; } });
+      OfflineAudioContext.prototype.decodeAudioData = function (x) { globalThis.decoded = true; return real.call(this, x); };
+    });
+    await go(p, base, `job-${ID}`);
+    await p.waitForSelector("#considered"); await sleep(800);
+    assert.equal(await p.evaluate(() => globalThis.decoded), undefined);
+    await p.click("#play"); await sleep(300);
+    assert.equal(await p.getAttribute("#play", "aria-label"), "Pause", "it can still be played");
+  },
+};
+
+(async () => {
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const b = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"] });
+  let failed = 0;
+  const todo = Object.entries(CHECKS).filter(([n]) => n.includes(process.argv[2] || ""));
+  const worker = async () => {
+    for (let c = todo.shift(); c; c = todo.shift()) {
+      const [name, run] = c;
+      try { await run(b, base); console.log(`ok    ${name}`); } catch (e) { failed++; console.log(`FAIL  ${name}\n      ${e.message.split("\n").slice(0, 6).join("\n      ")}`); }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  await b.close(); server.close();
+  process.exit(failed ? 1 : 0);
+})();

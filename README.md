@@ -20,8 +20,9 @@ on real recordings yet.
 - The time the recording started, to within a few minutes, and roughly where it was made.
 - A place in the contiguous US. Other areas aren't supported yet.
 
-Most ordinary recordings can't be located. In an independent test of Dopplerprint,
-[AircraftWitness](https://arxiv.org/abs/2611.08791), 4 of 73 selected clips were placed within 1 km.
+Most ordinary recordings can't be located. When the
+[AircraftWitness](https://arxiv.org/abs/2611.08791) study ran Dopplerprint on 73 clips, it answered
+16, and 4 of those answers were within 1 km.
 
 ## Run it
 
@@ -32,7 +33,8 @@ cargo build --release -p dp-cli
 ./target/release/dopplerprint serve --open
 ```
 
-This opens the local web app at `http://127.0.0.1:8737/`. On Windows the program is
+This opens the local web app at `http://127.0.0.1:8737/`. It opens on a worked example, so you can look around
+without a recording or any downloads. On Windows the program is
 `target\release\dopplerprint.exe`. To use the command line instead:
 
 ```bash
@@ -41,6 +43,16 @@ This opens the local web app at `http://127.0.0.1:8737/`. On Windows the program
 
 The first search of each date downloads about 3.5 GB of flight data and keeps about 1.5 GB. Every option is in
 [docs/USAGE.md](docs/USAGE.md).
+
+## The web app
+
+- Replays the flyover on the map, with the plane's sound spreading out at real speed, in step with the audio.
+- Shows a likelihood heatmap (flat or 3D), the 90% region and any mirror-image spot.
+- Plays the recording on its spectrogram, with the fitted pitch curve drawn on top.
+- Lets you drag a pin and compare the pitch heard there with the recording.
+- Says "can't tell" plainly, with what to try next.
+
+Your recordings stay on your computer. Features, HTTP endpoints and how to change it: [docs/WEB.md](docs/WEB.md).
 
 ## Reading a result
 
@@ -53,6 +65,7 @@ The first search of each date downloads about 3.5 GB of flight data and keeps ab
 ## Documentation
 
 - [AGENTS.md](AGENTS.md): how to work on this code, for people and coding agents
+- [docs/WEB.md](docs/WEB.md): the web app and its HTTP endpoints
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the engine is put together
 - [docs/PHYSICS.md](docs/PHYSICS.md): the model behind it
 - [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md): the original project's README, with its accuracy figures and
