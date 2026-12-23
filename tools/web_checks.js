@@ -223,6 +223,21 @@ const CHECKS = {
       reasons: [{ code: "chance_match", message: "It may be chance." }], checks: [{ name: "chance", passed: false, value: 0.42, threshold: 0.1, message: "" }] };
     assert.match(await tips(chance), /by luck about 42% of the time/);
   },
+
+  async "BUG-13 a very large recording isn't decoded in the page"(b, base) {
+    const d = sample("wrong-hour");
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("inconclusive", { files: { json: `/api/jobs/${ID}/files/json` } }), ...files(d) });
+    await p.addInitScript(() => {
+      const size = Object.getOwnPropertyDescriptor(Blob.prototype, "size").get, real = OfflineAudioContext.prototype.decodeAudioData;
+      Object.defineProperty(Blob.prototype, "size", { get() { return size.call(this) * 1e5; } });
+      OfflineAudioContext.prototype.decodeAudioData = function (x) { globalThis.decoded = true; return real.call(this, x); };
+    });
+    await go(p, base, `job-${ID}`);
+    await p.waitForSelector("#considered"); await sleep(800);
+    assert.equal(await p.evaluate(() => globalThis.decoded), undefined);
+    await p.click("#play"); await sleep(300);
+    assert.equal(await p.getAttribute("#play", "aria-label"), "Pause", "it can still be played");
+  },
 };
 
 (async () => {
