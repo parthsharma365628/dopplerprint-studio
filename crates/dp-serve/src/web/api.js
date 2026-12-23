@@ -1,0 +1,75 @@
+// Every call to the local engine goes through here; docs/WEB.md lists the endpoints.
+
+export class ApiError extends Error {
+  constructor(message, status) { super(message); this.status = status; }
+}
+
+async function call(path, options = {}) {
+  let r;
+  try { r = await fetch(path, { cache: "no-store", ...options }); }
+  catch { throw new ApiError("Can't reach the engine. Check that dopplerprint serve is still running.", 0); }
+  const body = await r.json().catch(() => null);
+  if (!r.ok) throw new ApiError(body?.error || `The engine answered with an error (HTTP ${r.status}).`, r.status);
+  if (body === null) throw new ApiError("The engine sent an answer this page can't read.", r.status);
+  return body;
+}
+
+const job = (id) => `/api/jobs/${encodeURIComponent(id)}`;
+
+export const info = () => call("/api/info");
+export const jobs = () => call("/api/jobs").then((r) => r.jobs);
+export const getJob = (id) => call(job(id));
+export const remove = (id) => call(job(id), { method: "DELETE" });
+export const rerun = (id, form) => call(`${job(id)}/rerun`, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form),
+});
+
+/** Uploads with progress (0..1), which fetch can't report. */
+export function upload(file, form, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/jobs");
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+    x.setRequestHeader("X-Locate", encodeURIComponent(JSON.stringify(form)));
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.onload = () => {
+      let body = {};
+      try { body = JSON.parse(x.responseText); } catch { /* reported below */ }
+      if (x.status === 202) resolve(body);
+      else reject(new ApiError(body.error || `The upload failed (HTTP ${x.status}).`, x.status));
+    };
+    x.onerror = () => reject(new ApiError("The upload was interrupted. Check that dopplerprint serve is still running.", 0));
+    x.send(file);
+  });
+}
+
+/** A finished job's result files, in the shape the bundled samples use. */
+export async function loadResult(j) {
+  const get = (kind) => (j.files[kind] ? call(j.files[kind]) : null);
+  const [result, geojson, spectrogram] = await Promise.all([get("json"), get("geojson"), get("spectrogram")]);
+  return { result: result?.status ? result : fromSummary(j.outcome), geojson, spectrogram };
+}
+
+/** Backends that write no report (`serve --demo`) still give an outcome summary. */
+function fromSummary(o) {
+  const s = o.summary || {};
+  return {
+    status: o.status, message: o.message, location: s.best, confidence: s.confidence ? { level: s.confidence } : null,
+    alternatives: s.alternative ? [s.alternative] : [],
+    aircraft: (s.aircraft || []).map((a, i) => ({ event: i + 1, t_audio_s: a.t_audio_s, icao24: a.label, registration: a.label, type_code: a.type_code, engine: a.jet ? "jet" : "unknown" })),
+  };
+}
+
+export async function audioBlob(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new ApiError("The recording can't be loaded for playback.", r.status);
+  return r.blob();
+}
+
+/** Bundled example; works without the engine. */
+export async function loadSample(id) {
+  const r = await fetch(`samples/${id}.json`);
+  if (!r.ok) throw new ApiError("That example can't be loaded.", r.status);
+  return r.json();
+}

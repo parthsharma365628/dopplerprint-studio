@@ -1,0 +1,103 @@
+// The panel for one finished recording. Only status "found" is ever shown as an answer.
+import { h, copy, save } from "./dom.js";
+import { clock } from "./timeline.js";
+import { TIPS, ENGINE, confidenceText, metresText, areaText, coordText, sentence, secondsText } from "./explain.js";
+
+const osm = (lat, lon) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=15/${lat}/${lon}`;
+const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
+
+/** Where to draw the answer: the probability-weighted centre when there is one, else the peak. */
+export function answer(r) {
+  if (r?.status !== "found" || !r.location) return null;
+  const p = r.posterior?.answer || r.location;
+  return [p.lon, p.lat];
+}
+export const guess = (r) => (r && r.status !== "found" ? r.rejected || r.alternatives?.[0] || null : null);
+
+function chance(r) {
+  const d = r.decoy, scores = (d?.scores || []).filter((x) => x != null), check = (r.checks || []).find((c) => c.name === "chance");
+  if (!d) return h("p", {}, "No flight data from other times was on this computer, so luck couldn't be ruled out by comparison.");
+  const n = d.compared ?? d.scores.length, best = r.location?.score ?? r.rejected?.score ?? null;
+  const top = Math.max(best ?? 0, ...scores, 1), beaten = d.beaten_by ?? scores.filter((s) => best !== null && s >= best).length;
+  const bar = (label, v, cls) => h("div", { className: `bar ${cls}` }, h("span", {}, label), h("i", {}, h("b", { style: { width: `${v == null ? 0 : Math.max(1, v / top * 100)}%` } })), h("em", {}, v == null ? "no match" : Math.round(v)));
+  const shown = d.scores.map((s, i) => [d.shifts_s[i], s]).sort((a, b) => (b[1] ?? -1) - (a[1] ?? -1)).slice(0, 5);
+  return [
+    h("p", {}, `The same recording was tested against flights from ${n} other time${n === 1 ? "" : "s"}, which can't be right. ${beaten ? `${beaten} of them fitted at least as well, so this could be luck.` : "None fitted as well as the real time."}`,
+      check?.value != null ? ` A match this good would turn up by luck about ${Math.max(1, Math.round(check.value * 100))}% of the time.` : ""),
+    h("div", { className: "bars" }, best !== null && bar("Real time", best, "real"), shown.map(([s, v]) => bar(`${secondsText(s)} ${s < 0 ? "earlier" : "later"}`, v, "decoy"))),
+    h("p", { className: "hint" }, "Bars show the match score. Longer is a better fit."),
+  ];
+}
+
+function aircraft(r, on) {
+  if (!r.aircraft?.length) return null;
+  return h("section", {}, h("h2", {}, "Aircraft heard"), h("ul", { className: "list" }, r.aircraft.map((a) => {
+    const known = !!a.icao24;
+    return h("li", {}, h("button", { type: "button", onclick: () => on.seek(a.t_audio_s) },
+      h("strong", {}, known ? a.registration || a.icao24.toUpperCase() : `Pass ${a.event}`),
+      h("span", {}, known ? `${a.type_code || "Aircraft"}, ${ENGINE[a.engine] || a.engine}. Closest at ${clock(a.t_audio_s)}.` : `Heard at ${clock(a.t_audio_s)}, but it matches no logged flight. Not used as evidence.`)));
+  })), h("p", { className: "hint" }, "Choose one to jump to the moment it was closest."));
+}
+
+function spots(r, on) {
+  const modes = r.posterior?.modes || [];
+  if (modes.length < 2 || modes[0].probability > 0.97) return null;
+  return h("section", {}, h("h2", {}, "Possible areas"),
+    r.posterior.side_resolved === false && h("p", {}, "Only one straight pass was matched. A plane sounds the same from equal distances on either side of its path, so there is a mirror spot. A second aircraft, or a turn, would settle it."),
+    h("div", { className: "bars" }, modes.map((m, i) => h("button", { type: "button", className: `bar ${i ? "decoy" : "real"}`, onclick: () => on.go([m.lon, m.lat]) },
+      h("span", {}, i ? `${metresText(m.distance_km * 1000)} ${m.direction}${m.mirror ? ", mirror" : ""}` : "Best spot"), h("i", {}, h("b", { style: { width: `${m.probability * 100}%` } })), h("em", {}, `${Math.round(m.probability * 100)}%`)))));
+}
+
+function kml(name, r) {
+  const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const [lon, lat] = answer(r);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><name>${esc(name)}</name><description>Dopplerprint, confidence ${esc(r.confidence?.level || "unknown")}</description><Point><coordinates>${lon},${lat},0</coordinates></Point></Placemark></kml>`;
+}
+
+function details(r) {
+  const row = (k, v) => v && [h("dt", {}, k), h("dd", {}, v)];
+  if (r.events_found == null) return null;
+  return h("details", {}, h("summary", {}, "Search details"), h("dl", {},
+    row("Recording started", r.clock?.start_utc), row("Searched around", r.area && `${r.area.label}, ${r.area.radius_km} km radius`),
+    row("Passes heard", `${r.events_found}, ${r.events_used} used`), row("Flights compared", String(r.tracks_considered)), row("Spots tested", r.cells_scored?.toLocaleString()),
+    row("Ground height", sentence(r.terrain)), row("Air", sentence(r.air)), row("Time taken", r.runtime_s ? secondsText(r.runtime_s) : null)));
+}
+
+export function resultPanel(cur, on) {
+  const { result: r, job, title, truth } = cur, at = answer(r), out = [];
+  out.push(h("p", { className: "file" }, title));
+  if (at) {
+    const area = r.posterior?.modes?.[0]?.region_km2, all = r.posterior?.area_km2, off = r.clock?.offset_from_given_s;
+    out.push(h("h1", {}, "Recorded near ", h("span", { className: "coords" }, coordText(at[1], at[0]))),
+      h("p", { className: "row" }, h("button", { type: "button", onclick: () => copy(coordText(at[1], at[0])) }, "Copy coordinates"), link(osm(at[1], at[0]), "Open in OpenStreetMap")),
+      h("section", {}, h("h2", {}, `Confidence: ${r.confidence?.level || "not rated"}`), h("p", {}, confidenceText(r.confidence)),
+        all != null && h("p", {}, `The outlined region should hold the true spot 9 times in 10. It covers ${areaText(all)}${area && area < all * 0.95 ? ` in total, ${areaText(area)} of it around the best spot` : ""}.`),
+        cur.distance && h("p", { className: "truth" }, `This is an example with a known answer: the microphone was ${metresText(cur.distance(at))} from here, at the diamond on the map.`)),
+      spots(r, on), aircraft(r, on),
+      h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)),
+      off != null && Math.abs(off) > 1 && h("section", {}, h("h2", {}, "Clock"), h("p", {}, `The recording fits best if it started ${secondsText(off)} ${off < 0 ? "earlier" : "later"} than the time given.`)));
+  } else {
+    const reasons = r?.reasons?.length ? r.reasons : [{ code: "", message: r?.message || job?.outcome?.message }];
+    const failed = job?.outcome?.status === "error";
+    out.push(h("h1", {}, failed ? "The search didn't finish" : "Can't tell where this was recorded"),
+      reasons.map((x) => h("p", {}, sentence(x.message))),
+      !failed && h("p", {}, "That is a real result: the evidence isn't strong enough, so no location is given."),
+      h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, [...new Set(reasons.map((x) => TIPS[x.code]).filter(Boolean))].concat(reasons.some((x) => TIPS[x.code]) ? [] : [TIPS.no_match, TIPS.weak_fit]).map((t) => h("li", {}, t)))));
+    const g = guess(r), post = r?.posterior;
+    if (g || post) out.push(h("details", { ontoggle: (e) => on.considered(e.target.open) }, h("summary", {}, "What it considered"),
+      h("p", {}, "The best candidate was turned down, so don't treat it as the location. Opening this shows it on the map as a grey question mark, with the areas that came closest."),
+      g && h("p", {}, `Turned down: ${coordText(g.lat, g.lon)}.`), r.decoy && chance(r)));
+    if (truth) out.push(h("p", { className: "truth" }, "This is an example with a known answer: the microphone was at the diamond on the map, but the time given was half an hour out. Saying nothing is the right result."));
+  }
+  if (r) out.push(details(r));
+  if (job) {
+    const f = job.files || {}, stem = job.file_name.replace(/\.[^.]+$/, "") || "result";
+    const dl = (k, ext, text) => f[k] && h("a", { href: f[k], download: `${stem}.${ext}` }, text);
+    out.push(h("section", {}, h("h2", {}, "Save or share"), h("p", { className: "links" },
+      dl("json", "json", "Full result (JSON)"), dl("geojson", "geojson", "Map layers (GeoJSON)"), dl("gpkg", "gpkg", "QGIS (GeoPackage)"),
+      at && h("button", { type: "button", className: "plain", onclick: () => save(`${stem}.kml`, kml(job.file_name, r), "application/vnd.google-earth.kml+xml") }, "Google Earth (KML)"),
+      f.html && link(f.html, "Standalone report"), h("a", { href: job.audio_url, download: job.file_name }, "Original recording"))),
+    h("p", { className: "row" }, h("button", { type: "button", className: at ? "" : "primary", onclick: on.again }, "Change details and run again"), h("button", { type: "button", className: "danger", onclick: on.remove }, "Delete")));
+  }
+  return out;
+}

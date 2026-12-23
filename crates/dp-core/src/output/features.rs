@@ -18,6 +18,9 @@ pub struct RunInfo {
     pub audio: String,
     pub date_utc: String,
     pub version: String,
+    /// Ground height above the ellipsoid at the best spot (m), for replaying the geometry.
+    #[serde(default)]
+    pub ground_h_ell_m: Option<f64>,
     /// Free-form note shown in the viewer header (config name, experiment, ...).
     pub note: String,
 }
@@ -60,6 +63,9 @@ pub struct TrackRow {
     pub t_end: f64,
     /// (lat_deg, lon_deg, h_ell_m) vertices.
     pub points: Vec<[f64; 3]>,
+    /// UNIX seconds of each vertex.
+    #[serde(default)]
+    pub times: Vec<f64>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -74,6 +80,22 @@ pub struct EventRow {
     /// Detection z of the event (`events::Event::snr`).
     pub snr_z: f64,
     pub flight_id: Option<String>,
+    /// The Doppler curve behind the event, for drawing; `None` when only the summary is known.
+    #[serde(default)]
+    pub curve: Option<CurveRow>,
+}
+
+/// The measured pitch ridge and the straight-pass fit to it, both for harmonic `harmonic`.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct CurveRow {
+    pub harmonic: u32,
+    /// (audio seconds, Hz).
+    pub ridge: Vec<[f64; 2]>,
+    pub fit: Vec<[f64; 2]>,
+    /// Still-air constant-velocity fit: ground speed (m/s) and slant distance at closest approach (m).
+    pub speed_mps: f64,
+    pub distance_m: f64,
+    pub rmse_hz: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

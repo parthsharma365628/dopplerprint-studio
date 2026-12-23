@@ -13,7 +13,8 @@ for the code rules and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the desi
 | `crates/dp-core/src/app/report.rs` | The result format (`result.json`) |
 | `crates/dp-core/src/app/decoy.rs` | The check that a match beats chance |
 | `crates/dp-cli` | The `dopplerprint` command |
-| `crates/dp-serve` | The local web server and web app |
+| `crates/dp-serve` | The local web server and web app ([docs/WEB.md](docs/WEB.md)) |
+| `crates/dp-serve/src/web` | The site: plain JS modules, embedded by `assets.rs`, no build step |
 | `crates/dp-py`, `python/` | Python package and data preparation |
 | `experiments/`, `tools/` | Evaluation configs and scripts |
 
@@ -24,6 +25,8 @@ cargo build --release -p dp-cli
 cargo test --release -p dp-core --lib app::            # quick, after changing the app layer
 cargo test --release -p dp-core --test app_locate      # offline end-to-end locate
 cargo test --release --workspace                       # everything
+cargo test --release -p dp-serve                       # web server and embedded files
+node tools/web_e2e.js <url> <wav>                      # the site in a real browser, see docs/WEB.md
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
@@ -36,7 +39,10 @@ CI runs clippy with `-D warnings` and the full test suite on Linux.
 - **Measure accuracy claims.** Report correct answers, wrong answers and "don't know" separately, and run controls
   with a wrong start time. Say which recordings were used for tuning.
 - Don't put unmeasured results in the README.
-- Keep computation in `dp-core`. The server and web app only display it.
+- Keep computation in `dp-core`. The server and web app only display it. The one exception is `web/flight.js`, which
+  redraws the flyover and "Try a spot" from results the engine already produced.
+- In the site, only status `found` may look like an answer. Put engine text on the page as text nodes, never HTML.
+- Every HTTP endpoint must be used by the site and listed in `docs/WEB.md`. `tools/web_e2e.js` checks this.
 - Only the contiguous US is supported for now. That was the owner's choice.
 - Don't copy code from KhyBolt/aircraft-doppler or Xbang0222/doparc. Neither has an open-source licence.
 - Don't commit recordings, ADS-B archives or anything else under `data/` except `data/MANIFEST.md`.

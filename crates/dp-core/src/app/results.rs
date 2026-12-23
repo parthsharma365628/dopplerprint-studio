@@ -7,10 +7,12 @@ use anyhow::{Context, Result};
 use super::posterior::Inside;
 use super::report::{Report, Status};
 use crate::audio::LogSpectrogram;
+use crate::dem::{Dem, geoid_undulation};
 use crate::events::Event;
 use crate::geo::ecef_to_geodetic;
-use crate::output::features::{CandidateRow, CellRow, EventRow, RegionRow, Results, RunInfo, TrackRow};
+use crate::output::features::{CandidateRow, CellRow, CurveRow, EventRow, RegionRow, Results, RunInfo, TrackRow};
 use crate::output::{geojson, gpkg, png, viewer};
+use crate::physics::cv;
 use crate::search::pipeline::Candidate;
 use crate::track::Track;
 
@@ -25,17 +27,21 @@ pub struct ResultInput<'a> {
     /// UNIX window of track points to draw.
     pub window: (f64, f64),
     pub spec: Option<&'a LogSpectrogram>,
+    /// Terrain the search used; the geoid when `None`.
+    pub dem: Option<&'a Dem>,
     /// Cells inside the calibrated 90% region, and its outlines.
     pub region: Option<(&'a Inside, &'a [RegionRow])>,
 }
 
-pub const FILES: [&str; 4] = ["result.html", "result.geojson", "result.gpkg", "result.json"];
+pub const FILES: [&str; 5] = ["result.html", "result.geojson", "result.gpkg", "result.json", "spectrogram.json"];
+/// Points kept per drawn curve.
+const CURVE_POINTS: usize = 160;
 
 pub fn paths(dir: &Path) -> Vec<PathBuf> {
     FILES.iter().map(|f| dir.join(f)).collect()
 }
 
-/// Writes the four files; `report.files` should already list them.
+/// Writes the result files; `report.files` should already list them.
 pub fn write(dir: &Path, inp: &ResultInput<'_>) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let r = results(inp);
@@ -45,6 +51,7 @@ pub fn write(dir: &Path, inp: &ResultInput<'_>) -> Result<()> {
     geojson::write(&p[1], &r)?;
     gpkg::write(&p[2], &r)?;
     std::fs::write(&p[3], serde_json::to_vec_pretty(inp.report)?)?;
+    std::fs::write(&p[4], serde_json::to_vec(&img.as_ref().map(viewer::spectrogram_json))?)?;
     Ok(())
 }
 
@@ -96,6 +103,7 @@ pub fn results(inp: &ResultInput<'_>) -> Results {
                 band_hi_hz: hi,
                 snr_z: e.snr,
                 flight_id: best_ids.get(i).cloned(),
+                curve: Some(curve(e)),
             }
         })
         .collect();
@@ -110,6 +118,7 @@ pub fn results(inp: &ResultInput<'_>) -> Results {
             audio: name,
             date_utc: rep.clock.as_ref().map(|c| c.start_utc.clone()).unwrap_or_default(),
             version: env!("CARGO_PKG_VERSION").into(),
+            ground_h_ell_m: rep.location.as_ref().map(|l| ground(inp.dem, l.lat, l.lon)),
             note,
         },
         cells,
@@ -120,16 +129,27 @@ pub fn results(inp: &ResultInput<'_>) -> Results {
     }
 }
 
+fn ground(dem: Option<&Dem>, lat: f64, lon: f64) -> f64 {
+    dem.and_then(|d| d.height_ellipsoid_latlon(lat, lon)).unwrap_or_else(|| geoid_undulation(lat, lon))
+}
+
+fn curve(e: &Event) -> CurveRow {
+    let step = e.ridge.t.len().div_ceil(CURVE_POINTS).max(1);
+    let ridge: Vec<[f64; 2]> = e.ridge.t.iter().zip(&e.ridge.f_hz).step_by(step).map(|(&t, &f)| [t, f]).collect();
+    let fit = ridge.iter().map(|&[t, _]| [t, cv::frequency(&e.fit.best, t)]).collect();
+    CurveRow { harmonic: e.ridge_harmonic.max(1), ridge, fit, speed_mps: e.fit.best.v, distance_m: e.fit.best.d_cpa, rmse_hz: e.fit.rmse_hz }
+}
+
 fn track_row(t: &Track, (lo, hi): (f64, f64)) -> Option<TrackRow> {
-    let points: Vec<[f64; 3]> = t
+    let (points, times): (Vec<[f64; 3]>, Vec<f64>) = t
         .points
         .iter()
         .filter(|p| p.t >= lo && p.t <= hi)
         .map(|p| {
             let g = ecef_to_geodetic(p.pos);
-            [g.lat_deg, g.lon_deg, g.h_ell_m]
+            ([g.lat_deg, g.lon_deg, g.h_ell_m], p.t)
         })
-        .collect();
+        .unzip();
     (points.len() >= 2).then(|| TrackRow {
         id: t.id.clone(),
         icao24: super::report::icao_hex(t.icao24),
@@ -138,6 +158,7 @@ fn track_row(t: &Track, (lo, hi): (f64, f64)) -> Option<TrackRow> {
         t_start: t.t_start().max(lo),
         t_end: t.t_end().min(hi),
         points,
+        times,
     })
 }
 

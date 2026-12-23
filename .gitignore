@@ -16,3 +16,4 @@ __pycache__/
 /.claude/
 /CLAUDE.md
 .gpu-host
+!crates/dp-serve/src/web/samples/*.mp3
