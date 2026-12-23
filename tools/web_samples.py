@@ -49,7 +49,7 @@ def basemap(src):
         for f in json.loads((src / f"{name}.json").read_text())["features"]:
             p = f["properties"]
             if kind := kind_of(p):
-                props = {"k": kind} | ({"name": p["name"]} if kind in ("city", "village", "road1", "road2") and p["name"] else {})
+                props = {"k": kind} | ({"name": p["name"]} if kind in ("city", "village", "road1", "road2") and p.get("name") else {})
                 feats.append({"type": "Feature", "properties": props, "geometry": rounded(f["geometry"], 5)})
 
     add("cover", lambda p: "wood" if p["class"] in ("forest", "wood", "scrub") else None)
