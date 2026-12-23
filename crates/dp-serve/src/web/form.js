@@ -17,7 +17,8 @@ export class LocateForm extends EventTarget {
       h("p", {}, "You need a clip with a propeller plane or helicopter passing by, and a rough idea of when and where it was made. Coverage is the 48 connected US states for now."),
       h("fieldset", { id: "f-file" }, h("legend", {}, "Recording"),
         h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A")),
-        h("input", { id: "file", type: "file", className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.m4a,.aac", onchange: (e) => this.choose(e.target.files[0]) })),
+        h("input", { id: "file", type: "file", className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.m4a,.aac", onchange: (e) => this.choose(e.target.files[0]) }),
+        h("label", { className: "check", id: "keep-row", hidden: true }, h("input", { type: "checkbox", id: "keep-curves", checked: true }), h("span", {}, "Keep my curves and settings", h("small", {}, "Untick to let the engine find the curves again.")))),
       h("fieldset", { id: "f-start" }, h("legend", {}, "When did it start?"),
         h("label", {}, "Date and time", h("input", { id: "start", type: "datetime-local", step: 1, oninput: change })),
         h("label", {}, "Time zone where it was recorded", h("select", { id: "tz", onchange: change })),
@@ -43,7 +44,7 @@ export class LocateForm extends EventTarget {
 
   values() {
     const num = (v) => (v === "" ? null : Number(v));
-    return { start: toIso($("start").value, $("tz").value), tolerance_s: num($("tol").value), near: $("near").value.trim() || null, radius_km: num($("radius").value) };
+    return { start: toIso($("start").value, $("tz").value), tolerance_s: num($("tol").value), near: $("near").value.trim() || null, radius_km: num($("radius").value), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
   }
   center() { const m = COORDS.exec($("near").value); return m ? [+m[2], +m[1]] : null; }
   setCenter([lng, lat]) { $("near").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; this.hints(); this.area(); }
@@ -64,7 +65,7 @@ export class LocateForm extends EventTarget {
     this.error("");
     if (!f) return;
     if (f.size > this.maxUpload) { this.error(`That file is ${size(f.size)} and the limit is ${size(this.maxUpload)}. Trim it to the part with aircraft.`); return; }
-    this.file = f; this.show(f.name, size(f.size));
+    this.file = f; this.keep(null); this.show(f.name, size(f.size));
     this.dispatchEvent(new CustomEvent("file", { detail: f }));
   }
   show(name, note) { $("file-name").textContent = name; $("file-note").textContent = `${note}. Choose again to change it.`; }
@@ -77,14 +78,18 @@ export class LocateForm extends EventTarget {
 
   /** Back to an empty file box once its recording has been handed over. The form must be on the page. */
   forget() {
-    this.reuse = null; $("file").value = "";
+    this.reuse = null; this.keep(null); $("file").value = "";
     $("file-name").textContent = "Drop a file here, or choose one"; $("file-note").textContent = "WAV, MP3, FLAC, OGG or M4A";
   }
+
+  /** Hand-made curves belong to one recording and go along when it is searched again. */
+  keep(carry) { this.carry = carry; $("keep-row").hidden = !carry; $("keep-curves").checked = true; }
 
   fill(job) {
     const f = job.form;
     this.file = null; this.reuse = job.id;
     this.show(job.file_name, "Already uploaded");
+    this.keep(f.settings || f.passes ? { settings: f.settings, passes: f.passes } : null);
     $("start").value = ""; $("tz").value = this.zone;
     if (f.start) fromIso(f.start, $("start"), $("tz"));
     const add = (id, v, t) => { const s = $(id); if (v != null && ![...s.options].some((o) => o.value === String(v))) s.append(new Option(t, v)); s.value = v ?? ""; };

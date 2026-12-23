@@ -51,8 +51,25 @@ const [, , U, WAV, SHOTS] = process.argv;
   assert.ok(heard.at > 0.5 && !heard.error, `a job's own recording must play: ${JSON.stringify(heard)}`);
   await p.click("#play");
 
+  // Correct a curve by hand and search with it.
+  await p.click("text=See and fix the curves");
+  await p.waitForSelector('[data-act="see-f0"]', { timeout: 30000 });
+  await p.click('[data-act="see-f0"]');
+  await p.click('[data-act="fix-f0"]');
+  await p.focus('.grab[data-i="3"]');
+  await p.keyboard.press("Shift+ArrowUp");
+  await p.waitForSelector("#panel button.primary:enabled", { timeout: 15000 });
+  await shot("e-curves");
+  await p.click("text=Search again with these curves");
+  await p.waitForSelector(".coords", { timeout: 60000 });
+  await p.waitForTimeout(1500);
+  const again = (await p.textContent(".coords")).split(",").map(Number);
+  assert.ok(Math.hypot(again[0] - at[0], again[1] - at[1]) < 0.003, `with the adjusted curve ${again}`);
+  assert.match(await p.textContent("#panel"), /picked or drawn by hand.*search 2 of this recording/);
+
   await p.click("text=Change details and run again");
   await p.waitForTimeout(1000);
+  await p.uncheck("#keep-curves");
   assert.equal(await p.inputValue("#start"), "2026-09-08T09:23:30");
   await p.fill("#start", "2026-09-08T10:23:30");
   await p.click("#submit");
@@ -83,7 +100,7 @@ const [, , U, WAV, SHOTS] = process.argv;
   assert.equal((await p.$$(".jobs li")).length, before - 1);
 
   const want = ["DELETE /api/jobs/{id}", "GET /api/info", "GET /api/jobs", "GET /api/jobs/{id}", "GET /api/jobs/{id}/audio",
-    ...["geojson", "gpkg", "html", "json", "spectrogram"].map((k) => `GET /api/jobs/{id}/files/${k}`), "POST /api/jobs", "POST /api/jobs/{id}/rerun"];
+    ...["geojson", "gpkg", "html", "json", "spectrogram"].map((k) => `GET /api/jobs/{id}/files/${k}`), "POST /api/jobs", "POST /api/jobs/{id}/fit", "POST /api/jobs/{id}/rerun", "POST /api/jobs/{id}/trace"];
   assert.deepEqual([...hits].sort(), want.sort());
   assert.deepEqual(errors, []);
   console.log(`ok: ${want.length} endpoints used, answer ${at}`);
