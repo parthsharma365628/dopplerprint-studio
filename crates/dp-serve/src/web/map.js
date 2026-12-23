@@ -103,7 +103,7 @@ const PIN = {
 export class ChartMap extends EventTarget {
   constructor(el) {
     super();
-    this.s = { base: "chart", heat: true, region: true, tracks: true, tilt: false, picking: false, showCoverage: false, local: null, online: false };
+    this.s = { base: "chart", heat: true, region: true, tracks: true, tilt: false, picking: false, showCoverage: false, local: null, online: false, terrain: false, imagery: false };
     this.data = { heat: EMPTY, region: EMPTY, tracks: EMPTY, area: EMPTY, fly: EMPTY, measure: EMPTY, coverage: outside() };
     this.pins = new Map();
     this.dark = matchMedia("(prefers-color-scheme: dark)");
@@ -131,13 +131,13 @@ export class ChartMap extends EventTarget {
     const c = this.night ? NIGHT : DAY, s = this.s;
     const sources = {}, credit = '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>';
     let layers;
-    if (s.online && s.base === "imagery") {
+    if (s.imagery && s.base === "imagery") {
       sources.img = { type: "raster", tiles: [IMAGERY], tileSize: 256, maxzoom: 16, attribution: "Imagery: USGS" };
       layers = [{ id: "land", type: "background", paint: { "background-color": c.land } }, { id: "img", type: "raster", source: "img" }];
     } else if (s.online) {
       sources.base = { type: "vector", url: TILES, attribution: `<a href="https://openfreemap.org">OpenFreeMap</a> ${credit}` };
-      if (s.base === "terrain") sources.dem = { type: "raster-dem", tiles: [TERRAIN], encoding: "terrarium", tileSize: 256, maxzoom: 14, attribution: "Terrain: Mapzen, USGS" };
-      layers = background(c, REMOTE, s.base === "terrain");
+      if (s.terrain && s.base === "terrain") sources.dem = { type: "raster-dem", tiles: [TERRAIN], encoding: "terrarium", tileSize: 256, maxzoom: 14, attribution: "Terrain: Mapzen, USGS" };
+      layers = background(c, REMOTE, s.terrain && s.base === "terrain");
     } else {
       sources.base = { type: "geojson", data: s.local || EMPTY, attribution: `<a href="https://overturemaps.org">Overture Maps</a> ${credit}` };
       layers = background(c, LOCAL, false);
@@ -155,13 +155,12 @@ export class ChartMap extends EventTarget {
     this.map.getSource(name)?.setData(this.data[name]);
   }
 
-  /** Two quick checks at start-up; without them the bundled chart of the example area is used. */
+  /** Checks each outside map service once at start-up. Without them the bundled chart of the example area is used. */
   async goOnline() {
-    try {
-      const r = await fetch(TILES, { signal: AbortSignal.timeout(6000) });
-      if (r.ok) { this.set({ online: true }); return true; }
-    } catch { /* offline, or blocked by the page's host */ }
-    return false;
+    const reach = (url) => fetch(url, { signal: AbortSignal.timeout(6000) }).then((r) => r.ok, () => false);
+    const one = (url) => url.replace("{z}", 4).replace("{x}", 4).replace("{y}", 6);
+    const [online, terrain, imagery] = await Promise.all([reach(TILES), reach(one(TERRAIN)), reach(one(IMAGERY))]);
+    this.set({ online, terrain: online && terrain, imagery });
   }
 
   pin(id, kind, at, { label, drag, onclick } = {}) {

@@ -292,8 +292,9 @@ const TOOLS = {
   layers() {
     const n = cur?.events?.length || 0;
     card(h("h2", {}, "Layers"),
-      h("fieldset", {}, h("legend", {}, "Background"), [["chart", "Chart"], ["terrain", "Terrain"], ["imagery", "Aerial photos"]].map(([v, t]) => h("label", { className: "check" }, h("input", { type: "radio", name: "base", checked: map.s.base === v, disabled: v !== "chart" && !map.s.online, onchange: () => map.set({ base: v }) }), h("span", {}, t))),
-        !map.s.online && h("p", { className: "hint" }, "Offline: only the chart around the examples is available.")),
+      h("fieldset", {}, h("legend", {}, "Background"), [["chart", "Chart"], ["terrain", "Terrain"], ["imagery", "Aerial photos"]].map(([v, t]) => h("label", { className: "check" }, h("input", { type: "radio", name: "base", checked: map.s.base === v, disabled: v !== "chart" && !map.s[v], onchange: () => map.set({ base: v }) }), h("span", {}, t))),
+        !map.s.online ? h("p", { className: "hint" }, "Offline: only the chart around the examples is available.")
+          : (!map.s.terrain || !map.s.imagery) && h("p", { className: "hint" }, `${[!map.s.terrain && "Terrain", !map.s.imagery && "Aerial photos"].filter(Boolean).join(" and ")} can't be reached right now.`)),
       check("heat", "Likelihood", "How well each spot explains the sound"), check("region", "90% region", "Should hold the true spot 9 times in 10"), check("tracks", "Flights", "Blue is matched, grey is everything else nearby"),
       cur?.geojson && h("label", {}, "Show spots within ", h("output", { id: "win" }, `${window_} points of the best`), h("input", { type: "range", id: "window", min: 5, max: 80, step: 5, value: window_, oninput: (e) => { window_ = +e.target.value; $("win").textContent = `${window_} points of the best`; heat(); } })),
       cur?.geojson && n > 1 && h("label", {}, "Evidence from", h("select", { id: "pass", onchange: (e) => { pass = +e.target.value; heat(); } }, new Option("all passes together", -1), cur.events.map((e, i) => (e.matched ? new Option(`pass ${i + 1} only`, i, false, i === pass) : null)).filter(Boolean))));
@@ -394,7 +395,7 @@ async function start() {
   $("engine").textContent = engine ? `Engine ${engine.version} ready` : "Preview, no engine";
   $("engine").className = engine ? "ok" : "";
   await Promise.all([map.ready, base]);
-  map.goOnline();
+  map.goOnline().then(() => { if (tool === "layers") TOOLS.layers(); });
   go();
 }
 start();
