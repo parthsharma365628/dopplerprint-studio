@@ -125,6 +125,104 @@ const CHECKS = {
       await p.close();
     }
   },
+
+  async "BUG-06 a slow preview doesn't replace a finished result"(b, base) {
+    const d = sample("one-pass"); let done = false;
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: () => (done ? job("found") : job("found", { state: "running", outcome: null, files: {} })), ...files(d) });
+    await p.addInitScript(() => {
+      const real = OfflineAudioContext.prototype.decodeAudioData;
+      OfflineAudioContext.prototype.decodeAudioData = async function (x) { globalThis.decoding = true; await new Promise((r) => { globalThis.release = r; }); return real.call(this, x); };
+    });
+    await go(p, base, `job-${ID}`);
+    await p.waitForFunction(() => globalThis.decoding);
+    done = true;
+    await p.waitForSelector(".pin-best");
+    await p.evaluate(() => globalThis.release());
+    await sleep(2500);
+    // The zoom button is only offered while the engine's curves are loaded.
+    await p.evaluate(() => document.querySelector("#scrub").dispatchEvent(new Event("input")));
+    await p.click("#play"); await sleep(200);
+    assert.ok(await p.isVisible("#zoom"), "the fitted curves are gone");
+    assert.doesNotMatch(await p.textContent("#live"), /Lines that step down/);
+  },
+
+  async "BUG-07 playback starts normal on Locate, and Pause pauses"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "home");
+    await p.waitForSelector('#play[aria-label="Pause"]');
+    await p.click("#play");
+    assert.equal(await p.getAttribute("#play", "aria-label"), "Play");
+    await p.click("#play");
+    assert.deepEqual([await p.inputValue("#speed"), await p.getAttribute("#mute", "aria-pressed")], ["1", "false"], "playing it on purpose is normal speed with sound");
+    await p.evaluate(() => { location.hash = "how"; }); await p.evaluate(() => { location.hash = "home"; });
+    await p.waitForFunction(() => document.querySelector("#speed").value === "4");
+    await p.click('nav a:has-text("Locate")');
+    await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    await p.waitForFunction(() => /Lines that/.test(document.querySelector("#live").textContent));
+    assert.deepEqual([await p.inputValue("#speed"), await p.getAttribute("#mute", "aria-pressed")], ["1", "false"]);
+  },
+
+  async "BUG-08 Escape clears the tried spot from the picture and map"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass");
+    await p.waitForSelector(".pin-best"); await sleep(1200);
+    const live = await p.textContent("#live");
+    const look = () => p.evaluate(() => { let x = 0; for (const c of document.querySelector("#spectrum").toDataURL()) x = (x * 31 + c.charCodeAt(0)) | 0; return x; });
+    await p.click("#zoom"); await p.mouse.move(5, 5);
+    const before = await look();
+    await p.click("[data-tool=try]");
+    await p.mouse.move(5, 5);
+    assert.notEqual(await look(), before); assert.notEqual(await p.textContent("#live"), live);
+    await p.keyboard.press("Escape");
+    assert.equal(await look(), before, "the dashed curve is still drawn");
+    assert.equal(await p.textContent("#live"), live);
+  },
+
+  async "BUG-09 each pass uses its own flight"(b, base) {
+    // A second matched flight, in the air all along and first in the file, 60 km north.
+    const d = sample("one-pass"), f = d.geojson.features, ev = f.find((x) => x.properties.kind === "event"), tr = f.find((x) => x.properties.kind === "track" && x.properties.id === ev.properties.flight_id);
+    const far = structuredClone(tr); far.properties.id = "far/1"; far.geometry.coordinates.forEach((c) => { c[1] += 0.54; });
+    f.unshift(far);
+    f.find((x) => x.properties.kind === "candidate" && x.properties.rank === 1).properties.flight_ids.push("far/1");
+    f.push({ ...structuredClone(ev), properties: { ...structuredClone(ev.properties), flight_id: "far/1", index: 1, t_cpa_s: 1e4 } });
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d) });
+    await go(p, base, `job-${ID}`);
+    await p.waitForSelector(".pin-best");
+    await p.waitForFunction(() => /away/.test(document.querySelector("#live").textContent));
+    const km = /Plane ([\d.]+) (k?m) away/.exec(await p.textContent("#live"));
+    assert.ok(km[2] === "m" || +km[1] < 20, km[0]);
+  },
+
+  async "BUG-10 a background that can't be reached isn't offered"(b, base) {
+    let release; const wait = new Promise((r) => { release = r; });
+    const ok = { status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ tilejson: "3.0.0", tiles: ["https://tiles.openfreemap.org/{z}/{x}/{y}.pbf"] }) };
+    const png = { ...ok, contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") };
+    const p = await open(b, base, {}, { outside: { "s3.amazonaws.com": png } });
+    await p.route("https://tiles.openfreemap.org/planet", async (r) => { await wait; await r.fulfill(ok); });
+    await go(p, base, "example-one-pass");
+    await p.click("[data-tool=layers]");
+    const state = () => p.$$eval("input[name=base]", (e) => e.map((x) => !x.disabled));
+    assert.deepEqual(await state(), [true, false, false]);
+    release();
+    await p.waitForFunction(() => !document.querySelectorAll("input[name=base]")[1].disabled, null, { timeout: 5000 });
+    assert.deepEqual(await state(), [true, true, false], "aerial photos are blocked here");
+    assert.match(await p.textContent("#card"), /Aerial photos.*can't be reached/);
+  },
+
+  async "BUG-11 tips fit what went wrong, and the chance check is worded"(b, base) {
+    const d = sample("wrong-hour"), tips = async (r) => {
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("inconclusive", { files: { json: `/api/jobs/${ID}/files/json` } }), ...files({ ...d, result: { ...d.result, reasons: undefined, checks: undefined, ...r } }) });
+      await go(p, base, `job-${ID}`); await p.waitForSelector("#considered");
+      const t = await p.textContent("#panel"); await p.close(); return t;
+    };
+    assert.match(await tips({ events_found: 0 }), /Use a clip where a propeller plane/);
+    assert.match(await tips({ tracks_considered: 0 }), /Check the date, time zone and place/);
+    assert.doesNotMatch(await tips({ events_found: 0 }), /longer clip that includes the whole flyover/);
+    assert.match(await tips({ reasons: [{ code: "single_pass", message: "One pass matched." }] }), /Add a rough place/);
+    const chance = { rejected: { lat: 40.4, lon: -83.2, score: 50 }, decoy: { shifts_s: [900, -900], scores: [60, 20], margin: -10, compared: 2, beaten_by: 1 },
+      reasons: [{ code: "chance_match", message: "It may be chance." }], checks: [{ name: "chance", passed: false, value: 0.42, threshold: 0.1, message: "" }] };
+    assert.match(await tips(chance), /by luck about 42% of the time/);
+  },
 };
 
 (async () => {
