@@ -228,6 +228,22 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   assert no `.pin-best` for an inconclusive job, line 51). Add that coverage
   when fixing BUG-20261223-02.
 
+### BUG-20261223-13 (P3) — A very large recording without an engine spectrogram is decoded in the browser
+- Status: IN PROGRESS
+- Found: 2026-12-23 21:35 IST (Claude), raised from VERIFY-20261223-05
+- Where: `crates/dp-serve/src/web/app.js`, `show()`
+- Problem: the preview skips files over 80 MB, but `show()` has no such guard, so opening a finished
+  job that stopped before its spectrogram was written decodes the whole file in the page.
+
+### BUG-20261223-14 (P3) — The accuracy copy misreads the AircraftWitness study
+- Status: IN PROGRESS
+- Found: 2026-12-23 21:35 IST (Claude), raised from VERIFY-20261223-06
+- Where: `crates/dp-serve/src/web/how.js`, `README.md`
+- Problem: the site says "an independent test placed 4 of 73 selected clips within 1 km". Section 4.2
+  of [the paper](https://arxiv.org/pdf/2611.08791) says dopplerprint answered 16 of 73 clips and 4 of
+  those answers were within 1 km. Leaving out the 16 hides that most answers were wrong. The paper
+  also says no independent party ran or scored its tests.
+
 ---
 
 ## Needs verification (not counted as bugs)
