@@ -266,3 +266,41 @@ fn the_site_serves_all_its_files() {
     }
     h.stop();
 }
+
+#[test]
+fn reruns_count_attempts_and_carry_edits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let first = upload(&h, "walk.wav", json!({ "start": START }), WAV).json();
+    assert_eq!((&first["attempt"], &first["source"]), (&json!(1), &first["id"]));
+    let id = first["id"].as_str().unwrap();
+    wait_done(&h, id);
+    let json_type = [("Content-Type", "application/json")];
+    let form = json!({ "start": START, "settings": { "min_snr": 5.0 }, "passes": [{ "found": 0 }] });
+    for n in [2, 3] {
+        // Both start from the first job, so the count must come from the recording and not the parent.
+        let j = request(&h, "POST", &format!("/api/jobs/{id}/rerun"), &json_type, form.to_string().as_bytes()).json();
+        assert_eq!((&j["attempt"], &j["source"]), (&json!(n), &json!(id)));
+        assert_eq!(j["form"]["settings"]["min_snr"], 5.0);
+        assert_eq!(j["form"]["passes"][0]["found"], 0);
+    }
+    h.stop();
+}
+
+#[test]
+fn trace_and_fit_answer_or_explain() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let id = upload(&h, "walk.wav", json!({}), WAV).json()["id"].as_str().unwrap().to_string();
+    let json_type = [("Content-Type", "application/json")];
+    for what in ["trace", "fit"] {
+        let path = format!("/api/jobs/{id}/{what}");
+        assert_eq!(request(&h, "POST", &path, &[], b"{}").status, 415);
+        assert_eq!(request(&h, "POST", &path, &json_type, b"{").status, 400);
+        let r = request(&h, "POST", &path, &json_type, b"{}");
+        assert_eq!(r.status, 422, "the fake engine has nothing to show");
+        assert!(r.json()["error"].as_str().unwrap().contains("can't"));
+        assert_eq!(request(&h, "POST", &format!("/api/jobs/000000000000-000000/{what}"), &json_type, b"{}").status, 404);
+    }
+    h.stop();
+}

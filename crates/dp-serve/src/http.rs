@@ -6,14 +6,19 @@
 //! - `GET  /api/jobs/{id}` → Job (job.json plus `files: {html,geojson,json → url}` and `ahead`)
 //! - `POST /api/jobs/{id}/rerun` JobForm JSON → 202 Job, a new job on the same audio
 //! - `GET  /api/jobs/{id}/files/{html|geojson|json|gpkg|spectrogram}`
+//! - `POST /api/jobs/{id}/trace` `{settings}` → how passes are found, step by step, under those settings
+//! - `POST /api/jobs/{id}/fit` `{settings, points, snap}` → the pass a hand-drawn curve gives
 //! - `GET  /api/jobs/{id}/audio` → the uploaded recording
 //! - `DELETE /api/jobs/{id}` → 200, removes the recording and its results; 409 while it is being analysed
 
 use crate::jobs::{Job, JobForm, Queue, State, Store, now};
 use crate::assets;
+use crate::backend::LocateBackend;
 use crate::upload::{UploadError, display_name, percent_decode, save_audio};
 use serde_json::{Value, json};
 use std::io::Read;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::sync::Arc;
 use tiny_http::{Header, Method, Request, Response};
 
@@ -22,6 +27,7 @@ type Resp = Response<Box<dyn Read + Send>>;
 pub struct Ctx {
     pub store: Arc<Store>,
     pub queue: Arc<Queue>,
+    pub backend: Arc<dyn LocateBackend>,
     pub max_upload: u64,
     /// Accepted `Host` header values; anything else is refused (DNS-rebinding guard). `None` when
     /// bound to all interfaces, where the LAN address is unknowable.
@@ -59,6 +65,8 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
             None => not_found(),
         },
         (Method::Post, ["api", "jobs", id, "rerun"]) => rerun(ctx, req, id),
+        (Method::Post, ["api", "jobs", id, "trace"]) => ask(ctx, req, id, |audio, body| ctx.backend.trace(audio, &body["settings"])),
+        (Method::Post, ["api", "jobs", id, "fit"]) => ask(ctx, req, id, |audio, body| ctx.backend.fit(audio, &body["settings"], &body)),
         (Method::Delete, ["api", "jobs", id]) => delete(ctx, id),
         (Method::Get, ["api", "jobs", id, "audio"]) => audio(ctx, id),
         (Method::Get, ["api", "jobs", id, "files", kind]) => file(ctx, id, kind),
@@ -97,20 +105,17 @@ fn create(ctx: &Ctx, req: &mut Request) -> Resp {
             };
         }
     };
-    enqueue(ctx, Job { id, created: 0, updated: 0, file_name, audio, bytes, form, state: State::Queued, events: vec![], outcome: None })
+    enqueue(ctx, Job { source: id.clone(), attempt: 1, id, created: 0, updated: 0, file_name, audio, bytes, form, state: State::Queued, events: vec![], outcome: None })
 }
 
 /// Same audio, new answers (typically after a needs-input result). Requires a JSON content type,
 /// which likewise forces a preflight.
 fn rerun(ctx: &Ctx, req: &mut Request, id: &str) -> Resp {
-    if !header(req, "Content-Type").is_some_and(|c| c.starts_with("application/json")) {
-        return error(415, "Expected JSON.");
-    }
+    let body = match json_body(req) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
     let Some(prev) = ctx.store.load(id) else { return not_found() };
-    let mut body = String::new();
-    if req.as_reader().take(64 * 1024).read_to_string(&mut body).is_err() {
-        return error(400, "Couldn't read the request.");
-    }
     let form = match parse_form(&body) {
         Ok(f) => f,
         Err(e) => return error(400, &e),
@@ -125,7 +130,38 @@ fn rerun(ctx: &Ctx, req: &mut Request, id: &str) -> Resp {
         ctx.store.discard(&new_id);
         return error(410, "The original recording is no longer available. Please upload it again.");
     }
-    enqueue(ctx, Job { id: new_id, state: State::Queued, events: vec![], outcome: None, form, ..prev })
+    let source = if prev.source.is_empty() { prev.id.clone() } else { prev.source.clone() };
+    let tries = ctx.store.list(usize::MAX).iter().filter(|j| j.source == source).map(|j| j.attempt).max();
+    let attempt = tries.unwrap_or(1).max(prev.attempt) + 1;
+    enqueue(ctx, Job { id: new_id, source, attempt, state: State::Queued, events: vec![], outcome: None, form, ..prev })
+}
+
+/// Requires a JSON content type, which forces a CORS preflight that is never granted.
+fn json_body(req: &mut Request) -> Result<String, Resp> {
+    if !header(req, "Content-Type").is_some_and(|c| c.starts_with("application/json")) {
+        return Err(error(415, "Expected JSON."));
+    }
+    let mut body = String::new();
+    match req.as_reader().take(256 * 1024).read_to_string(&mut body) {
+        Ok(_) => Ok(body),
+        Err(_) => Err(error(400, "Couldn't read the request.")),
+    }
+}
+
+/// A question about a stored recording that the backend answers while the page waits.
+fn ask(ctx: &Ctx, req: &mut Request, id: &str, answer: impl FnOnce(&Path, Value) -> anyhow::Result<Value>) -> Resp {
+    let body = match json_body(req) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let Ok(body) = serde_json::from_str::<Value>(&body) else { return error(400, "The request wasn't valid JSON.") };
+    let Some(job) = ctx.store.load(id) else { return not_found() };
+    let audio = ctx.store.dir(id).join(&job.audio);
+    match catch_unwind(AssertUnwindSafe(|| answer(&audio, body))) {
+        Ok(Ok(v)) => ok(v),
+        Ok(Err(e)) => error(422, &format!("{e:#}")),
+        Err(_) => error(500, "The analysis crashed unexpectedly. Please report this recording."),
+    }
 }
 
 fn enqueue(ctx: &Ctx, mut job: Job) -> Resp {
@@ -179,6 +215,8 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
     let clean = |s: Option<String>, max: usize| s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(|s| s.chars().take(max).collect());
     f.start = clean(f.start, 64);
     f.near = clean(f.near, 200);
+    f.settings = f.settings.filter(|v| !v.is_null());
+    f.passes = f.passes.filter(|v| !v.is_null());
     if f.tolerance_s.is_some_and(|t| !(0.0..=7.0 * 86400.0).contains(&t)) {
         return Err("The time window must be between 0 seconds and 7 days.".into());
     }

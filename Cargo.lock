@@ -406,6 +406,7 @@ dependencies = [
  "clap",
  "dp-core",
  "dp-serve",
+ "serde",
  "serde_json",
  "tempfile",
 ]

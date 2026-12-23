@@ -13,6 +13,11 @@ pub struct JobForm {
     pub tolerance_s: Option<f64>,
     pub near: Option<String>,
     pub radius_km: Option<f64>,
+    /// Changed detection settings and hand-picked passes, passed to the backend as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passes: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -33,12 +38,22 @@ pub struct Job {
     /// File name of the stored audio inside the job dir.
     pub audio: String,
     pub bytes: u64,
+    /// The job this recording was first uploaded as, and how many searches it has had, this one included.
+    /// Retrying until something passes weakens the chance check, so the page says how often it was tried.
+    #[serde(default)]
+    pub source: String,
+    #[serde(default = "first")]
+    pub attempt: u32,
     pub form: JobForm,
     pub state: State,
     #[serde(default)]
     pub events: Vec<Progress>,
     /// Artifact paths are relative to the job dir.
     pub outcome: Option<LocateOutcome>,
+}
+
+fn first() -> u32 {
+    1
 }
 
 pub struct Store {
