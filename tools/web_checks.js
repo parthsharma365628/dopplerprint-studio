@@ -61,6 +61,33 @@ const CHECKS = {
     assert.match(await p.textContent("#file-name"), /Drop a file/);
     assert.deepEqual(p.problems, []);
   },
+
+  async "BUG-02 What it considered shows the turned-down spot, not an alternative"(b, base) {
+    const alternative = { lat: 40.5106, lon: -83.1903, distance_km: 1.4, direction: "NE", score_gap: 2, same_aircraft: true };
+    // Both shapes: the engine before `rejected` existed, and after.
+    for (const shape of ["location", "rejected"]) {
+      const d = sample("two-passes"), spot = d.result.location, r = { ...d.result, status: "inconclusive", message: "It may be chance.", location: null, alternatives: [alternative], [shape]: spot };
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("inconclusive"), ...files({ ...d, result: r }) });
+      await go(p, base, `job-${ID}`);
+      await p.waitForSelector("#considered");
+      assert.equal(await p.$(".pin-guess"), null, "nothing is drawn before it is opened");
+      await p.click("#considered summary");
+      await p.waitForSelector(".pin-guess");
+      assert.match(await p.textContent("#considered"), new RegExp(`Turned down: ${spot.lat.toFixed(5)}, ${spot.lon.toFixed(5)}`));
+      assert.equal(await p.$(".pin-best"), null);
+      assert.deepEqual(p.problems, []);
+      await p.close();
+    }
+  },
+
+  async "BUG-02 the wrong-hour example says how far the search got"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-wrong-hour");
+    await p.click("#considered summary");
+    assert.match(await p.textContent("#considered"), /heard 1 possible aircraft pass .*logged flight.*nothing to show on the map/);
+    assert.equal(await p.$(".pin-best, .pin-guess"), null);
+    assert.deepEqual(p.problems, []);
+  },
 };
 
 (async () => {
