@@ -63,7 +63,7 @@ pub fn find_area(
     };
     // A nationwide match is the best of thousands of flights; the regional decoy only replays one area.
     let shifts = decoy::shifts(prior, audio.duration_s(), window, cache, decoy::NATIONWIDE);
-    let check = decoy::check(b.score, &shifts, false, &mut |d| Ok(decoy::Outcome::Searched(run(d)?.best.map(|c| c.score))))?;
+    let check = decoy::check(b.score, &shifts, decoy::NATIONWIDE, false, &mut |d| Ok(decoy::Outcome::Searched(run(d)?.best.map(|c| c.score))))?;
     // A decoy is one more distinct rival, so it must be beaten by the same margin as a rival region.
     if let Some(d) = check.filter(|d| !d.passed_by(AMBIGUITY_MARGIN)) {
         let why = format!(
