@@ -39,7 +39,7 @@ P3 = narrow/conditional or cosmetic-but-wrong.
 ## Open bugs
 
 ### BUG-20261223-01 (P1) — "Locate a recording" breaks after submitting a job
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/app.js:362` (also `:161-166`, `:198-200`, `dom.js:1`)
 - Trigger: upload/rerun a job (sets `form.reuse = job.id`, `form.file = null`),
@@ -52,9 +52,12 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   already `#new`. Reloading at `#new` works because `reuse` starts null.
 - Evidence: code path above; the reset block at `app.js:362` is the only place
   that touches form child IDs while the form may be detached.
+- Update 2026-12-23 21:21 IST (Claude): fixed in `d3278c4`. The form resets itself after it is back
+  on the page. Proof: `node tools/web_checks.js BUG-01` timed out before the fix and passes after
+  it.
 
 ### BUG-20261223-02 (P1) — "What it considered" shows the wrong candidate, or nothing
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/result.js:15,86-89` vs
   `crates/dp-core/src/app/report.rs:36-62,170-199`, `run.rs:73-131,146-188`
@@ -79,9 +82,16 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   only called in the found branch, `result.js:76`).
 - Note: only status `found` may look like an answer (AGENTS.md) — that part
   holds; the failure is which candidate is shown as considered.
+- Update 2026-12-23 21:21 IST (Claude): fixed in `9fea235`. The candidate is `rejected`, or
+  `location` from an engine without it, and never an alternative. Results with no candidate now say
+  how far the search got, and turned-down areas show their probabilities. The `rejected`, `reasons`
+  and `checks` fields are the contract agreed with the engine work (branch better-abstention) and
+  are listed in docs/WEB.md. Proof: two BUG-02 checks in `tools/web_checks.js` (both result shapes,
+  and the wrong-hour example), and `tools/web_e2e.js` against the real engine now opens "What it
+  considered" for a wrong start time.
 
 ### BUG-20261223-03 (P2) — Map place labels can never render
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/map.js:36-40,130-148`
 - Problem: `background()` creates `village`/`city` symbol layers with
@@ -94,7 +104,7 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   load without errors and fall back to a bundled chart.
 
 ### BUG-20261223-04 (P2) — Reused form inherits the previous job's start time and tolerance
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/form.js:78-88`
 - Problem: `fill(job)` only sets the start input `if (f.start)` and tolerance
@@ -108,7 +118,7 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   search window, or a needs-input prompt bypassed with a stale time.
 
 ### BUG-20261223-05 (P2) — One optional result file failing discards the whole result
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-23 21:10 IST, at `19d2265`, PR #1 (`web-app`)
 - Where: `crates/dp-serve/src/web/api.js:7-15,48-51`, `app.js:248-252`,
   `crates/dp-core/src/app/results.rs:54`
