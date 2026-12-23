@@ -24,7 +24,7 @@ function chance(r) {
   const shown = d.scores.map((s, i) => [d.shifts_s[i], s]).sort((a, b) => (b[1] ?? -1) - (a[1] ?? -1)).slice(0, 5);
   return [
     h("p", {}, `The same recording was tested against flights from ${n} other time${n === 1 ? "" : "s"}, which can't be right. ${beaten ? `${beaten} of them fitted at least as well, so this could be luck.` : "None fitted as well as the real time."}`,
-      check?.value != null ? ` A match this good would turn up by luck about ${Math.max(1, Math.round(check.value * 100))}% of the time.` : ""),
+      !beaten && check?.value != null ? ` A match this good would turn up by luck about ${Math.max(1, Math.round(check.value * 100))}% of the time.` : ""),
     h("div", { className: "bars" }, best !== null && bar("Real time", best, "real"), shown.map(([s, v]) => bar(`${secondsText(s)} ${s < 0 ? "earlier" : "later"}`, v, "decoy"))),
     h("p", { className: "hint" }, "Bars show the match score. Longer is a better fit."),
   ];

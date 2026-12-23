@@ -10,7 +10,7 @@ export const STAGES = [
   ["download", "Get the flight log", "Fetch that day's public aircraft positions. About 3.5 GB the first time, then kept on this computer."],
   ["nationwide", "Search the whole country", "No place was given, so look for flights anywhere that fit. This is the slow way."],
   ["search", "Test every spot on the ground", "Work out what each spot would have heard, and compare it with the recording."],
-  ["decoys", "Check it isn't chance", "Run the same search against flights from other times. The real answer should win clearly."],
+  ["decoys", "Check it isn't chance", "Run the same search against flights from other times. The real answer should win clearly. This can take several minutes for a wide search."],
 ];
 
 /** What to try next, by reason code. */
