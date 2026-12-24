@@ -112,8 +112,11 @@ export function resultPanel(cur, on) {
   const { result: r, job, title, truth } = cur, at = answer(r), out = [];
   out.push(h("p", { className: "file" }, title));
   if (at) {
-    const area = r.posterior?.modes?.[0]?.region_km2, all = r.posterior?.area_km2, off = r.clock?.offset_from_given_s;
+    const [first, second] = r.posterior?.modes || [], even = second?.probability >= 0.3 && second;
+    const area = first?.region_km2, all = r.posterior?.area_km2, off = r.clock?.offset_from_given_s;
     out.push(h("h1", {}, "Recorded near ", h("span", { className: "coords" }, coordText(at[1], at[0]))),
+      even && h("p", { className: "note", id: "even" }, `Or near ${coordText(even.lat, even.lon)}, ${metresText(even.distance_km * 1000)} ${even.direction}. The two fit about as well as each other: ${Math.round(first.probability * 100)}% here, ${Math.round(even.probability * 100)}% there. `,
+        h("button", { type: "button", className: "plain", onclick: () => on.go([even.lon, even.lat]) }, "Show the other one")),
       h("p", { className: "row" }, h("button", { type: "button", onclick: () => copy(coordText(at[1], at[0])) }, "Copy coordinates"), link(osm(at[1], at[0]), "Open in OpenStreetMap")),
       h("section", {}, h("h2", {}, `Confidence: ${r.confidence?.level || "not rated"}`), h("p", {}, confidenceText(r.confidence)),
         all != null && h("p", {}, `The outlined region should hold the true spot 9 times in 10. It covers ${areaText(all)}${area && area < all * 0.95 ? ` in total, ${areaText(area)} of it around the best spot` : ""}.`),

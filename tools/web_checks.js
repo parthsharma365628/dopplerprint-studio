@@ -427,6 +427,18 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "Two spots that fit about equally are both named at the top"(b, base) {
+    const d = sample("one-pass"), modes = structuredClone(d.result.posterior.modes), id = `GET /api/jobs/${ID}`;
+    assert.ok(modes.length > 1);
+    const show = async (share) => {
+      modes[0].probability = 1 - share; modes[1].probability = share;
+      const p = await open(b, base, { [id]: job("found"), ...files({ ...d, result: { ...d.result, posterior: { ...d.result.posterior, modes } } }) });
+      await go(p, base, `job-${ID}`); await p.waitForSelector(".coords");
+      const t = await p.evaluate(() => document.querySelector("#even")?.textContent || null); assert.deepEqual(p.problems, []); await p.close(); return t;
+    };
+    assert.match(await show(0.49), /51% here, 49% there/); assert.equal(await show(0.1), null);
+  },
+
   async "The details can be hidden for a bigger map"(b, base) {
     const p = await open(b, base);
     await go(p, base, "example-one-pass"); await p.waitForSelector("#hud:not([hidden])");
