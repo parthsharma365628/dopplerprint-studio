@@ -120,6 +120,8 @@ fn locates_with_the_geodoppler_engine() {
     assert_eq!(rep.aircraft[0].icao24, "a03a42");
     assert_ne!(run(fx.start + 900.0, Some(fx.near())).status, Status::Found);
     assert_eq!(run(fx.start, None).status, Status::NeedsInput);
+}
+
 /// Whether a cell of the 90% region covers `(lat, lon)`.
 fn in_region(geojson: &std::path::Path, (lat, lon): (f64, f64)) -> bool {
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(geojson).unwrap()).unwrap();

@@ -53,9 +53,11 @@ const HALF_S: f64 = 70.0;
 const HARMONIC: f64 = 0.35;
 /// Points per pair of flights that get the scale sweep, and pairs checked against the other passes.
 const PER_PAIR: usize = 8;
-/// Pairings scored between two looks at whether to stop.
-const PAIRS_AT_ONCE: usize = 32;
 const TOP_PAIRS: usize = 300;
+/// Points per pair of flights that get split: enough for both sides of the flight's path.
+const QUARTERED: usize = 48;
+/// Pairs scored between two looks at whether to stop.
+const PAIRS_AT_ONCE: usize = 32;
 /// Brightness below this is noise.
 const FAINT: f64 = 0.1;
 
@@ -168,7 +170,7 @@ impl Ctx<'_> {
             first.par_extend(some.into_par_iter().map(|points| {
                 // Every point quickly, then the best ones in quarters.
                 let mut v = self.ranked(points, lead, ROUGH);
-                v.truncate(PER_PAIR);
+                v.truncate(QUARTERED);
                 let quarters = v.into_iter().flat_map(|(cell, hits, _)| cell.children().map(|c| (c, hits.clone()))).collect();
                 self.ranked(quarters, lead, FINE)
             }));
