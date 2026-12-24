@@ -936,3 +936,84 @@ The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight dat
   heard point.
 - Update 2026-12-25 04:05 IST (Claude, engine): fixed in `43e8b6f`. The closest approach is looked for only between the first and last heard points.
   Proof: `app::flown::tests::the_closest_point_was_heard`.
+
+### BUG-20261225-64 (P2, PR #14) — Geodoppler gives up after first lead pair
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (locate())
+- Wrong result: breaks on any non-empty ranked, however low the score; a spurious/jet brightest pass can
+  pair geometrically and score near zero, pairs without it never tried — abstention instead of correct pair.
+
+### BUG-20261225-65 (P2, PR #14) — explain_rest inflates explanations
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (explain_rest())
+- Wrong result: any remaining pass "explained" by best flight with raw brightness z>0 (maximised over
+  25 pitches x 7 scales x 9 shifts, near-guaranteed noise), no speed/slant fits() check, used never
+  updated so same track explains multiple passes; inflates score, can trigger weak-fit doubt.
+
+### BUG-20261225-66 (P2, PR #14) — Flight-log antimeridian velocity
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/adsb/flightlog.rs (track())
+- Wrong result: raw b.lon - a.lon; 179.9 -> -179.9 at dt=10 s gives ~-4.0e6 m/s (probe-verified).
+  Positions correct ECEF, velocities absurd for Pacific/NZ/Alaska logs.
+
+### BUG-20261225-67 (P2, PR #14) — Multi-aircraft CSV silently merged
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/adsb/flightlog.rs (table())
+- Wrong result: one-aircraft check only if ICAO column exists and parseable; two aircraft without it are
+  time-sorted into one zigzag track. Conversely blank ICAO rows after a valid one error as multi-aircraft.
+
+### BUG-20261225-68 (P2, PR #14) — CSV altitude unit/datum misreads
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/adsb/flightlog.rs (table())
+- Wrong result: any Position column forces feet, so generic Position+metres CSV scaled x0.3048 with no
+  prompt; geo_altitude accepted but not in ellipsoid list, geoid not subtracted (up to ~+/-100 m).
+
+### BUG-20261225-69 (P3, PR #14) — Geodoppler clock can leave start prior
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (score())
+- Wrong result: first-pass shift +/-6 s applied after prior check; clock can be ~6 s+ outside [lo,hi],
+  never re-checked.
+
+### BUG-20261225-70 (P3, PR #14) — Pool::has() reparses pool
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/app/flights.rs (Pool::has())
+- Wrong result: every nearby ID's trace fully read/JSON-parsed (gzip up to 500 MB cap) just to decide
+  fetch-or-not; thousands of pooled aircraft re-parsed on each area fetch.
+
+### BUG-20261225-71 (P3, PR #14) — Reader lock requires write access
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/app/flights.rs (hold(), tracks())
+- Wrong result: readers create area dir + open lock append; read-only cache with valid store now fails to
+  load. Readers also wait silently behind a writer, no UI message.
+
+### BUG-20261225-72 (P3, PR #14) — Geodoppler confidence edge cases
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/app/engine.rs
+- Wrong result: no alternatives gives "medium" even if best score <=0; margin m >= 0.15(best-m) trivially
+  true for negative best.
+
+### BUG-20261225-73 (P3, PR #14) — Log registration overwrite / silent no-op
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/app/run.rs, adsb/flightlog.rs (merge())
+- Wrong result: log name overwrites public registration for same ICAO even if log outside window and added
+  nothing; report lists log with no warning it contributed no tracks.
