@@ -142,10 +142,17 @@ impl LocateOutcome {
     }
 }
 
+/// How a running search talks to the page.
+pub struct Link<'a> {
+    pub progress: &'a dyn Fn(Progress),
+    /// Whether the person asked for this search to stop.
+    pub stopped: &'a dyn Fn() -> bool,
+}
+
 pub trait LocateBackend: Send + Sync + 'static {
     /// Runs one locate. Called from a single worker thread, one job at a time.
     /// An `Err` is reported to the user as an error outcome with the error's message.
-    fn locate(&self, req: LocateRequest, progress: &dyn Fn(Progress)) -> anyhow::Result<LocateOutcome>;
+    fn locate(&self, req: LocateRequest, page: &Link<'_>) -> anyhow::Result<LocateOutcome>;
 
     /// How passes are found in a recording, step by step, under `settings` (null for the defaults).
     /// Called from request threads; an `Err` is shown to the user.
