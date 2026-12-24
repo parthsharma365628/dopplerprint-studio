@@ -62,7 +62,7 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     match (method, parts.as_slice()) {
         (Method::Get, ["api", "info"]) => ok(json!({ "max_upload_bytes": ctx.max_upload, "version": env!("CARGO_PKG_VERSION") })),
-        (Method::Get, ["api", "jobs"]) => ok(library(ctx, before(req.url()))),
+        (Method::Get, ["api", "jobs"]) => ok(library(ctx, before(req.url()).as_deref())),
         (Method::Post, ["api", "jobs"]) => create(ctx, req),
         (Method::Post, ["api", "logs"]) => flight_log(ctx, req),
         (Method::Post, ["api", "overhead"]) => overhead(ctx, req),
@@ -295,8 +295,8 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
 }
 
 /// The `before` of a list request.
-fn before(url: &str) -> Option<&str> {
-    url.split_once('?')?.1.split('&').find_map(|p| p.strip_prefix("before="))
+fn before(url: &str) -> Option<String> {
+    url.split_once('?')?.1.split('&').find_map(|p| p.strip_prefix("before=")).map(percent_decode).filter(|id| !id.is_empty())
 }
 
 /// The newest recordings with only what a list shows, and how many there are in all.
