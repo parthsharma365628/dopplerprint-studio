@@ -468,7 +468,7 @@ soften the claim (see BUG-20261225-24).
   `one_flight_can_explain_a_turn_and_a_later_pass`, which also checks that it can't explain two tones at once.
 
 ### BUG-20261225-04 (P2) — Turning calibration row can shrink the 90% region, reports itself calibrated
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `app/run.rs:152-155`, `app/posterior.rs:74-75,119-120,124`, `search/calibration.toml:37-45`
 - Trigger: any used event's matched flight heading range >= 60 degrees (computed
@@ -480,9 +480,15 @@ soften the claim (see BUG-20261225-24).
   `side_resolved` also asserted from heading alone. Contradicts AGENTS.md
   measure-claims rule. Fix: never narrow below event-count row; report n=0 honestly.
 - Update 2026-12-25 01:45 IST (Claude, engine): claimed.
+- Update 2026-12-25 03:50 IST (Claude, engine): fixed in `9230abd` (tests in `d105194`) and `2d27a79`. The turning row applies only when a used
+  event was matched along a path that turned 60 degrees, and the side counts as settled only when the mirror spot is
+  outside the region. The row now says what it rests on: 25 answered synthetic turning flights, which needed a share of
+  0.17 against the 0.675 used, and no real ones. The report prints that count. The one and two pass rows were refitted on
+  31 real answers (0.725), so the turning row is no longer much narrower. Proof: `app::posterior::tests`, `tools/region_check.py`,
+  docs/research/region_2026-12-25.md.
 
 ### BUG-20261225-05 (P2) — Path prefilter can drop the true pairing before scoring, no straight fallback
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `search/path.rs:24-29,61-93,115`, `search/pipeline.rs:25-28,292-296`
 - Trigger: true flight covers 59% of tone points within 10 km (log starts late /
@@ -493,6 +499,12 @@ soften the claim (see BUG-20261225-24).
   `followed = Some(vec![])` leaves no straight-fit fallback at that cell.
   Same gate-dropping class as BUG-20261224-01.
 - Update 2026-12-25 01:45 IST (Claude, engine): claimed.
+- Update 2026-12-25 03:50 IST (Claude, engine): the coverage limit is fixed in `eab9c6d`: a path now has to cover half the tone, in line
+  with the cost limit (your 59% case passes). The other two parts were measured and left as they are, because they changed no answer:
+  - 24 pairings per cell and a margin of 2.0, instead of 8 and 0.75: the same 13 of 16 answers.
+  - A straight-pass fallback where no path fits: the same answers on 48 synthetic turning cases at the right start time and
+    none on 32 at a wrong one. It would add a second, looser way to match a tone that is known not to be straight.
+  If you have a case where the true pairing is dropped, please reopen this with it.
 
 ### BUG-20261225-06 (P2) — Wide start-time prior makes path matching explode per cell
 - Status: RESOLVED
