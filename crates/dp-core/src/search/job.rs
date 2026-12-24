@@ -30,6 +30,8 @@ pub struct Prepared {
     pub n_steps: usize,
     /// Matched-filter normaliser: sqrt(frames · Σw²).
     pub norm: f64,
+    /// Let the engine note move between blocks (`wander`).
+    pub wander: bool,
 }
 
 /// Best f0 step for one (event, clock index): z = Σ / norm; `covered` frames had an offset.
@@ -100,6 +102,10 @@ fn host_offsets(
     (offsets, drift::deltas(bpo, &taus, drift_grid))
 }
 
+/// A tone matched along a whole flight path already has its start time to about a second.
+const FOLLOWED_SWEEP_S: f64 = 3.0;
+const COARSE_K: usize = 4;
+
 pub fn k_max(spec: &LogSpectrogram, p: &ScoreParams) -> usize {
     (p.clock_sweep_s / spec.dt).round() as usize
 }
@@ -132,7 +138,7 @@ pub fn prepare_job_with(
     clock_nominal: f64,
     p: &ScoreParams,
 ) -> Job {
-    let k_max = k_max(spec, p);
+    let k_max = if targets.iter().any(|t| t.wander) { k_max(spec, p).min((FOLLOWED_SWEEP_S / spec.dt).round() as usize) } else { k_max(spec, p) };
     let deferred = track_index.filter(|_| atm.column.is_none());
     let events = targets
         .iter()
@@ -166,6 +172,7 @@ fn prepare(
     let frames = f_a..f_b.max(f_a);
     let w2 = p.harmonics.iter().map(|(_, w)| (*w as f64).powi(2)).sum::<f64>();
     Prepared {
+        wander: t.wander,
         norm: ((frames.len().max(1)) as f64 * w2).sqrt(),
         frames,
         offsets,
@@ -188,14 +195,22 @@ pub fn assemble(
     let n_e = job.events.len();
     let (mut cur, mut win) = (Vec::with_capacity(n_e), Vec::with_capacity(n_e));
     let mut top: Option<(f64, usize)> = None;
-    for k in 0..job.n_k() {
+    let mut look = |k: usize, top: &mut Option<(f64, usize)>| {
         cur.clear();
         cur.extend((0..n_e).map(|e| best(e, k)));
         let total = cur.iter().map(|sb| sb.z).sum::<f64>();
         if top.is_none_or(|(t, _)| total > t) {
-            top = Some((total, k));
+            *top = Some((total, k));
             std::mem::swap(&mut cur, &mut win);
         }
+    };
+    if job.events.iter().any(|e| e.wander) {
+        // A long tone's score is smooth in the start time: every fourth, then those next to the best.
+        (0..job.n_k()).step_by(COARSE_K).for_each(|k| look(k, &mut top));
+        let at = top?.1;
+        (at.saturating_sub(COARSE_K - 1)..(at + COARSE_K).min(job.n_k())).filter(|k| *k != at).for_each(|k| look(k, &mut top));
+    } else {
+        (0..job.n_k()).for_each(|k| look(k, &mut top));
     }
     let (total, k) = top?;
     Some(joint(spec, job, p, Pick { total, k }, &win))

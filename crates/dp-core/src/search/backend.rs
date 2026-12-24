@@ -86,7 +86,7 @@ impl<'a> Scorer<'a> {
         }
         // TODO: CUDA drift sweep (gpu/sweep.cu); until then a drift grid scores on the CPU.
         #[cfg(feature = "cuda")]
-        if let Some(g) = self.gpu.as_ref().filter(|_| p.drift_grid.is_empty()) {
+        if let Some(g) = self.gpu.as_ref().filter(|_| p.drift_grid.is_empty() && !jobs.iter().any(|j| j.events.iter().any(|e| e.wander))) {
             match g.sweep(&self.plane.spec, jobs, p, tracks) {
                 Ok((picks, evs)) => return joint_scores(self.plane, jobs, p, &picks, &evs),
                 Err(e) => eprintln!("warning: {e}; scoring this batch on the CPU"),

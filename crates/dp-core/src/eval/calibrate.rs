@@ -159,12 +159,15 @@ pub fn strata(cases: &[&Case], sh: Shape) -> Vec<Stratum> {
                 name: name.into(),
                 min_events: lo,
                 max_events: hi,
+                turning: false,
                 n: v.len(),
                 source: source.into(),
                 nominal: NOMINAL.to_vec(),
                 q_hat: NOMINAL.iter().map(|&l| q_hat(&v, l).unwrap_or(1.0)).collect(),
             }
         })
+        // Eval runs hold no turning flights; that stratum is measured separately and kept.
+        .chain(crate::search::calibration::get().turning().cloned())
         .collect()
 }
 

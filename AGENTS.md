@@ -12,6 +12,7 @@ for the code rules and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the desi
 | `crates/dp-core/src/app/run.rs` | The `locate` steps, in order |
 | `crates/dp-core/src/app/report.rs` | The result format (`result.json`) |
 | `crates/dp-core/src/app/decoy.rs` | The check that a match beats chance |
+| `crates/dp-core/src/events/turning.rs`, `search/path.rs`, `search/wander.rs` | Turning flights: joining one tone, matching it to a logged path, letting the engine note drift ([research note](docs/research/turning_flights_2026-12-24.md)) |
 | `crates/dp-cli` | The `dopplerprint` command |
 | `crates/dp-serve` | The local web server and web app ([docs/WEB.md](docs/WEB.md)) |
 | `crates/dp-serve/src/web` | The site: plain JS modules, embedded by `assets.rs`, no build step |
@@ -28,6 +29,7 @@ cargo test --release --workspace                       # everything
 cargo test --release -p dp-serve                       # web server and embedded files
 node tools/web_e2e.js <url> <wav>                      # the site in a real browser, see docs/WEB.md
 node tools/web_checks.js                                 # the site alone, engine faked, in seconds
+python3 tools/bench_chance.py <bin> <cache> <date> <out>  # right and wrong start times on real traffic; see --help
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
@@ -39,6 +41,7 @@ CI runs clippy with `-D warnings` and the full test suite on Linux.
   more answers without measuring wrong answers as well.
 - **Measure accuracy claims.** Report correct answers, wrong answers and "don't know" separately, and run controls
   with a wrong start time. Say which recordings were used for tuning.
+- CI uses the newest stable Rust, so run `rustup update stable` when its clippy finds what yours doesn't.
 - Don't put unmeasured results in the README.
 - Keep computation in `dp-core`. The server and web app only display it. The one exception is `web/flight.js`, which
   redraws the flyover and "Try a spot" from results the engine already produced.

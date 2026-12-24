@@ -6,7 +6,7 @@ mod locate_fixture;
 use dp_core::adsb::manifest::civil_date;
 use dp_core::app::{self, LocateRequest, QuietUi, Status};
 use dp_core::eval::distance_m;
-use locate_fixture::{Fixture, local_edt};
+use locate_fixture::{Fixture, Setup, local_edt};
 
 #[test]
 fn locates_synthetic_flyover_offline() {
@@ -53,6 +53,32 @@ fn locates_synthetic_flyover_offline() {
     assert!(rep.air.contains("averaged 0–") && rep.air.contains("Open-Meteo"), "{}", rep.air);
     let loc = rep.location.as_ref().unwrap();
     assert!(distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1) < 400.0);
+}
+
+/// The C172 turns twice within earshot, so its tone falls, rises and falls again: no straight pass fits it.
+#[test]
+fn locates_a_turning_flight() {
+    let fx = Fixture::with(&Setup { t_start: 1_788_873_325.0, duration_s: 270.0, mic: Some((40.5030, -83.2010)) });
+    let req = LocateRequest {
+        audio: fx.audio.clone(),
+        start: Some(local_edt(fx.start + 25.0)),
+        start_tolerance: Some("60s".into()),
+        near: Some(fx.near()),
+        cache: Some(fx.cache.clone()),
+        config: Some(fx.config.clone()),
+        out: Some(fx.tmp.path().join("out")),
+        offline: true,
+        ..LocateRequest::default()
+    };
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    eprintln!("{}locate took {:.1} s", app::text::render(&rep), rep.runtime_s);
+    assert_eq!(rep.status, Status::Found, "{:?}", rep.message);
+    let loc = rep.location.as_ref().unwrap();
+    let err = distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1);
+    assert!(err < 60.0, "error {err:.0} m");
+    let post = rep.posterior.as_ref().unwrap();
+    assert!(post.side_resolved && post.area_km2 < 2.0, "{post:?}");
+    assert!((rep.clock.as_ref().unwrap().start_unix - fx.start).abs() < 2.0);
 }
 
 #[test]

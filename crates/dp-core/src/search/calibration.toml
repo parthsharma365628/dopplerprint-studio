@@ -30,3 +30,16 @@ n = 12
 source = "sim"
 nominal = [0.5, 0.8, 0.9]
 q_hat = [0.19795559951680602, 0.5022579230741028, 0.7516249740827944]
+
+# Not from `calibrate` (its runs hold no turning flights), which keeps it as it is. q_hat is the nominal share of the
+# mass outside the floor. That is wider than the simulated turning flights need, on purpose, as no real recording of
+# one has been tested: docs/research/turning_flights_2026-12-24.md.
+[[stratum]]
+name = "turning flight"
+min_events = 1
+max_events = 99
+turning = true
+n = 0
+source = "sim"
+nominal = [0.5, 0.8, 0.9]
+q_hat = [0.375, 0.6, 0.675]

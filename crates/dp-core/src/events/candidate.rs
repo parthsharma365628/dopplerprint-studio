@@ -141,13 +141,20 @@ pub(super) fn analyze(spec: &LogSpectrogram, start: usize, base: &[f32], p: &Dis
         .expect("non-empty")
         .0;
 
+    let harmonics: Vec<u32> = harmonics.iter().map(|x| x.0).collect();
+    let (fund_hz, peak_z) = measure(spec, start, &fund, &harmonics, strongest);
+    Some(Cand { start, base: fund, harmonics, strongest, score, fund_hz, peak_z })
+}
+
+/// Fundamental (Hz) folded from `harmonics` of the track `fund`, and the z at the strongest one, per frame.
+pub(super) fn measure(spec: &LogSpectrogram, start: usize, fund: &[f32], harmonics: &[u32], strongest: u32) -> (Vec<f64>, Vec<f32>) {
     let bpo = spec.bins_per_octave;
     let mut fund_hz = Vec::with_capacity(fund.len());
     let mut peak_z = Vec::with_capacity(fund.len());
     for (i, &u) in fund.iter().enumerate() {
         let row = spec.row(start + i);
         let (mut num, mut den, mut zs) = (0.0, 0.0, 0.0f32);
-        for &(k, _) in &harmonics {
+        for &k in harmonics {
             let Some((pk, zk)) = peak_near(row, u as f64 + harmonic_shift(bpo, k as f64)) else {
                 continue;
             };
@@ -161,13 +168,5 @@ pub(super) fn analyze(spec: &LogSpectrogram, start: usize, base: &[f32], p: &Dis
         fund_hz.push(if den > 0.0 { num / den } else { spec.freq_of(u as f64) });
         peak_z.push(zs);
     }
-    Some(Cand {
-        start,
-        base: fund,
-        harmonics: harmonics.iter().map(|x| x.0).collect(),
-        strongest,
-        score,
-        fund_hz,
-        peak_z,
-    })
+    (fund_hz, peak_z)
 }

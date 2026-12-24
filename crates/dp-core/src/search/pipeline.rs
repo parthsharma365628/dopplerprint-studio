@@ -8,17 +8,24 @@ use rayon::prelude::*;
 
 use super::backend::{Backend, Scorer};
 use super::catalog::{Catalog, Nearby};
-use super::hypothesis::{AssocParams, EventSpec, GATE_Z_PER_NAT, Hypothesis, associate, clock_window, cpa_reach_m};
+use super::hypothesis::{Admit, AssocParams, EventSpec, GATE_Z_PER_NAT, Hypothesis, Passes, associate_passes, clock_window, cpa_reach_m};
+use super::path;
 use super::job::{Job, prepare_job_with};
 use super::score::{EventScore, EventTarget, JointScore, ScoreParams};
 use super::silence::score_per_nat;
 use crate::dem::Dem;
 use crate::geo::albers::{self, Cell};
 use crate::geo::{Geodetic, Vec3, geodetic_to_ecef};
-use crate::physics::Atmosphere;
+use crate::physics::{Atmosphere, cpa};
 
 /// Cells per scoring batch (one GPU launch); bounds the prepared Doppler offsets held at once.
 const BATCH_CELLS: usize = 4096;
+/// Closest approaches of one flight nearer in time than this (s) are one pass.
+const SAME_PASS_S: f64 = 10.0;
+/// Pairings of one whole tone scored per cell, best fit first.
+const MAX_PATHS: usize = 8;
+/// Pairings whose traced tone fits worse than the cell's best by this mean cost per point are not scored.
+const PATH_MARGIN: f64 = 0.75;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -243,6 +250,8 @@ struct CellPlan<'c> {
     lat: f64,
     lon: f64,
     nearby: Vec<Nearby<'c>>,
+    /// Flight (index into `nearby`) of each pass a hypothesis can name.
+    owner: Vec<usize>,
     hyps: Vec<Hypothesis>,
     jobs: Vec<Job>,
 }
@@ -253,10 +262,41 @@ fn plan_cell<'c>(inp: &SearchInput<'c>, p: &SearchParams, cell: Cell) -> CellPla
     let half_diag = cell.step_m as f64 * std::f64::consts::FRAC_1_SQRT_2 * 1.02;
     let (t0, t1) = clock_window(inp.events, &p.assoc, half_diag);
     let reach = cpa_reach_m(inp.events, &p.assoc, half_diag);
+    let radius = if inp.events.iter().any(|e| e.tone.is_some()) { p.track_radius_m } else { p.track_radius_m.min(reach) };
     // Tracks beyond `reach` get no CPA, so they cannot enter a hypothesis or the silence count.
-    let nearby = inp.catalog.near(obs, p.track_radius_m.min(reach), t0, t1 + inp.duration_s);
-    let cpas: Vec<_> = nearby.iter().map(|n| n.cpa(obs, &p.atmosphere, reach)).collect();
-    let hyps = associate(inp.events, &cpas, inp.duration_s, &p.assoc, half_diag);
+    let nearby = inp.catalog.near(obs, radius, t0, t1 + inp.duration_s);
+    let mut cpas: Vec<_> = nearby.iter().map(|n| n.cpa(obs, &p.atmosphere, reach)).collect();
+    let mut owner: Vec<usize> = (0..cpas.len()).collect();
+    for i in 0..nearby.len() {
+        let Some(nearest) = cpas[i] else { continue };
+        for c in cpa::approaches(nearby[i].track, obs, &p.atmosphere, reach, (t0 - reach / p.atmosphere.c, t1 + inp.duration_s)) {
+            if (c.t_emit - nearest.t_emit).abs() > SAME_PASS_S {
+                cpas.push(Some(c));
+                owner.push(i);
+            }
+        }
+    }
+    let followed: Vec<_> = inp
+        .events
+        .iter()
+        .map(|e| {
+            let tone = e.tone.as_ref()?;
+            let mut m: Vec<(f64, (usize, Admit))> = nearby
+                .iter()
+                .enumerate()
+                .flat_map(|(i, n)| {
+                    let found = path::matches(tone, n.track, obs, &p.atmosphere, p.assoc.t_start_prior, p.track_radius_m);
+                    found.into_iter().map(move |m| (m.cost, (i, m.admit)))
+                })
+                .collect();
+            m.sort_by(|a, b| a.0.total_cmp(&b.0));
+            m.truncate(MAX_PATHS);
+            let worst = m.first().map_or(0.0, |b| b.0) + PATH_MARGIN;
+            m.retain(|c| c.0 <= worst);
+            Some(m.into_iter().map(|m| m.1).collect())
+        })
+        .collect();
+    let hyps = associate_passes(inp.events, &Passes { cpas: &cpas, owner: &owner }, &followed, inp.duration_s, &p.assoc, half_diag);
     let spec = &inp.scorer.plane().spec;
     let defer = inp.scorer.defers_offsets();
     let jobs = hyps
@@ -265,14 +305,21 @@ fn plan_cell<'c>(inp: &SearchInput<'c>, p: &SearchParams, cell: Cell) -> CellPla
             let targets: Vec<EventTarget<'_>> = inp
                 .events
                 .iter()
-                .zip(&h.tracks)
-                .filter_map(|(e, ti)| ti.map(|ti| EventTarget { track: nearby[ti].track, window: e.window, f0_range: e.f0_range }))
+                .zip(h.tracks.iter().zip(&h.f0_ranges))
+                .filter_map(|(e, (ti, f0))| {
+                    ti.map(|ti| EventTarget {
+                        track: nearby[owner[ti]].track,
+                        window: e.window,
+                        f0_range: f0.unwrap_or(e.f0_range),
+                        wander: f0.is_some(),
+                    })
+                })
                 .collect();
-            let index: Vec<u32> = h.tracks.iter().flatten().map(|&ti| nearby[ti].index).collect();
+            let index: Vec<u32> = h.tracks.iter().flatten().map(|&ti| nearby[owner[ti]].index).collect();
             prepare_job_with(spec, &targets, defer.then_some(&index[..]), obs, &p.atmosphere, h.clock, &p.score)
         })
         .collect();
-    CellPlan { cell, lat, lon, nearby, hyps, jobs }
+    CellPlan { cell, lat, lon, nearby, owner, hyps, jobs }
 }
 
 fn best_candidate(
@@ -294,7 +341,7 @@ fn best_candidate(
                 score,
                 raw: js.total,
                 clock: js.clock_offset,
-                track_ids: h.track_ids(|i| pl.nearby[i].track.id.clone()),
+                track_ids: h.track_ids(|i| pl.nearby[pl.owner[i]].track.id.clone()),
                 events: h.per_event_scores(js.events),
                 unexplained: h.unexplained,
                 capped,

@@ -36,7 +36,7 @@ pub fn find_area(
     window: (f64, f64),
     cfg: &Config,
 ) -> Result<(Area, Vec<usize>)> {
-    let specs: Vec<EventSpec> = events.iter().map(EventSpec::from_event).collect();
+    let specs: Vec<EventSpec> = events.iter().map(EventSpec::straight).collect();
     let plane = ScoringPlane::new(&log_spectrogram(audio, &cfg.spec), &cfg.search.score);
     let scorer = Scorer::new(&plane, cfg.search.backend)?;
     let source = StoreSource { store: cache.store(), extra: Vec::new() };
@@ -127,7 +127,7 @@ mod tests {
     fn event(t0: f64, t1: f64) -> Event {
         let ridge = Ridge { t: vec![t0, t1], f_hz: vec![110.0, 100.0], snr: vec![5.0, 5.0] };
         let fit = fit_cv_with(&ridge, 343.0, &FitParams::default());
-        Event { id: 0, ridge, harmonics: vec![1], fit, ridge_harmonic: 1, snr: 10.0, pass_p: 1.0 }
+        Event { id: 0, ridge, harmonics: vec![1], fit, ridge_harmonic: 1, snr: 10.0, pass_p: 1.0, fit_span: None }
     }
 
     #[test]
