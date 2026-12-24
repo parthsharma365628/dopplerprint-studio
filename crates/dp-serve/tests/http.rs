@@ -233,16 +233,18 @@ fn recordings_can_be_played_back_and_deleted() {
 }
 
 #[test]
-fn a_recording_being_analysed_is_not_deleted() {
+fn deleting_a_recording_being_analysed_stops_the_search() {
     let tmp = tempfile::tempdir().unwrap();
     let args = ServeArgs { host: "127.0.0.1".into(), port: 0, open: false, jobs: Some(tmp.path().into()), max_upload_mb: 1 };
     let h = dp_serve::start(&args, Box::new(FakeBackend { step_delay: Duration::from_millis(300) })).unwrap();
     let new = |n: &str| upload(&h, n, json!({ "start": START }), WAV).json()["id"].as_str().unwrap().to_string();
     let (running, waiting) = (new("a.wav"), new("b.wav"));
     std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(request(&h, "DELETE", &format!("/api/jobs/{running}"), &[], b"").status, 409);
+    let r = request(&h, "DELETE", &format!("/api/jobs/{running}"), &[], b"");
+    assert_eq!((r.status, r.json()["stopping"].as_str()), (202, Some(running.as_str())));
     assert_eq!(request(&h, "DELETE", &format!("/api/jobs/{waiting}"), &[], b"").status, 200);
-    assert_eq!(wait_done(&h, &running)["outcome"]["status"], "found");
+    let outcome = &wait_done(&h, &running)["outcome"];
+    assert!(outcome["status"] == "error" && outcome["message"].as_str().unwrap().contains("You stopped this search"), "{outcome}");
     assert_eq!(request(&h, "GET", "/api/jobs", &[], b"").json()["jobs"].as_array().unwrap().len(), 1);
     h.stop();
 }
