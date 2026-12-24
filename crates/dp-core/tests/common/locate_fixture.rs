@@ -7,6 +7,7 @@ use dp_core::adsb::manifest::civil_date;
 use dp_core::adsb::{IngestOptions, TrackQuery, ingest_day, load_tracks};
 use dp_core::dem::geoid_undulation;
 use dp_core::geo::{Geodetic, ecef_to_geodetic, geodetic_to_ecef, east_north, up_vector};
+use dp_core::physics::{Atmosphere, cpa::approaches};
 use dp_core::sim::{self, Scenario};
 use dp_core::track::Track;
 
@@ -40,6 +41,8 @@ pub struct Fixture {
     pub obs: (f64, f64, f64),
     /// UNIX start of the recording.
     pub start: f64,
+    /// Every closest approach heard (seconds into the recording).
+    pub closest_s: Vec<f64>,
 }
 
 impl Fixture {
@@ -59,7 +62,10 @@ impl Fixture {
         sim::write_outputs(&r, &rec).unwrap();
         let config = tmp.path().join("fast.toml");
         std::fs::write(&config, "[search]\nkeep_top = 40\n[search.score]\nclock_sweep_s = 2.0\n").unwrap();
-        Fixture { cache, audio: rec.join("audio.wav"), config, obs, start, tmp }
+        let mic = geodetic_to_ecef(Geodetic { lat_deg: obs.0, lon_deg: obs.1, h_ell_m: obs.2 });
+        let passes = approaches(&tr, mic, &Atmosphere::default(), 10_000.0, (start, start + setup.duration_s));
+        let closest_s = passes.iter().map(|c| c.t_arrive - start).collect();
+        Fixture { cache, audio: rec.join("audio.wav"), config, obs, start, closest_s, tmp }
     }
 
     /// `near` 1.5 km around a point ~700 m off the observer, as a user would roughly give it.

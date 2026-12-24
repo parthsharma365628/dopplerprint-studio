@@ -91,7 +91,11 @@ fn locates_a_turning_flight() {
     let post = rep.posterior.as_ref().unwrap();
     assert!(post.side_resolved && post.area_km2 < 0.5, "{post:?}");
     assert!(in_region(&fx.tmp.path().join("out/result.geojson"), (fx.obs.0, fx.obs.1)), "the true spot is outside the 90% region");
-    assert!((rep.clock.as_ref().unwrap().start_unix - fx.start).abs() < 2.0);
+    let start = rep.clock.as_ref().unwrap().start_unix;
+    assert!((start - fx.start).abs() < 2.0);
+    // In a turn the distance hardly changes near the closest point, so a spot 25 m off moves its time by a second.
+    let said = rep.aircraft[0].t_audio_s + start - fx.start;
+    assert!(fx.closest_s.iter().any(|t| (t - said).abs() < 2.0), "closest at {said:.2} s, truly at one of {:.2?} s", fx.closest_s);
 }
 
 #[test]
