@@ -153,9 +153,10 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         .zip(&best.track_ids)
         .map(|(e, id)| flown(e, tracks.iter().find(|t| &t.id == id)?, obs, &p.atmosphere, best.clock))
         .collect();
-    let turned = flown.iter().flatten().any(|f| f.turned_deg >= TURNED_DEG);
     // The straight fit describes a straight pass better than a path sampled at one spot does.
     let flown: Vec<_> = flown.into_iter().zip(&used).map(|(f, e)| f.filter(|_| e.turns())).collect();
+    // Only a turn that was matched along the flight's path says anything about the region or the side.
+    let turned = flown.iter().flatten().any(|f| f.turned_deg >= TURNED_DEG);
     let calibrated = posterior::posterior(&res.ranked, &search_region(&area), p.coarse_step_m, used.len(), turned);
     rep.posterior = calibrated.as_ref().map(|c| c.0.clone());
     rep.air = describe_used(&air, best, &tracks, dem.as_ref());
