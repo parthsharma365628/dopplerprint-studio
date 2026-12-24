@@ -14,6 +14,7 @@ import { Profile } from "./profile.js";
 import { library, spotOf } from "./library.js";
 import { still as picture, film, canFilm } from "./picture.js";
 import { cut } from "./trim.js";
+import { spots } from "./record.js";
 import { later } from "./when.js";
 import { prefs, applyTheme } from "./prefs.js";
 import { STAGES, coordText, metresText, heightText, sentence } from "./explain.js";
@@ -229,7 +230,7 @@ const actions = (job) => ({
 function confirmRemove(job) {
   const d = h("dialog", { onclose: () => d.remove() }, h("h2", {}, "Delete this recording?"), h("p", {}, `“${job.file_name}” and its results will be removed from this computer. This can't be undone.`),
     h("p", { className: "row" }, h("button", { type: "button", className: "danger", onclick: async () => {
-      try { await api.remove(job.id); d.close(); toast("Recording deleted"); if (location.hash === "#recordings") go(); else location.hash = "recordings"; }
+      try { await api.remove(job.id); spots.set(job.id, null); d.close(); toast("Recording deleted"); if (location.hash === "#recordings") go(); else location.hash = "recordings"; }
       catch (e) { d.close(); toast(e.message); }
     } }, "Delete"), h("button", { type: "button", onclick: () => d.close() }, "Keep it")));
   document.body.append(d); d.showModal();
@@ -310,12 +311,13 @@ form.addEventListener("area", ({ detail: { center, km } }) => {
   map.area(center, km * 1000);
   if (center) map.fit([[center[0] - km / 85, center[1] - km / 111], [center[0] + km / 85, center[1] + km / 111]], 50, 13);
 });
-form.addEventListener("locate", async ({ detail: { file, reuse, cut: part, form: f } }) => {
+form.addEventListener("locate", async ({ detail: { file, reuse, cut: part, spot, form: f } }) => {
   if (!engine) { form.error("There is no engine behind this page. See the note below."); return; }
   form.busy(part ? "Cutting…" : file ? "Uploading…" : "Starting…");
   try {
     if (part) { file = await cut(file, ...part); f = { ...f, start: later(f.start, part[0]) }; form.busy("Uploading…"); }
     const job = file ? await api.upload(file, f, (k) => { $("upload").value = k; }) : await api.rerun(reuse, f);
+    const at = spot || (reuse && spots.get(reuse)); if (at) spots.set(job.id, spot || [at.lon, at.lat]);
     form.file = null; form.reuse = job.id;
     location.hash = `job-${job.id}`;
   } catch (e) { form.error(e.message); }
@@ -375,7 +377,7 @@ async function finish(job, mine) {
   }
   const [data, blob] = await Promise.all([api.loadResult(job), api.audioBlob(job.audio_url).catch(() => null)]);
   if (mine !== route) return;
-  const ready = show({ ...data, blob, job, id: job.id, title: job.file_name });
+  const ready = show({ ...data, truth: spots.get(job.id), blob, job, id: job.id, title: job.file_name });
   repaint = () => panel(data.missing.length > 0 && h("p", { className: "note", role: "status" }, `Some of this result couldn't be read: ${data.missing.join(", ")}. Run it again to rebuild ${data.missing.length > 1 ? "them" : "it"}.`), resultPanel(cur, actions(job)));
   repaint();
   const more = (all) => { const o = mine === route && others(job, all, distance); if (o) $("panel").lastElementChild.previousElementSibling.before(o); };

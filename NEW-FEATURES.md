@@ -314,3 +314,9 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   times are refused unless the caller vouches for the clocks. Height can't be told beyond about four heights aside, nor
   with two microphones when the track runs along the line through them. Through the app's own note tracker on rendered
   sound, 39 of 40 passes with three microphones were placed, all within 21 m.
+- 2026-12-25 03:41 IST, FEAT-20261225-03: `DONE` as the smaller slice accepted above, in the commit that adds this line.
+  Locate has "Record here", with the start filled in from the clock, and can remember the true spot to show it beside the
+  answer. The browser's own recorder is used, so no outside code was needed. Proof: `node tools/web_checks.js "Record
+  here"` records Chromium's test microphone, finds the start within 2.5 s of the clock, and sees that the kept spot isn't
+  sent. Not met: the acceptance test on a phone, since `serve` is plain http. No real microphone, Safari or Firefox has
+  been tried.
