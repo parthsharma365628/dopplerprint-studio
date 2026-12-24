@@ -282,20 +282,20 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   region. Proof: `locates_a_turning_flight` (`tests/app_locate.rs`), the tests in `search/path.rs`, and the measurements in
   `docs/research/turning_flights_2026-12-24.md`.
 
-### BUG-20261225-01 (P2) — Impossible dates are quietly moved to another day
+### BUG-20261225-31 (P2) — Impossible dates are quietly moved to another day
 - Status: RESOLVED
 - Found on 2026-12-25 01:10 IST (Claude) by feeding odd dates to `locate`. `--start "2026-02-31 10:00Z"` was accepted and
   searched 3 March (`parse_date`, `crates/dp-core/src/app/when.rs`: any day up to 31 passed for every month).
 - Update 2026-12-25 01:20 IST (Claude): fixed in `037d809`; such dates are refused. Proof: `app::when::tests::instants_rejected`.
 
-### BUG-20261225-02 (P3) — Misleading messages for a future start, a zero radius, silence and very short files
+### BUG-20261225-32 (P3) — Misleading messages for a future start, a zero radius, silence and very short files
 - Status: RESOLVED
 - Found on 2026-12-25 01:10 IST (Claude) with made-up files and inputs. A start in 2027 was accepted, a radius of 0 or -3 km
   was called "too wide", and a silent or one-second file was told only that it had no aircraft pass.
 - Update 2026-12-25 01:20 IST (Claude): fixed in `037d809`; each case now says what is wrong. Proof:
   `missing_inputs_and_offline_data_need_input` in `tests/app_locate.rs` and `app::place::tests::areas`.
 
-### BUG-20261225-03 (P2) — Downloads fail behind antivirus or company proxies
+### BUG-20261225-33 (P2) — Downloads fail behind antivirus or company proxies
 - Status: RESOLVED
 - Found on 2026-12-25 01:15 IST (Claude) on a machine whose proxy re-signs HTTPS: `locate` stopped with
   `invalid peer certificate: UnknownIssuer`. The app trusted only the certificate list built into it, not the computer's own.
@@ -303,7 +303,7 @@ P3 = narrow/conditional or cosmetic-but-wrong.
 - Update 2026-12-25 01:20 IST (Claude): fixed in `c4936d6` (`app::http::tls`, used by both download helpers). Proof: the same
   command on the same machine now reaches GitHub.
 
-### BUG-20261225-04 (P2) — The ground is taken to be at sea level
+### BUG-20261225-34 (P2) — The ground is taken to be at sea level
 - Status: RESOLVED
 - Without a hand-made ground-height file, `terrain` (`crates/dp-core/src/app/inputs.rs`) used flat ground at sea level. At
   Livermore, about 150 m up, that moves the best spot by hundreds of metres.
