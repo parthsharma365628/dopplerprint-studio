@@ -1,7 +1,8 @@
 //! Routing and handlers. Every API error is `{"error": "<human sentence>"}` with a 4xx/5xx status.
 //!
 //! - `GET  /api/info` → `{max_upload_bytes, version}`
-//! - `GET  /api/jobs` → `{jobs: [Job], total}`: the newest [`LISTED`], with only what a list shows
+//! - `GET  /api/jobs` → `{jobs: [Job], total}`: the newest [`LISTED`], with only what a list shows; `?before={id}` gives
+//!   the ones older than that recording
 //! - `POST /api/jobs` raw audio body, `X-Filename`, `X-Locate: <percent-encoded JobForm JSON>` → 202 Job
 //! - `GET  /api/jobs/{id}` → Job (job.json plus `files: {html,geojson,json → url}` and `ahead`)
 //! - `POST /api/jobs/{id}/rerun` JobForm JSON → 202 Job, a new job on the same audio
@@ -61,7 +62,7 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     match (method, parts.as_slice()) {
         (Method::Get, ["api", "info"]) => ok(json!({ "max_upload_bytes": ctx.max_upload, "version": env!("CARGO_PKG_VERSION") })),
-        (Method::Get, ["api", "jobs"]) => ok(library(ctx)),
+        (Method::Get, ["api", "jobs"]) => ok(library(ctx, before(req.url()))),
         (Method::Post, ["api", "jobs"]) => create(ctx, req),
         (Method::Get, ["api", "jobs", id]) => match ctx.store.load(id) {
             Some(job) => ok(view(ctx, &job)),
@@ -238,11 +239,16 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
     Ok(f)
 }
 
+/// The `before` of a list request.
+fn before(url: &str) -> Option<&str> {
+    url.split_once('?')?.1.split('&').find_map(|p| p.strip_prefix("before="))
+}
+
 /// The newest recordings with only what a list shows, and how many there are in all.
-fn library(ctx: &Ctx) -> Value {
+fn library(ctx: &Ctx, before: Option<&str>) -> Value {
     let jobs: Vec<Value> = ctx
         .store
-        .list(LISTED)
+        .list_before(before, LISTED)
         .iter()
         .map(|job| {
             let mut v = summary(job);
@@ -255,7 +261,7 @@ fn library(ctx: &Ctx) -> Value {
             v
         })
         .collect();
-    let total = if jobs.len() < LISTED { jobs.len() } else { ctx.store.count() };
+    let total = if before.is_none() && jobs.len() < LISTED { jobs.len() } else { ctx.store.count() };
     json!({ "jobs": jobs, "total": total })
 }
 

@@ -468,6 +468,47 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "Record here fills in the file and its start, and a kept spot is shown but not sent"(b, base) {
+    let sent;
+    const d = sample("one-pass"), ctx = { permissions: ["microphone", "geolocation"], geolocation: { latitude: 40.42, longitude: -83.2, accuracy: 8 } };
+    const p = await open(b, base, { "POST /api/jobs": (q) => { sent = { form: JSON.parse(decodeURIComponent(q.headers()["x-locate"])), name: decodeURIComponent(q.headers()["x-filename"]), wav: q.postDataBuffer() }; return { status: 202, json: job("found") }; }, [`GET /api/jobs/${ID}`]: job("found"), ...files(d) }, ctx);
+    await go(p, base, "new"); const before = Date.now();
+    await p.click("#rec"); await p.waitForFunction(() => document.querySelector("#rec-note").textContent === "0:03");
+    // Looking at another page doesn't lose the recording.
+    await p.click('nav a:has-text("My recordings")'); await sleep(500); await p.click('nav a:has-text("Locate")');
+    await p.click("#rec"); await p.waitForFunction(() => /^Recorded \d{4}/.test(document.querySelector("#file-name").textContent));
+    const seen = await p.evaluate(() => ({ start: document.querySelector("#start").value, tol: document.querySelector("#tol").value }));
+    assert.equal(seen.tol, "10");
+    await p.check("#spot-on"); await p.waitForFunction(() => /Known to about/.test(document.querySelector("#spot-note").textContent));
+    await p.fill("#near", "40.41, -83.2"); await p.click("#submit"); await p.waitForSelector(".truth");
+    assert.ok(Math.abs(new Date(sent.form.start) - before) < 2500, `${sent.form.start} against ${new Date(before).toISOString()}`);
+    assert.match(sent.name, /^Recorded .*\.wav$/); assert.ok(!JSON.stringify(sent.form).includes("40.42"), "the kept spot was sent");
+    const seconds = sent.wav.readUInt32LE(40) / 96000; assert.ok(seconds > 2.5 && seconds < 20, `${seconds} s`);
+    let loud = 0; for (let i = 44; i < sent.wav.length - 1; i += 100) loud = Math.max(loud, Math.abs(sent.wav.readInt16LE(i & ~1))); assert.ok(loud > 100, "the recording is silent");
+    assert.match(await p.textContent(".truth"), /You were .* from here/); assert.equal(await p.$$eval(".pin-truth", (x) => x.length), 1);
+    assert.deepEqual(p.problems, []);
+    const q = await open(b, base); await q.addInitScript(() => Object.defineProperty(globalThis, "isSecureContext", { value: false }));
+    await go(q, base, "new"); assert.ok(await q.isDisabled("#rec")); assert.match(await q.textContent("#rec-note"), /its own app/);
+  },
+
+  async "Older recordings can be loaded and searched"(b, base) {
+    const one = (i) => ({ ...job("found"), id: `aaaaaaaaaaaa-${String(999 - i).padStart(6, "0")}`, file_name: `walk ${i}.wav`, outcome: { status: "found", summary: { best: { lat: 40 + i / 1000, lon: -83 } } } }), all = Array.from({ length: 250 }, (_, i) => one(i)), asked = [];
+    const p = await open(b, base, { "GET /api/jobs": (q) => { const last = new URL(q.url()).searchParams.get("before"); asked.push(last); const from = last ? all.findIndex((j) => j.id === last) + 1 : 0; return { jobs: all.slice(from, from + 200), total: 250 }; } });
+    await go(p, base, "recordings"); await p.fill("#find", "249"); assert.match(await p.textContent("#panel"), /Nothing matches/); assert.match(await p.textContent("#panel"), /newest 200 of 250/);
+    await p.click("#older"); await p.waitForFunction(() => !document.querySelector("#older"));
+    assert.equal(await p.inputValue("#find"), "249"); assert.deepEqual(await p.$$eval(".jobs strong", (x) => x.map((y) => y.textContent)), ["walk 249.wav"]);
+    assert.deepEqual(asked, [null, all[199].id]); assert.deepEqual(p.problems, []);
+  },
+
+  async "The guided look goes from a found example to one that can't be told"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "home"); await p.click('a:has-text("Show me with examples")');
+    await p.waitForSelector("#tour"); await p.waitForSelector('h1:has-text("Recorded near")'); assert.match(await p.textContent("#tour"), /Step 1 of 3/);
+    await p.click('#tour a:has-text("Next")'); await p.waitForSelector('#tour:has-text("Step 2 of 3")'); assert.match(await p.textContent("#panel"), /Recorded near/);
+    await p.click('#tour a:has-text("Next")'); await p.waitForSelector('#tour:has-text("Step 3 of 3")'); assert.match(await p.textContent("#panel"), /Can't tell/); assert.doesNotMatch(await p.textContent("#panel"), /Recorded near/);
+    await p.click('#tour a:has-text("Locate your own")'); await p.waitForSelector("#submit"); assert.deepEqual(p.problems, []);
+  },
+
   async "Engine only follows the note, and can be turned off"(b, base) {
     const p = await open(b, base);
     await go(p, base, "example-one-pass"); await p.waitForSelector("#only:not([hidden])");
@@ -539,22 +580,21 @@ const CHECKS = {
 
   async "BUG-20261225-11 heights belong to the place on show"(b, base) {
     const d = sample("one-pass"), far = moved(d, 3), id2 = "0123456789ab-cdef02", as = (x, id) => Object.fromEntries(Object.entries(files(x)).map(([k, v]) => [k.replace(ID, id), v]));
-    let gate = null, asked = 0; // the first tile asked for only tests whether the service can be reached
+    let gate = null, asked = 0; const tiles = []; // the first tile asked for only tests whether the service can be reached
     const j2 = JSON.parse(JSON.stringify(job("found")).replaceAll(ID, id2));
     const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), [`GET /api/jobs/${id2}`]: j2, ...files(d), ...as(far, id2), [`GET /api/jobs/${id2}/audio`]: { status: 200, body: mp3 } },
-      { outside: { "s3.amazonaws.com": async (u) => { const [z, x] = u.pathname.split("/").slice(-3).map((n) => parseInt(n)), lng = (x + 0.5) / 2 ** z * 360 - 180; if (z < 9) return asked++ ? null : ground(300); if (lng > -81.7) await gate; return ground(lng > -81.7 ? 500 : 300); } } });
+      { outside: { "s3.amazonaws.com": async (u) => { const [z, x] = u.pathname.split("/").slice(-3).map((n) => parseInt(n)), lng = (x + 0.5) / 2 ** z * 360 - 180; tiles.push([z, +lng.toFixed(2)]); if (z < 9) return asked++ ? null : ground(300); if (lng > -81.7) await gate; return ground(lng > -81.7 ? 500 : 300); } } });
     // Coarse tiles would hold both places, so there are none here.
-    const now = () => p.evaluate(() => { const { map } = globalThis.dopplerprint; return { up: map.scene.live?.at[2], land: map.landed, base: map.scene.base, label: document.querySelector("#hud dt").textContent, height: +document.querySelector("#hud dd").textContent.replace(/\D/g, "") }; });
-    const landed = async () => { try { await p.waitForFunction(() => globalThis.dopplerprint.map.landed && document.querySelector("#hud dt").textContent === "Above ground", null, { timeout: 20000 }); }
-      catch { throw new Error(`never landed: ${JSON.stringify(await p.evaluate(() => { const { map } = globalThis.dopplerprint, at = map.scene.origin; return { landed: map.landed, at, q: at && map.map.queryTerrainElevation(at), moving: map.map.isMoving(), in: at && map.map.getBounds().contains(at), loaded: map.map.isSourceLoaded("relief"), terrain: map.map.getTerrain(), label: document.querySelector("#hud dt").textContent }; }))}`); } };
-    await go(p, base, `job-${ID}`); await landed();
-    const one = await now(); assert.ok(Math.abs(one.up - 300 - one.height) < 6, JSON.stringify(one));
+    const read = (settled) => { const { map } = globalThis.dopplerprint; if (settled && !(map.landed && document.querySelector("#hud dt").textContent === "Above ground")) return null; return { up: map.scene.live?.at[2], land: map.landed, base: map.scene.base, label: document.querySelector("#hud dt").textContent, height: +document.querySelector("#hud dd").textContent.replace(/\D/g, "") }; }, now = () => p.evaluate(read, false);
+    // Read in the same step as the wait, since the heights are looked up again when a map service answers late. Drawing without a graphics card takes long.
+    const landed = async () => { try { return await (await p.waitForFunction(read, true, { timeout: 60000 })).jsonValue(); }
+      catch { throw new Error(`never landed: ${p.problems} ${JSON.stringify(tiles)} ${JSON.stringify(await p.evaluate(() => { const { map } = globalThis.dopplerprint, at = map.scene.origin; return { landed: map.landed, at, q: at && map.map.queryTerrainElevation(at), moving: map.map.isMoving(), in: at && map.map.getBounds().contains(at), loaded: map.map.isSourceLoaded("relief"), terrain: map.map.getTerrain(), label: document.querySelector("#hud dt").textContent }; }))}`); } };
+    await go(p, base, `job-${ID}`); const one = await landed(); assert.ok(Math.abs(one.up - 300 - one.height) < 6, JSON.stringify(one));
     let release; gate = new Promise((r) => { release = r; });
     await p.evaluate((h) => { location.hash = h; }, `job-${id2}`); await p.waitForFunction(() => globalThis.dopplerprint.map.scene.origin?.[0] > -81);
-    await sleep(1800);
+    await p.waitForFunction(() => document.querySelector("#hud dt").textContent === "Above sea level", null, { timeout: 30000 }); await sleep(1800);
     const between = await now(); assert.equal(between.label, "Above sea level", JSON.stringify(between));
-    release(); await landed();
-    const two = await now(); assert.ok(Math.abs(two.up - 500 - two.height) < 6, JSON.stringify(two));
+    release(); const two = await landed(); assert.ok(Math.abs(two.up - 500 - two.height) < 6, JSON.stringify(two));
     assert.deepEqual(p.problems, []);
   },
 
@@ -767,7 +807,7 @@ const CHECKS = {
 (async () => {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${server.address().port}/`;
-  const b = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"] });
+  const b = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--use-gl=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"] });
   let failed = 0;
   const todo = Object.entries(CHECKS).filter(([n]) => n.includes(process.argv[2] || ""));
   if (!todo.length) { console.error(`No check has "${process.argv[2]}" in its name. The checks are:\n  ${Object.keys(CHECKS).join("\n  ")}`); process.exit(2); }

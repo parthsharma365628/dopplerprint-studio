@@ -140,7 +140,14 @@ impl Store {
 
     /// Newest first.
     pub fn list(&self, limit: usize) -> Vec<Job> {
+        self.list_before(None, limit)
+    }
+
+    /// Newest first, starting after the recording `before`. Ids sort by when they were made, so a recording added or
+    /// deleted meanwhile neither repeats nor hides another.
+    pub fn list_before(&self, before: Option<&str>, limit: usize) -> Vec<Job> {
         let mut ids = self.ids();
+        ids.retain(|id| before.is_none_or(|b| id.as_str() < b));
         ids.sort_unstable_by(|a, b| b.cmp(a));
         ids.iter().filter_map(|id| self.load(id)).take(limit).collect()
     }

@@ -3,6 +3,7 @@ import { h, $ } from "./dom.js";
 import { fillZones, toIso, fromIso, utcText } from "./when.js";
 import { covered } from "./map.js";
 import { metresText } from "./explain.js";
+import { recorder } from "./record.js";
 
 const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
 const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
@@ -19,6 +20,8 @@ export class LocateForm extends EventTarget {
       h("fieldset", { id: "f-file" }, h("legend", {}, "Recording"),
         h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A")),
         h("input", { id: "file", type: "file", className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.m4a,.aac", onchange: (e) => this.choose(e.target.files[0]) }),
+        recorder((r) => this.recorded(r)),
+        h("label", { className: "check", id: "spot-row", hidden: true }, h("input", { type: "checkbox", id: "spot-on", onchange: (e) => this.remember(e.target.checked) }), h("span", {}, "Remember where I am, to check the answer", h("small", { id: "spot-note" }, "Kept in this browser only. The search doesn't get it."))),
         h("div", { id: "part-row", hidden: true }, h("label", { className: "check" }, h("input", { type: "checkbox", id: "part-on", onchange: (e) => this.part(e.target.checked ? "ask" : null) }), h("span", {}, "Use only part of it", h("small", { id: "part-note" }, "To leave out long stretches with no plane, or with other loud sounds."))),
           h("p", { className: "row", id: "part-set", hidden: true }, ["Start", "End"].map((t, i) => h("button", { type: "button", onclick: () => this.dispatchEvent(new CustomEvent("partedge", { detail: i })) }, `${t} at the playhead`)))),
         h("label", { className: "check", id: "keep-row", hidden: true }, h("input", { type: "checkbox", id: "keep-curves", checked: true }), h("span", {}, "Keep my curves and settings", h("small", {}, "Untick to let the engine find the curves again.")))),
@@ -88,23 +91,39 @@ export class LocateForm extends EventTarget {
     this.error("");
     if (!f) return;
     if (f.size > this.maxUpload) { this.error(`That file is ${size(f.size)} and the limit is ${size(this.maxUpload)}. Trim it to the part with aircraft.`); return; }
-    this.file = f; this.keep(null); this.offer(false); this.show(f.name, size(f.size));
+    this.file = f; this.keep(null); this.offer(false); this.whole = false; $("spot-row").hidden = true; $("spot-on").checked = false; this.spot = null; this.show(f.name, size(f.size));
     this.saved(0);
     this.dispatchEvent(new CustomEvent("file", { detail: f }));
+  }
+  /** A recording made here: its start is known to about a second. */
+  recorded({ file, start }) {
+    const fill = () => { this.choose(file); if (this.file !== file) return; this.whole = true; this.starts(start); $("tol").value = "10"; $("spot-row").hidden = !navigator.geolocation; this.hints(); };
+    if (this.el.isConnected) { fill(); return; }
+    addEventListener("hashchange", () => setTimeout(fill), { once: true }); location.hash = "new";
+  }
+  remember(on) {
+    this.spot = null; const say = (t) => { $("spot-note").textContent = t; };
+    if (!on) { say("Kept in this browser only. The search doesn't get it."); return; }
+    say("Finding where you are…");
+    navigator.geolocation.getCurrentPosition(({ coords: c }) => { if (!$("spot-on").checked) return; this.spot = [c.longitude, c.latitude]; say(`Known to about ${metresText(c.accuracy)}. Kept in this browser only. The search doesn't get it.`); },
+      () => { $("spot-on").checked = false; say("Your location isn't available."); }, { enableHighAccuracy: true, timeout: 20000 });
+  }
+  /** Puts a moment into the start fields, in this computer's time zone. */
+  starts(d) {
+    const pad = (n) => String(n).padStart(2, "0");
+    $("start").value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    $("tz").value = this.zone; this.hints();
   }
   /** Phones save a recording when it stops, so its file time less its length is a fair guess at the start. Copying a file can change it. `seconds` is null when the length isn't known. */
   saved(seconds) {
     const el = $("saved-time"), t = this.file?.lastModified;
-    el.hidden = !t || seconds === 0;
+    el.hidden = !t || seconds === 0 || this.whole;
     if (el.hidden) return;
     const when = new Date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }), fresh = Date.now() - t < 120e3;
     if (!seconds) { el.replaceChildren(`The file was saved ${when} your time. If that is when the recording stopped, it started earlier by its length.`); return; }
     const start = new Date(t - seconds * 1000), pad = (n) => String(n).padStart(2, "0");
     el.replaceChildren(`${fresh ? "The file was saved just now. If you have only just stopped recording, it" : `The file was saved ${when} your time, so it may have`} started ${pad(Math.floor(seconds / 60))}:${pad(Math.floor(seconds % 60))} before that. `,
-      h("button", { type: "button", id: "use-saved", onclick: () => {
-        $("start").value = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}T${pad(start.getHours())}:${pad(start.getMinutes())}:${pad(start.getSeconds())}`;
-        $("tz").value = this.zone; this.hints();
-      } }, "Use that time"));
+      h("button", { type: "button", id: "use-saved", onclick: () => this.starts(start) }, "Use that time"));
   }
   /** Whether a part can be chosen: only for a new file that this browser could decode. */
   offer(on) { $("part-row").hidden = !on; $("part-on").checked = false; this.cut = null; $("part-set").hidden = true; $("part-note").textContent = "To leave out long stretches with no plane, or with other loud sounds."; }
@@ -164,6 +183,6 @@ export class LocateForm extends EventTarget {
     if (this.cut && !this.values().start) { this.error("Give the start time of the whole recording to use only part of it."); $("start").focus(); return; }
     const c = this.center();
     if (c && !covered(c)) { this.error("Pick a place inside the 48 connected US states."); $("near").focus(); return; }
-    this.dispatchEvent(new CustomEvent("locate", { detail: { file: this.file, reuse: this.reuse, cut: this.cut, form: this.values() } }));
+    this.dispatchEvent(new CustomEvent("locate", { detail: { file: this.file, reuse: this.reuse, cut: this.cut, spot: this.file && this.spot, form: this.values() } }));
   }
 }

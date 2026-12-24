@@ -314,6 +314,19 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   times are refused unless the caller vouches for the clocks. Height can't be told beyond about four heights aside, nor
   with two microphones when the track runs along the line through them. Through the app's own note tracker on rendered
   sound, 39 of 40 passes with three microphones were placed, all within 21 m.
+- 2026-12-25 03:41 IST, FEAT-20261225-03: `DONE` as the smaller slice accepted above, in the commit that adds this line.
+  Locate has "Record here", with the start filled in from the clock, and can remember the true spot to show it beside the
+  answer. The browser's own recorder is used, so no outside code was needed. Proof: `node tools/web_checks.js "Record
+  here"` records Chromium's test microphone, finds the start within 2.5 s of the clock, and sees that the kept spot isn't
+  sent. Not met: the acceptance test on a phone, since `serve` is plain http. No real microphone, Safari or Firefox has
+  been tried.
+- 2026-12-25 03:44 IST, FEAT-20261225-10: `DONE` in `ac99c9e`. `GET /api/jobs?before={id}` gives the next 200 older recordings, and "Load
+  older ones" adds them to the list, the map and the search box. Searching stays in the page, over what is loaded, rather
+  than on the server. A plain request answers as before. Proof: `older_recordings_come_in_pages` in
+  `crates/dp-serve/tests/http.rs` (251 recordings, 200 of them under 200 kB) and the web check "Older recordings".
+- 2026-12-25 03:44 IST, FEAT-20261225-09: `DONE` in `dedc2f1`, without the video script. "Show me with examples" on the start page walks through
+  one recording that is found, one that can't settle the side and one with the wrong start time, where the answer is "can't
+  tell". The text makes no accuracy claims. Proof: the web check "The guided look".
 - 2026-12-25 04:00 IST (Claude, data source and engine choice thread).
   - FEAT-20261225-01: `DONE` in `9077d7f` (second engine and the choice) and `a91f89f` (comparison). "Compare with another
     answer" on a result takes the other built-in engine's search of the same recording, or coordinates, JSON or GeoJSON

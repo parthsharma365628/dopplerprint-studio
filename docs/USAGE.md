@@ -121,12 +121,12 @@ and how many separate islands it covers), the probability of each distinct solut
 the two sides of its track apart: the "mirror solution"), the aircraft each pass was matched to, and the
 recording's start time as fitted. `--json` prints the same report as JSON (`posterior`).
 
-The region is calibrated so that it held the true spot about 90% of the time on held-out recordings: real
-recordings for one pass, simulated ones for two or more passes (the report says which). With one aircraft
+The region is calibrated to hold the true spot about 90% of the time: on 31 real phone recordings for one or two passes,
+and on simulated ones for more passes (the report says which). With one aircraft
 heard, the mirror is always listed: its probability reflects model error, not evidence about the side. A flight
 that turned 60° or more while heard does tell the sides apart, and has its own, simulated, calibration:
 docs/research/turning_flights_2026-12-24.md.
-Calibration and its limits: docs/research/calibration_2026-11-03.md. The JSON also keeps `confidence`, a
+Calibration and its limits: docs/research/region_2026-12-25.md. The JSON also keeps `confidence`, a
 heuristic on the score gap to the next distinct spot (z units: **high** ≥ 6, **medium** ≥ 2, **low** below);
 it is not a probability.
 

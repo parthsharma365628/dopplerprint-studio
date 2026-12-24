@@ -7,6 +7,7 @@
 
 | Part | What it is for |
 |---|---|
+| Show me with examples | A three-step first look at the bundled examples: one found, one that can't settle the side, one where the right answer is “can't tell” |
 | Locate a recording | Choose a file, time and place. The sound is drawn and playable before it is uploaded |
 | Result | The location, confidence, other possible areas, aircraft heard, and the chance check |
 | Map | Likelihood heatmap, 90% region, flights, and the flyover replayed with its sound waves at real speed |
@@ -18,6 +19,7 @@
 | Try a spot | Drag a pin to see the pitch a microphone there would have heard |
 | Measure | Distance from the answer to a known spot |
 | My recordings | Search and filter; every located recording is a dot on the map |
+| Record here | On Locate: records with the computer's microphone, with echo and noise clean-up off, and fills in the start time from the clock, give or take 10 seconds. Browsers allow this only on https or on the computer that runs the site, so a phone on the home network has to use its own recorder. If you ask for it, the page remembers where you were in this browser, never sends it, and shows it beside the answer |
 | Use only part of it | On Locate: drag the two edges on the picture of the sound. The browser cuts the recording and moves the start time along, then uploads only that part. See "Cutting a recording" below |
 | Engine only | Plays just the engine's traced note and its overtones, with other sounds filtered out |
 | Other searches | On a result: every search of the same recording, with a warning when their answers are over 1 km apart |
@@ -88,7 +90,7 @@ chance check, so the site shows the count beside the result and in the editor.
 | Endpoint | Returns | Used by |
 |---|---|---|
 | `GET /api/info` | Version and upload limit | Header, form |
-| `GET /api/jobs` | The newest 200 recordings, without their files or progress, and how many there are in all | My recordings |
+| `GET /api/jobs` | The newest 200 recordings, without their files or progress, and how many there are in all. `?before={id}` gives the next 200 older than that one | My recordings |
 | `POST /api/jobs` | A new job. Body is the audio; `X-Filename` and `X-Locate` carry the form | Locate |
 | `GET /api/jobs/{id}` | State, progress and outcome | Progress and result |
 | `POST /api/jobs/{id}/rerun` | A new job on the same audio | Change details and run again |
