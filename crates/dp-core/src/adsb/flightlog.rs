@@ -62,7 +62,7 @@ pub fn read(bytes: &[u8], file: &str, nth: u32) -> Result<FlightLog> {
         .chunk_by(|a, b| b.t - a.t <= MAX_GAP_S)
         .filter(|c| c.len() >= 2)
         .enumerate()
-        .map(|(i, c)| track(c, icao24, i))
+        .map(|(i, c)| track(c, icao24, format!("log-{:06x}-{nth}-{i}", icao24 & 0xff_ffff)))
         .collect();
     ensure!(!tracks.is_empty(), "the positions in {file} are more than {MAX_GAP_S:.0} s apart, too few to follow the aircraft");
     Ok(FlightLog { name: name.unwrap_or(stem), icao24, tracks })
@@ -84,7 +84,7 @@ fn mixed(fixes: &[Fix]) -> bool {
     fixes.windows(2).filter(|w| jump(w)).count() > (fixes.len() / 10).max(2)
 }
 
-fn track(c: &[Fix], icao24: u32, i: usize) -> Track {
+fn track(c: &[Fix], icao24: u32, id: String) -> Track {
     let vel = |a: &Fix, b: &Fix| {
         let (m, n) = radii_of_curvature(a.lat);
         let s = 1.0 / (b.t - a.t);
@@ -106,7 +106,7 @@ fn track(c: &[Fix], icao24: u32, i: usize) -> Track {
             enu_to_track_point(f.t, f.lat, f.lon, f.alt_m + geoid_undulation(f.lat, f.lon), v)
         })
         .collect();
-    Track { id: format!("log-{:06x}-{i}", icao24 & 0xff_ffff), icao24, type_code: None, engine: EngineClass::Unknown, points }
+    Track { id, icao24, type_code: None, engine: EngineClass::Unknown, points }
 }
 
 type Parsed = (Option<String>, Option<u32>, Vec<Fix>);
@@ -232,14 +232,18 @@ fn table(bytes: &[u8]) -> Result<Parsed> {
     Ok((name, address, fixes))
 }
 
-/// Adds the log's aircraft to `tracks` and drops the public copy of the same flight, which would count as a second
-/// aircraft that nobody heard.
-pub fn merge(tracks: &mut Vec<Track>, logs: &[FlightLog], window: (f64, f64)) {
+/// Adds the logs' aircraft to `tracks` and drops the public copy of the same flight, which would count as a second
+/// aircraft that nobody heard. Says for each log whether it was in the air in `window`.
+pub fn merge(tracks: &mut Vec<Track>, logs: &[FlightLog], window: (f64, f64)) -> Vec<bool> {
+    let mut flew = Vec::with_capacity(logs.len());
     for l in logs {
         let mine: Vec<&Track> = l.tracks.iter().filter(|t| t.t_end() >= window.0 && t.t_start() <= window.1).collect();
-        tracks.retain(|t| !(mine.iter().any(|m| t.icao24 == m.icao24 || same(t, m))));
+        let copy = |t: &Track, m: &Track| t.icao24 == m.icao24 && t.t_end() >= m.t_start() && t.t_start() <= m.t_end();
+        tracks.retain(|t| !mine.iter().any(|m| copy(t, m) || same(t, m)));
+        flew.push(!mine.is_empty());
         tracks.extend(mine.into_iter().cloned());
     }
+    flew
 }
 
 fn same(a: &Track, b: &Track) -> bool {
@@ -332,9 +336,17 @@ mod tests {
         let log = read(rows(0.0).as_bytes(), "mine.csv", 0).unwrap();
         let mut public = read(rows(0.001).as_bytes(), "a.csv", 7).unwrap().tracks;
         public.extend(read(rows(0.02).as_bytes(), "b.csv", 8).unwrap().tracks);
-        merge(&mut public, std::slice::from_ref(&log), (T, T + 10.0));
+        assert_eq!(merge(&mut public, std::slice::from_ref(&log), (T, T + 10.0)), [true]);
         assert_eq!(public.iter().map(|t| t.icao24 & 0xff).collect::<Vec<_>>(), [8, 0]);
-        merge(&mut public, &[log], (T + 900.0, T + 910.0));
+        assert_eq!(merge(&mut public, &[log], (T + 900.0, T + 910.0)), [false]);
         assert_eq!(public.len(), 2, "outside its own time a log adds nothing");
+        let part = |from: usize, nth| {
+            let row = |s, i: usize| format!("{s}{},a00001,{},-83.2,2000\n", T + i as f64 * 2.0, 40.5 + i as f64 * 0.001);
+            read((from..from + 10).fold("time,icao24,lat,lon,alt_ft\n".to_string(), row).as_bytes(), "p.csv", nth).unwrap()
+        };
+        let mut both = Vec::new();
+        merge(&mut both, &[part(0, 0), part(200, 1)], (T, T + 900.0));
+        assert_eq!(both.len(), 2, "two logs of one aircraft at different times are both kept");
+        assert_ne!(both[0].id, both[1].id);
     }
 }
