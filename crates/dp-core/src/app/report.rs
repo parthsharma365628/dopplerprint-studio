@@ -122,6 +122,9 @@ pub struct Report {
     pub decoy: Option<super::decoy::DecoyCheck>,
     /// Where the flights came from; `None` when the run stopped before needing any.
     pub flights: Option<super::flights::Info>,
+    /// Whether the recording fits the claimed place; only when one was given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claim: Option<super::claim::Claim>,
 }
 
 impl Report {
@@ -150,6 +153,7 @@ impl Report {
             tracks_considered: 0,
             cells_scored: 0,
             runtime_s: 0.0,
+            claim: None,
             files: Vec::new(),
             decoy: None,
             flights: None,

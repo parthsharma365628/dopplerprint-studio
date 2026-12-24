@@ -76,6 +76,7 @@ fn locates_a_turning_flight() {
         start: Some(local_edt(fx.start + 25.0)),
         start_tolerance: Some("60s".into()),
         near: Some(fx.near()),
+        claim: Some(format!("{:.5},{:.5}", fx.obs.0, fx.obs.1)),
         cache: Some(fx.cache.clone()),
         config: Some(fx.config.clone()),
         out: Some(fx.tmp.path().join("out")),
@@ -88,6 +89,7 @@ fn locates_a_turning_flight() {
     let loc = rep.location.as_ref().unwrap();
     let err = distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1);
     assert!(err < 40.0, "error {err:.0} m");
+    assert_eq!(rep.claim.as_ref().unwrap().fit, app::claim::Fit::Consistent);
     let post = rep.posterior.as_ref().unwrap();
     assert!(post.side_resolved && post.area_km2 < 0.5, "{post:?}");
     assert!(in_region(&fx.tmp.path().join("out/result.geojson"), (fx.obs.0, fx.obs.1)), "the true spot is outside the 90% region");
