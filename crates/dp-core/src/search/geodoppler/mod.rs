@@ -407,6 +407,8 @@ fn sweep(spec: &Spec, vr: &[f64], e: &Heard, at: f64, play: (f64, f64), how: Swe
 mod tests {
     use super::*;
 
+    type Answer<'a> = &'a dyn Fn(&[usize]) -> (Vec<Candidate>, bool);
+
     fn found(score: f64) -> Vec<Candidate> {
         let cell = Cell { ix: 0, iy: 0, step_m: 1 };
         vec![Candidate { cell, lat_deg: 0.0, lon_deg: 0.0, score, raw: score, clock: 0.0, track_ids: vec![], events: vec![], unexplained: 0, capped: false }]
@@ -414,7 +416,7 @@ mod tests {
 
     #[test]
     fn a_misfit_of_the_brightest_passes_is_not_the_last_word() {
-        let run = |n: usize, answer: &dyn Fn(&[usize]) -> (Vec<Candidate>, bool)| {
+        let run = |n: usize, answer: Answer| {
             let mut asked = Vec::new();
             let best = first_fit(n, |l| {
                 asked.push(l.to_vec());

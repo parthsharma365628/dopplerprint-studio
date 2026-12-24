@@ -32,13 +32,14 @@ weather data (`tools/bench_chance.py --clips … --setups tight --engine geodopp
 | Clips | Answered | Within 1 km | Don't know | Wrong time: answered |
 |---|---|---|---|---|
 | 16 May 2026, 11 clips (used to set the 0.85) | 7 | 7 | 4 | 0 of 11 |
-| 17 May 2026, 18 clips (not used for it) | 13 | 8 | 5 | 1 of 18 |
-| Both | 20 | 15 | 9 | 1 of 29 |
+| 17 May 2026, 18 clips (not used for it) | 11 | 8 | 7 | 2 of 18 |
+| Both | 18 | 15 | 11 | 2 of 29 |
+| Both, before bugs 64, 65, 69 and 72 were fixed | 20 | 15 | 9 | 1 of 29 |
 | Standard engine, both days, run the same way | 25 | 19 | 4 | 2 of 29 |
 
-19 of the 20 answers name the right aircraft; the other (N231DT_R57) names one 2.7 km off. The other four answers beyond 1 km are
-1.06 to 2.3 km off with the right aircraft. No answer had more than "medium"
-confidence.
+All 18 answers name the right aircraft; three are more than 1 km off (1.1, 1.4 and 2.3 km). No answer had more than "medium"
+confidence. The fixes took away two wrong spots and let one more wrong-time answer through: a pass that no flight fits no
+longer adds to the score, also not to that of the chance check's searches. On the simulated recordings nothing changed.
 
 **Simulated recordings** over real traffic of 20 December 2026 (seed 7, 14 places, not used for tuning):
 
@@ -48,20 +49,20 @@ confidence.
 | Minutes (`rough`) | 6 of 14 | 6 | 8 | 1 of 14 |
 | Seconds, standard engine | 9 of 14 | 8 | 5 | 1 of 14 |
 
-So the wrong-time rate was 3 of 28 here and 1 of 29 on real clips. These counts are too small to tell apart.
+So the wrong-time rate was 3 of 28 here and 2 of 29 on real clips. These counts are too small to tell apart.
 
 **When both engines are asked** (the clips and the `tight` simulations above, 43 recordings):
 
 | | True start time | Wrong start time |
 |---|---|---|
-| Both answer, within 1 km of each other | 20, of which the standard engine is within 1 km of the truth in 16 | 1 |
+| Both answer, within 1 km of each other | 19, of which the standard engine is within 1 km of the truth in 16 | 1 |
 | Both answer, further apart | 3 | 0 |
-| Only one answers | 14 | 4 |
+| Only one answers | 14 | 5 |
 
 Agreement makes an answer more likely to be right, but does not prove it: once they agreed on a wrong start time. On a single
 straight pass both can also pick the same wrong side of the path. That one engine stays silent says little.
 
-A search took 3 s in the middle and 43 s at most on the simulated recordings, with other work running on the machine.
+A search took 2 s in the middle and 30 s at most, four processor cores shared by three searches.
 
 ## Limits
 
