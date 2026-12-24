@@ -133,6 +133,7 @@ body.wide main { grid-template-columns: 0 minmax(0, 1fr); } body.wide #side { vi
 .sky-path { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; } .sky-ray { stroke: var(--magenta); stroke-width: 1.6; stroke-dasharray: 3 3; } .sky-dot { fill: var(--blue); stroke: var(--panel); stroke-width: 2; }
 #card { position: absolute; top: 116px; left: 17px; width: 310px; max-width: calc(100% - 34px); max-height: calc(100% - 134px); overflow: auto; background: var(--panel); border: 1px solid var(--ink); border-radius: 4px; padding: 14px 16px 16px; font-size: 15px; }
 .check { display: flex; gap: 10px; min-height: 30px; }
+#rec-row { margin: 12px 0; } #rec-row small { display: block; margin-top: 4px; font-size: 14px; color: var(--muted); } #rec-row .row { margin: 0; } #rec-level { flex: 1; min-width: 80px; height: 14px; }
 .check small { display: block; font-size: 14px; color: var(--muted); }
 .readout { font-weight: 500; }
 #card { z-index: 2; } #card > *, #panel > *, #panel section > *, #panel form > * { flex: none; }
