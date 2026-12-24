@@ -75,6 +75,9 @@ pub fn render(r: &Report) -> String {
     if r.engine == Engine::Geodoppler {
         s.push_str("Engine:      geodoppler method\n");
     }
+    if !r.flight_logs.is_empty() {
+        let _ = writeln!(s, "Your logs:   {}", r.flight_logs.join(", "));
+    }
     if let Some(f) = &r.flights {
         let what = match f.source {
             super::flights::Source::Area => "only the flights nearby",
