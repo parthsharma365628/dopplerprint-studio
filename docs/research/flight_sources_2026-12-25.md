@@ -39,8 +39,10 @@ The archive's layout and earlier areas were cached from row to row, so a first s
 missing in New York was at 10 m, on the ground.
 
 **Whole searches.** Synthetic sound on real flights (`tools/bench_chance.py --n 5 --seed 3`), each searched from the day
-and from its area, with right and wrong start times. The first 10 finished searches gave the same status, reasons,
-position to 1 m, score, number of flights and number of chance checks. Each downloaded 176 to 608 MB.
+and from its area, with right and wrong start times. All 20 searches gave the same status, reasons,
+position to 1 m, score, number of flights and number of chance checks. Each downloaded 135 to 608 MB. The first try had
+two answers withheld as unchecked: the saved box came back from disk a rounding error smaller than the one asked for, so
+the chance check found no other times. That is fixed and tested.
 
 **Heights.** Aircraft that report only pressure altitude are corrected with the offset of others nearby. An area holds
 fewer of those, so two flights differed by 69 m in height. Thin bins now borrow from the cells around them, for whole
