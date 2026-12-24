@@ -2,10 +2,13 @@
 // ±32,768 m), and one of those tears the 3D ground apart, so every tile is mended before the map sees it.
 
 export const TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
-const LOWEST = -430, HIGHEST = 8850, STEP = 120; // metres; STEP is a jump no ground makes on both sides of one point
+const LOWEST = -430, HIGHEST = 8850, STEP = 120; // metres; STEP is the least jump worth looking at
 
-/** Replaces heights that can't be real with the nearest good one in the row above, beside or below. Changes `rgba`; returns how many. */
-export function mend(rgba, size) {
+/**
+ * Replaces heights that can't be real with the nearest good one in the row above, beside or below. `px` is the width of a
+ * point on the ground in metres. Changes `rgba`; returns how many. Real summits, buttes, islands and canyons must stay.
+ */
+export function mend(rgba, size, px) {
   const n = size * size, bad = new Uint8Array(n), high = (i) => rgba[i * 4] * 256 + rgba[i * 4 + 1] + rgba[i * 4 + 2] / 256 - 32768;
   let count = 0, wild = false;
   const mark = (i) => { if (!bad[i]) { bad[i] = 1; count++; } };
@@ -16,15 +19,26 @@ export function mend(rgba, size) {
       // Its neighbours were smeared with it when the tile was resized.
       for (let q = Math.max(0, y - 3); q <= Math.min(size - 1, y + 3); q++) for (let p = Math.max(0, x - 3); p <= Math.min(size - 1, x + 3); p++) mark(q * size + p);
     } else {
-      const d = [x > 2 && i - 3, x < size - 3 && i + 3, y > 2 && i - 3 * size, y < size - 3 && i + 3 * size].filter((k) => k !== false).map((k) => v - high(k));
-      if (d.every((e) => e > STEP) || d.every((e) => e < -STEP)) mark(i);
+      const near = [x > 2 && -3, x < size - 3 && 3, y > 2 && -3 * size, y < size - 3 && 3 * size].filter((k) => k !== false), d = near.map((k) => v - high(i + k));
+      // A spire steeper than about 70 degrees on every side.
+      if (d.every((e) => e > Math.max(STEP, 9 * px))) mark(i);
+      // A pit with level ground all round it. Real ones are far wider than this.
+      else if (d.every((e) => e < -STEP) && near.every((k, n) => { const far = i + 2 * k, fx = far % size; return far < 0 || far >= size * size || (Math.abs(k) === 3 && Math.abs(fx - x) !== 6) || Math.abs(high(i + k) - high(far)) < -d[n] / 4; })) mark(i);
     }
   }
   if (!count || count === n) return count;
   if (wild) {
-    // Beside impossible heights lie patches filled with zero. In such a tile, distrust whatever is far outside the usual range.
-    const sorted = Float32Array.from({ length: n }, (_, i) => high(i)).filter((v) => v >= LOWEST && v <= HIGHEST).sort(), lo = sorted[Math.floor(sorted.length * 0.01)] - STEP, hi = sorted[Math.floor(sorted.length * 0.99)] + STEP;
-    for (let i = 0; i < n; i++) { const v = high(i); if (v < lo || v > hi) mark(i); }
+    // Beside impossible heights lie patches filled with about zero, with rippled edges. Take out zeros where the ground is well
+    // above the sea, then whatever is far outside the usual range and touches a fault. An island or canyon elsewhere stays.
+    const all = Float32Array.from({ length: n }, (_, i) => high(i)).filter((v) => v >= LOWEST && v <= HIGHEST), empty = (v) => Math.abs(v) < 6;
+    const land = all.filter((v) => !empty(v)), some = land.length > all.length * 0.9, sorted = (some ? land : all).sort(); // mostly zero is the sea
+    const lo = sorted[Math.floor(sorted.length * 0.01)] - STEP, hi = sorted[Math.floor(sorted.length * 0.99)] + STEP;
+    if (some && lo > 0) for (let i = 0; i < n; i++) if (empty(high(i))) mark(i);
+    const edge = []; for (let i = 0; i < n; i++) if (bad[i]) edge.push(i);
+    for (let i = edge.pop(); i !== undefined; i = edge.pop()) {
+      const x = i % size;
+      for (const j of [x ? i - 1 : -1, x < size - 1 ? i + 1 : -1, i - size, i + size]) if (j >= 0 && j < n && !bad[j] && (high(j) < lo || high(j) > hi)) { mark(j); edge.push(j); }
+    }
   }
   // Widen each hole while its rim is still sloping steeply down into it.
   for (let turn = 0, grew = true; grew && turn < 12; turn++) {
@@ -57,6 +71,6 @@ export function serveRelief(gl) {
     if (img.width !== img.height) throw new Error("ground heights: not a square tile");
     g.drawImage(img, 0, 0);
     const d = g.getImageData(0, 0, img.width, img.height);
-    return { data: mend(d.data, img.width) ? await createImageBitmap(d, plain) : img };
+    return { data: mend(d.data, img.width, 156543 * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - 2 * (+y + 0.5) / 2 ** z)))) / 2 ** z * 256 / img.width) ? await createImageBitmap(d, plain) : img };
   });
 }

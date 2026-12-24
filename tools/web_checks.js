@@ -356,9 +356,17 @@ const CHECKS = {
       const tile = (f) => { const d = new Uint8ClampedArray(N * N * 4); for (let i = 0; i < N * N; i++) { const v = f(i % N, Math.floor(i / N)) + 32768; d.set([v >> 8, v & 255, (v * 256) & 255, 255], i * 4); } return d; };
       const range = (d) => { let a = 1e9, b = -1e9; for (let i = 0; i < N * N; i++) { const v = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768; a = Math.min(a, v); b = Math.max(b, v); } return [a, b]; };
       const holes = { "20,20": -32768, "21,20": 32767, "19,20": 40, "18,20": 200, "50,1": 60 }, flat = tile((x, y) => holes[`${x},${y}`] ?? 280), cliff = tile((x) => (x < 30 ? 300 : 1200));
-      return { flat: [mend(flat, N) > 0, ...range(flat)], cliff: [mend(cliff, N), ...range(cliff)] };
+      // BUG-20261225-12 and 18: real ground that is rare in its tile, or steep, must stay. `px` is metres per point.
+      const box = (x, y, x0, y0, w, h) => x >= x0 && x < x0 + w && y >= y0 && y < y0 + h, wildAt = (x, y, v) => (x === 60 && y === 60 ? 32767 : v);
+      const kept = {
+        island: [tile((x, y) => wildAt(x, y, box(x, y, 10, 10, 10, 5) ? 800 : 0)), 29],
+        canyon: [tile((x, y) => wildAt(x, y, box(x, y, 10, 10, 10, 5) ? 700 : 2000)), 29],
+        peak: [tile((x, y) => Math.max(0, 1080 - 154 * Math.hypot(x - 30, y - 30))), 115],
+        butte: [tile((x, y) => (box(x, y, 30, 30, 3, 3) ? 1800 : 1500)), 115],
+      };
+      return { flat: [mend(flat, N, 29) > 0, ...range(flat)], cliff: [mend(cliff, N, 29), ...range(cliff)], ...Object.fromEntries(Object.entries(kept).map(([k, [d, px]]) => { mend(d, N, px); return [k, range(d)]; })) };
     });
-    assert.deepEqual(r, { flat: [true, 280, 280], cliff: [0, 300, 1200] });
+    assert.deepEqual(r, { flat: [true, 280, 280], cliff: [0, 300, 1200], island: [0, 800], canyon: [700, 2000], peak: [0, 1080], butte: [1500, 1800] });
   },
 
   async "Save: a picture and a film come out with something in them"(b, base) {
