@@ -572,6 +572,38 @@ const CHECKS = {
     assert.deepEqual(asked, [null, all[199].id]); assert.deepEqual(p.problems, []);
   },
 
+  async "BUG-20261225-59 a recorder that can't start lets go of the microphone"(b, base) {
+    for (const broken of ["MediaRecorder", "AudioContext"]) {
+      const p = await open(b, base, {}, { permissions: ["microphone"] });
+      await p.addInitScript((name) => {
+        const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async (c) => (globalThis.mic = await get(c));
+        const old = globalThis[name]; globalThis[name] = class { static isTypeSupported(t) { return old.isTypeSupported?.(t); } constructor() { throw new DOMException("no", "NotSupportedError"); } };
+      }, broken);
+      await go(p, base, "new"); await p.click("#rec"); await p.waitForFunction(() => /couldn't record/.test(document.querySelector("#rec-note").textContent));
+      assert.deepEqual(await p.evaluate(() => globalThis.mic.getTracks().map((t) => t.readyState)), ["ended"], broken);
+      assert.ok(await p.isEnabled("#rec")); assert.deepEqual(p.problems, []); await p.close();
+    }
+  },
+
+  // The first request only asks whether the service can be reached.
+  async "BUG-20261225-60 ground tiles that failed are asked for again, so land at 0 m is found"(b, base) {
+    let failed = 0;
+    const seen = new Set(), d = sample("one-pass");
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d) }, { outside: { "s3.amazonaws.com": (u) => { const again = seen.has(u.pathname); seen.add(u.pathname); if (again || seen.size === 1) return ground(0); failed++; return { status: 503, headers: { "Access-Control-Allow-Origin": "*" }, body: "" }; } } });
+    await go(p, base, `job-${ID}`); await p.waitForFunction(() => globalThis.dopplerprint.map.landed, null, { timeout: 60000 });
+    assert.ok(failed > 0); assert.equal(await p.evaluate(() => globalThis.dopplerprint.map.torn.size), 0); assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261225-61 loading older recordings keeps the filter, the words and the place in the list"(b, base) {
+    const all = Array.from({ length: 250 }, (_, i) => ({ ...job(i % 2 ? "found" : "inconclusive"), id: `aaaaaaaaaaaa-${String(999 - i).padStart(6, "0")}`, file_name: `walk ${i}.wav`, outcome: i % 2 ? { status: "found", summary: { best: { lat: 40, lon: -83 } } } : { status: "inconclusive" } }));
+    const p = await open(b, base, { "GET /api/jobs": (q) => { const last = new URL(q.url()).searchParams.get("before"), from = last ? all.findIndex((j) => j.id === last) + 1 : 0; return { jobs: all.slice(from, from + 100), total: 250 }; } });
+    await go(p, base, "recordings"); await p.click("[data-show=other]"); await p.fill("#find", "Walk "); await p.locator("#older").scrollIntoViewIfNeeded();
+    const top = await p.evaluate(() => document.querySelector("#panel").scrollTop); assert.ok(top > 0);
+    await p.click("#older"); await p.waitForFunction(() => document.querySelectorAll(".jobs li").length === 100);
+    assert.deepEqual(await p.evaluate(() => [document.querySelector("[data-show=other]").getAttribute("aria-pressed"), document.querySelector("#find").value, Math.abs(document.querySelector("#panel").scrollTop), document.activeElement.id]), ["true", "Walk ", top, "older"]);
+    assert.deepEqual(p.problems, []);
+  },
+
   async "The guided look goes from a found example to one that can't be told"(b, base) {
     const p = await open(b, base);
     await go(p, base, "home"); await p.click('a:has-text("Show me with examples")');

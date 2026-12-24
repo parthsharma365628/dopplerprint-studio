@@ -455,12 +455,14 @@ async function recordings(mine) {
     return;
   }
   let pins = [], settle = 0, first = true;
+  const kept = {};
   const draw = () => panel(h("h1", {}, "My recordings"), library(jobs, {
     more: async () => {
-      const words = $("find")?.value, next = await api.jobs(jobs.at(-1).id).catch((e) => toast(e.message));
+      const next = await api.jobs(jobs.at(-1).id).catch((e) => toast(e.message));
       if (!next || mine !== route) return;
-      jobs = [...jobs, ...next.jobs]; total = next.jobs.length ? next.total : jobs.length; draw();
-      if (words) { $("find").value = words; $("find").dispatchEvent(new Event("input")); }
+      jobs = [...jobs, ...next.jobs]; total = next.jobs.length ? next.total : jobs.length;
+      const top = $("panel").scrollTop, at = document.activeElement?.id; draw();
+      $("panel").scrollTop = top; ($(at === "find" ? at : "older") || $("panel")).focus({ preventScroll: true });
     },
     remove: confirmRemove,
     show: (list) => {
@@ -472,7 +474,7 @@ async function recordings(mine) {
       clearTimeout(settle); settle = setTimeout(() => { if (mine !== route) return; if (at.length) map.fit(at.map(([, p]) => p), phone.matches ? 50 : 110, 13); else map.fit([[-124, 25], [-67, 49]], 30, 6); }, first ? 0 : 500); first = false;
     },
     point: (j) => { for (const [id, m] of map.pins) m.getElement().classList.toggle("on", !!j && id === `job-${j.id}`); },
-  }, total));
+  }, total, kept));
   draw();
 }
 
