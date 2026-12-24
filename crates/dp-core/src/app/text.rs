@@ -85,6 +85,9 @@ pub fn render(r: &Report) -> String {
         };
         let got = if f.downloaded > 0 { format!(", {:.2} GB downloaded", super::cache::gb(f.downloaded)) } else { String::new() };
         let _ = writeln!(s, "Flight data: {}, {what}{got}", f.provider);
+        if f.no_track > 0 {
+            let _ = writeln!(s, "             {} aircraft that may have been near have no track in it, so they can't be found", f.no_track);
+        }
     }
     if !r.terrain.is_empty() {
         let _ = writeln!(s, "Terrain:     {}", r.terrain);
