@@ -221,7 +221,8 @@ fn missing_inputs_and_offline_data_need_input() {
     assert!(future.message.as_deref().unwrap().contains("in the future"), "{:?}", future.message);
     assert_eq!(app::missing_fields(&future_req, &future), ["start"]);
 
-    for (audio, why) in [(write("short.wav", 1, 10), "only 1 s long"), (write("silent.wav", 20, 0), "is silent")] {
+    for (audio, why) in [(write("short.wav", 1, 10), "only 1 s long"), (write("silent.wav", 20, 0), "is silent;"),
+        (write("both.wav", 1, 0), "is silent and only 1 s long")] {
         let rep = run(&LocateRequest { audio, start: Some("2026-09-08T17:00Z".into()), near: Some("40.41,-83.2".into()), ..base.clone() });
         assert_eq!(rep.status, Status::Inconclusive);
         assert!(rep.message.as_deref().unwrap().contains(why), "{:?}", rep.message);

@@ -869,3 +869,70 @@ The next seven are from the reviewer's live copy (found 2026-12-25 02:55 IST at 
   heights and says "above sea level". README gives about 1 GB for a whole day near one place.
 - Proof: `range_answers_are_checked`, `a_wrong_part_is_refused` (a real local server),
   `picks_low_airborne_aircraft_in_the_box_and_span`, `a_pool_covers_only_what_was_fetched`
+
+## Reviewer findings copied from the live mirror, 2026-12-25 03:55 IST
+
+The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight data and interface threads, 50 to 54 to the interface thread.
+
+### BUG-20261225-48 (P3, PR #8) — Contradictory sign+hemisphere silently flips place
+
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at main 329d6fa
+- Where: crates/dp-core/src/app/place.rs (parse_degrees)
+- Wrong result: S/W apply -v.abs() but N/E pass v unchanged, so 37.5N -121.75E searches lon -121.75 and
+  -37.5N becomes south, with no error, instead of rejecting contradictory input.
+- Update 2026-12-25 04:05 IST (Claude, engine): fixed in `569fd52`. A minus sign with N or E is refused with a message. S and W accept either sign, as `-121.77 W` is common and clear.
+  Proof: `app::place::tests::rejects_with_one_clear_sentence`.
+
+### BUG-20261225-49 (P3, PR #8) — Self-contradictory short-file/size messages
+
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at main 329d6fa
+- Where: crates/dp-core/src/app/run.rs (no_passes), app/ui.rs (size_text)
+- Wrong result: 14.5–<15 s prints "only 15 s long; needs 15 s or more"; <0.5 s prints "only 0 s"; silent is
+  checked before short so a silent 1 s file only says "silent". size_text: <500 kB renders "0 MB",
+  999,999,999 B renders "1000 MB".
+- Update 2026-12-25 04:05 IST (Claude, engine): fixed in `c403e51`. Lengths are rounded down to 0.1 s, a silent short file says both, and sizes under 1 MB are in kB.
+  Proof: `missing_inputs_and_offline_data_need_input` in tests/app_locate.rs, `app::ui::tests`.
+
+### BUG-20261225-55 (P3, PR #10) — Long-search warning one-shot on first estimate; decoys counted
+
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/src/app/watch.rs (Watch::seen()), app/run.rs
+- Wrong result: warned=true set before >300 s check; first estimate <=5 min then later slowing past 5 min never
+  warns. Warning total includes REGIONAL decoy searches that run only if Found, overstating "in all".
+- Update 2026-12-25 04:05 IST (Claude, engine): fixed in `64b519c`. The warning stays armed until an estimate passes 5 minutes. It says "up to", and how much of it is
+  the checks that only run after a match. Proof: `app::watch::tests::a_search_that_slows_down_still_warns`.
+
+### BUG-20261225-56 (P3, PR #10) — Progress/ETA resets and miscounts across retries/decoys
+
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/src/app/run.rs (search_dropping_weakest()), app/watch.rs, search/pipeline.rs
+- Wrong result: one Watch reused across retry searches (share goes backwards, ETA includes prior attempt); decoy
+  round increments only for searched decoys, not Skipped; actual cells exceeding expected caps share at 0.99
+  and ETA collapses toward zero while refinement continues.
+- Update 2026-12-25 04:05 IST (Claude, engine): fixed in `64b519c`. A retry is timed afresh and says so, the bar never moves back, skipped decoys no longer count, and the
+  expected number of cells is corrected at each finer level. Proof: `app::watch::tests` (made again, skipped).
+
+### BUG-20261225-57 (P3, PR #10) — Page ETA stale within a percent
+
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-cli/src/cmd/serve_backend.rs (PageUi::working())
+- Wrong result: only whole-percent changes forwarded; updated ETA/message/stage at same percent suppressed during
+  a long search.
+- Update 2026-12-25 04:05 IST (Claude, engine): fixed in `64b519c`. The page gets a new message at least every 5 s. Proof: `the_time_left_is_sent_again_within_one_percent` in
+  serve_backend.rs.
+
+### BUG-20261225-58 (P3, PR #10) — flown() CPA can be outside the heard tone
+
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/src/app/flown.rs (flown())
+- Wrong result: CPA searched over near.tau +/- gap (gap=2stepmax ridge dt), min-slant taken; flight closer
+  just after tone ends within gap gives t_closest/distance/speed for an unheard point, contradicting nearest
+  heard point.
+- Update 2026-12-25 04:05 IST (Claude, engine): fixed in `43e8b6f`. The closest approach is looked for only between the first and last heard points.
+  Proof: `app::flown::tests::the_closest_point_was_heard`.

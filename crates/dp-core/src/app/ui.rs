@@ -25,9 +25,14 @@ pub trait Ui {
     }
 }
 
-/// "3.52 GB", or "61 MB" for small files.
+/// "3.52 GB", "61 MB" or "12 kB".
 pub fn size_text(bytes: u64) -> String {
-    if bytes >= 1_000_000_000 { format!("{:.2} GB", bytes as f64 / 1e9) } else { format!("{:.0} MB", bytes as f64 / 1e6) }
+    let b = bytes as f64;
+    match bytes {
+        999_500_000.. => format!("{:.2} GB", b / 1e9),
+        999_500.. => format!("{:.0} MB", b / 1e6),
+        _ => format!("{:.0} kB", (b / 1e3).ceil()),
+    }
 }
 
 pub struct ConsoleUi {
@@ -111,5 +116,6 @@ mod tests {
     fn small_files_are_not_shown_as_zero_gigabytes() {
         assert_eq!(size_text(3_521_000_000), "3.52 GB");
         assert_eq!(size_text(61_200_000), "61 MB");
+        assert_eq!([999_999_999, 999_499_999, 999_999, 400_000, 1, 0].map(size_text), ["1.00 GB", "999 MB", "1 MB", "400 kB", "1 kB", "0 kB"]);
     }
 }

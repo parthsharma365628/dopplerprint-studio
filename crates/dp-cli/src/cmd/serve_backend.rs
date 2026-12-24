@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use dp_core::app::tracing::{Heard, Tuning};
@@ -75,7 +76,7 @@ impl LocateBackend for AppBackend {
             passes: parse(&req.options.passes.clone().unwrap_or_default(), "passes")?,
             ..app::LocateRequest::default()
         };
-        let ui = PageUi { page, allow_download: self.allow_download, refused: Cell::new(false), fraction: Cell::new(None), pct: Cell::new(u64::MAX) };
+        let ui = PageUi { page, allow_download: self.allow_download, refused: Cell::new(false), fraction: Cell::new(None), pct: Cell::new(u64::MAX), sent: Cell::new(None) };
         let rep = app::locate(&app_req, &ui)?;
         let needs = app::missing_fields(&app_req, &rep);
         let mut o = LocateOutcome::bare(status(&rep), message(&rep, &req, &needs, ui.refused.get()));
@@ -171,10 +172,16 @@ struct PageUi<'a> {
     refused: Cell<bool>,
     fraction: Cell<Option<f64>>,
     pct: Cell<u64>,
+    /// When the last message went to the page.
+    sent: Cell<Option<Instant>>,
 }
+
+/// A long search goes on for minutes within one percent; its time left is still sent this often.
+const RESEND: Duration = Duration::from_secs(5);
 
 impl PageUi<'_> {
     fn send(&self, stage: &str, message: &str) {
+        self.sent.set(Some(Instant::now()));
         let message = message.trim().trim_end_matches('.').to_string();
         (self.page.progress)(Progress { stage: stage.into(), fraction: self.fraction.get(), message });
     }
@@ -190,10 +197,10 @@ impl Ui for PageUi<'_> {
         self.send(stage, msg);
     }
 
-    // Saved to job.json like the downloads, so only whole-percent changes go on.
+    // Saved to job.json like the downloads, so only whole-percent changes and a refresh now and then go on.
     fn working(&self, stage: &str, fraction: f64, msg: &str) {
         let pct = 1000 + (fraction * 100.0) as u64;
-        if pct != self.pct.replace(pct) {
+        if pct != self.pct.replace(pct) || self.sent.get().is_none_or(|t| t.elapsed() >= RESEND) {
             self.fraction.set(Some(fraction));
             self.send(stage, msg);
         }
@@ -219,5 +226,23 @@ impl Ui for PageUi<'_> {
         {
             self.send("download", &format!("Downloading {label}: {pct}% of {}", app::size_text(total)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[test]
+    fn the_time_left_is_sent_again_within_one_percent() {
+        let said = RefCell::new(Vec::new());
+        let link = Link { progress: &|p: Progress| said.borrow_mut().push(p.message), stopped: &|| false };
+        let ui = PageUi { page: &link, allow_download: true, refused: Cell::new(false), fraction: Cell::new(None), pct: Cell::new(u64::MAX), sent: Cell::new(None) };
+        ui.working("search", 0.501, "9 minutes left");
+        ui.working("search", 0.502, "8 minutes left");
+        ui.sent.set(Instant::now().checked_sub(RESEND));
+        ui.working("search", 0.503, "7 minutes left");
+        assert_eq!(*said.borrow(), ["9 minutes left", "7 minutes left"]);
     }
 }
