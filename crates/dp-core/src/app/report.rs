@@ -123,6 +123,9 @@ pub struct Report {
     pub decoy: Option<super::decoy::DecoyCheck>,
     /// Where the flights came from; `None` when the run stopped before needing any.
     pub flights: Option<super::flights::Info>,
+    /// Aircraft added from the user's own flight logs, by name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub flight_logs: Vec<String>,
     /// The search that ran; scores and `z` are in its own units.
     pub engine: Engine,
 }
@@ -156,6 +159,7 @@ impl Report {
             files: Vec::new(),
             decoy: None,
             flights: None,
+            flight_logs: Vec::new(),
             engine: Engine::Standard,
         }
     }

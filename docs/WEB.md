@@ -41,6 +41,7 @@ older field in the last column.
 | `reasons` | `[{code, message}]`, why there is no answer | `message` |
 | `checks` | `[{name: "chance", passed, value, threshold, message}]` | `decoy.scores` against the best score |
 | `flights` | `{provider, source: "area" or "day", dates, downloaded}`, where the flights came from; `downloaded` is in bytes | Unknown |
+| `flight_logs` | Names of aircraft added with `--flight-log`; absent without any | None |
 | `engine` | `standard` or `geodoppler`, the search that ran. Scores of the two can't be compared, and `geodoppler` has no `posterior` | `standard` |
 
 `alternatives` are other spots, never the best one.

@@ -52,6 +52,8 @@ pub struct LocateRequest {
     /// Where flights come from when the cache doesn't have them.
     pub flights: flights::Source,
     pub engine: engine::Engine,
+    /// The user's own logs of aircraft, searched along with the public flights (`adsb::flightlog`).
+    pub flight_logs: Vec<PathBuf>,
     pub cache: Option<PathBuf>,
     /// Result directory (default ./dopplerprint-results/<audio stem>).
     pub out: Option<PathBuf>,
@@ -85,6 +87,7 @@ impl Default for LocateRequest {
             radius_km: None,
             flights: flights::Source::Auto,
             engine: Default::default(),
+            flight_logs: Vec::new(),
             cache: None,
             out: None,
             dem: None,

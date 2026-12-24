@@ -78,6 +78,20 @@ cache lacks it:
 | `area` | Only the aircraft that came near the search area around that time: 125 to 610 MB in tests, most over big cities (docs/DATA.md) |
 | `day` | The whole day, ~3.5 GB per UTC day the time window touches. Worth it for many recordings of one day |
 
+<a id="flight-log"></a>`--flight-log FILE` adds an aircraft from a log you have, for one the public data misses or has too few positions of. It
+needs `--near`, and may be repeated. It reads:
+
+| File | Needs |
+|---|---|
+| GPX | Track points with `ele` and `time` |
+| KML | A `gx:Track` with times; a plain drawn line has none |
+| CSV | A header naming time, latitude, longitude and altitude, with the unit in the name (`altitude_ft`, `altitude_m`). Flightradar24 and OpenSky tables work as they are |
+| readsb or tar1090 trace | JSON, zipped or not |
+
+Heights are taken as above sea level. Positions more than 60 s apart split the log. If the public data has the same flight, the
+log replaces it. The chance check still compares with public flights from other times, so an answer that rests on your log
+is only as good as the log.
+
 A day already in the cache is always used. Either way a yes/no question shows the size first; `--yes`
 skips the question, `--offline` never downloads, and `--max-cache-gb` (default 20) refuses a download that
 would grow the cache past it. Downloads resume after an interruption. Ground heights for the search area (~60 MB per 1° tile, USGS or Copernicus)

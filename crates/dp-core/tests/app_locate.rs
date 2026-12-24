@@ -56,6 +56,42 @@ fn locates_synthetic_flyover_offline() {
     assert!(distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1) < 400.0);
 }
 
+/// A log of the user's own stands in for a flight the public data doesn't have.
+#[test]
+fn searches_the_users_own_flight_log() {
+    let fx = Fixture::build();
+    let q = dp_core::adsb::TrackQuery { t_start: fx.start - 600.0, t_end: fx.start + 900.0, bbox: None, max_alt_m: None, exclude_engines: vec![] };
+    let store = fx.cache.join("adsb/store");
+    let flown = dp_core::adsb::load_tracks(&store, &q).unwrap().into_iter().filter(|t| t.icao24 == 0xa03a42);
+    let mut csv = "time,latitude,longitude,altitude_m,registration\n".to_string();
+    for p in flown.flat_map(|t| t.points) {
+        let g = dp_core::geo::ecef_to_geodetic(p.pos);
+        csv += &format!("{:.3},{:.7},{:.7},{:.2},MINE\n", p.t, g.lat_deg, g.lon_deg, g.h_ell_m - dp_core::dem::geoid_undulation(g.lat_deg, g.lon_deg));
+    }
+    let log = fx.tmp.path().join("mine.csv");
+    std::fs::write(&log, csv).unwrap();
+    let req = LocateRequest {
+        audio: fx.audio.clone(),
+        start: Some(local_edt(fx.start + 20.0)),
+        near: Some(fx.near()),
+        flight_logs: vec![log.clone()],
+        engine: Engine::Geodoppler,
+        cache: Some(fx.cache.clone()),
+        config: Some(fx.config.clone()),
+        out: Some(fx.tmp.path().join("log")),
+        offline: true,
+        ..LocateRequest::default()
+    };
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    assert_eq!((rep.status, rep.flight_logs.as_slice()), (Status::Found, &["MINE".to_string()][..]), "{:?}", rep.message);
+    assert_eq!(rep.aircraft[0].registration.as_deref(), Some("MINE"), "the log replaces the public copy");
+    let loc = rep.location.as_ref().unwrap();
+    assert!(distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1) < 400.0);
+    std::fs::write(&log, "a,b\n1,2\n").unwrap();
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    assert!(rep.status == Status::NeedsInput && rep.message.unwrap().contains("must name the columns"));
+}
+
 /// The second engine finds the same spot, and withholds an answer when it is told the wrong time.
 #[test]
 fn locates_with_the_geodoppler_engine() {

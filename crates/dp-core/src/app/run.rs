@@ -22,6 +22,7 @@ use super::ui::Ui;
 use super::weather::{describe_used, model_atmosphere};
 use super::when::{fmt_utc, StartPrior};
 use super::{LocateRequest, NeedsInput};
+use crate::adsb::flightlog::{self, FlightLog, merge};
 use crate::adsb::{self, TrackQuery};
 use crate::audio::{self, Audio};
 use crate::config::Config;
@@ -61,6 +62,11 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         None => Config::default(),
     };
     let given = given_start(req)?;
+    let logs = req.flight_logs.iter().zip(0..).map(|(p, i)| own_log(p, i)).collect::<Result<Vec<_>>>()?;
+    rep.flight_logs = logs.iter().map(|l| l.name.clone()).collect();
+    if !logs.is_empty() && req.near.is_none() {
+        return Err(NeedsInput("your own flight log can only be used with a place to search near; add --near.".into()).into());
+    }
     let near = req.near.is_some().then(|| resolve_area(req, &cache, ui)).transpose()?;
     rep.area = near.clone();
     rep.engine = req.engine;
@@ -115,7 +121,8 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             (a, used.into_iter().map(|i| events[i].clone()).collect())
         }
     };
-    let tracks = load_tracks(&flights, &area, window)?;
+    let mut tracks = load_tracks(&flights, &area, window)?;
+    merge(&mut tracks, &logs, window);
     rep.tracks_considered = tracks.len();
     if tracks.is_empty() {
         let msg = format!("no aircraft in the ADS-B data near {} between {} and {}.", area.label, fmt_utc(window.0), fmt_utc(window.1));
@@ -180,7 +187,8 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let sure = |decoy: Option<&decoy::DecoyCheck>| Some(req.engine.confidence(margin, best.score, used.len() - best.unexplained, decoy));
     (rep.alternatives, rep.confidence) = (alts, sure(None));
     let icaos: Vec<u32> = tracks.iter().filter(|t| best.track_ids.contains(&t.id)).map(|t| t.icao24).collect();
-    let regs = registrations(&cache.typedb(), &icaos);
+    let mut regs = registrations(&cache.typedb(), &icaos);
+    regs.extend(logs.iter().map(|l| (l.icao24, l.name.clone())));
     let t_cpa: Vec<f64> = used.iter().zip(&flown).map(|(e, f)| f.as_ref().map_or(e.fit.best.t_cpa_arrive, |f| f.t_closest_s)).collect();
     rep.aircraft = matched(best, &t_cpa, &tracks, &|icao| regs.get(&icao).cloned());
     rep.clock = Some(Clock { start_unix: best.clock, start_utc: fmt_utc(best.clock), offset_from_given_s: best.clock - prior.nominal });
@@ -207,7 +215,8 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         let shifts = decoy::shifts(&prior, rep.duration_s, window, &|w| flights.covers(w), decoy::REGIONAL_SHIFTS);
         ui.step("decoys", 0.8, "Checking the match beats chance: same search against flights from other times...");
         let mut search_decoy = |d: f64| -> Result<Outcome> {
-            let decoy_tracks = load_tracks(&flights, &area, (window.0 + d, window.1 + d))?;
+            let mut decoy_tracks = load_tracks(&flights, &area, (window.0 + d, window.1 + d))?;
+            merge(&mut decoy_tracks, &logs, (window.0 + d, window.1 + d));
             if (decoy_tracks.len() as f64) < decoy::MIN_TRAFFIC * tracks.len() as f64 {
                 return Ok(Outcome::Skipped);
             }
@@ -287,6 +296,11 @@ fn judge(rep: &mut Report, nationwide: bool) {
             format!("flights from {beaten} of {n} other times explain these passes as well as the best match does, so the match may be chance."),
         ),
     }
+}
+
+fn own_log(path: &std::path::Path, nth: u32) -> Result<FlightLog> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    flightlog::read(&bytes, &path.display().to_string(), nth).map_err(|e| NeedsInput(format!("the flight log can't be used: {e:#}.")).into())
 }
 
 fn default_out(req: &LocateRequest) -> PathBuf {
