@@ -312,3 +312,30 @@ fn trace_and_fit_answer_or_explain() {
     }
     h.stop();
 }
+
+#[test]
+fn older_recordings_come_in_pages() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let id = upload(&h, "walk.wav", json!({ "start": START }), WAV).json()["id"].as_str().unwrap().to_string();
+    wait_done(&h, &id);
+    let job: serde_json::Value = serde_json::from_slice(&std::fs::read(tmp.path().join(&id).join("job.json")).unwrap()).unwrap();
+    for i in 0..250 {
+        let old = format!("00000000{i:04x}-00000a");
+        let mut j = job.clone();
+        (j["id"], j["file_name"]) = (json!(old), json!(format!("old {i}.wav")));
+        std::fs::create_dir(tmp.path().join(&old)).unwrap();
+        std::fs::write(tmp.path().join(&old).join("job.json"), j.to_string()).unwrap();
+    }
+    let first = request(&h, "GET", "/api/jobs", &[], b"");
+    assert!(first.body.len() < 200 * 1024, "{} bytes for 200 recordings", first.body.len());
+    let first = first.json();
+    let page = first["jobs"].as_array().unwrap();
+    assert_eq!((page.len(), &first["total"], &page[0]["id"]), (200, &json!(251), &json!(id)));
+    let last = page[199]["id"].as_str().unwrap();
+    let rest = request(&h, "GET", &format!("/api/jobs?before={last}"), &[], b"").json();
+    let more = rest["jobs"].as_array().unwrap();
+    assert_eq!((more.len(), &rest["total"], &more[50]["file_name"]), (51, &json!(251), &json!("old 0.wav")));
+    assert!(more.iter().all(|j| !page.contains(j)));
+    h.stop();
+}
