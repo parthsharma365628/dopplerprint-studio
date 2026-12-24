@@ -85,7 +85,7 @@ function details(r) {
     row("Recording started", r.clock?.start_utc), row("Searched around", r.area && `${r.area.label}, ${metresText(r.area.radius_km * 1000)} radius`),
     row("Passes heard", `${r.events_found}, ${r.events_used} used`), row("Flights compared", String(r.tracks_considered)), row("Spots tested", r.cells_scored?.toLocaleString()),
     row("Engine", r.engine && (r.engine === "geodoppler" ? "Geodoppler method" : "Standard")),
-    row("Flight data", r.flights && `${r.flights.provider}, ${r.flights.source === "area" ? "only flights near the place" : "every flight that day"}`),
+    row("Flight data", r.flights && `${r.flights.provider}, ${r.flights.source === "area" ? "only flights near the place" : "every flight that day"}${r.flights.no_track ? `. ${r.flights.no_track} aircraft that may have been near have no track in it, so they can't be found` : ""}`),
     row("Ground height", sentence(r.terrain)), row("Air", sentence(r.air)), row("Time taken", r.runtime_s ? secondsText(r.runtime_s) : null)));
 }
 

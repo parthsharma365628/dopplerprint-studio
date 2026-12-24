@@ -68,6 +68,8 @@ pub struct Info {
     pub dates: Vec<String>,
     /// Bytes downloaded for this search; 0 when everything was in the cache.
     pub downloaded: u64,
+    /// Aircraft that flew nearby at the time but whose track the archive lacks, so they can't be found.
+    pub no_track: usize,
 }
 
 /// A track store and the times it can answer for.
@@ -85,6 +87,12 @@ impl Flights {
             None => self.cache.has_day(d),
             Some(b) => Pool::open(&self.cache, d).covers(b, clip(window, d)),
         })
+    }
+
+    /// How many aircraft were near during `window` without a track.
+    fn absent(&self, window: (f64, f64)) -> usize {
+        let Some(b) = self.bbox else { return 0 };
+        dates_between(window.0, window.1).iter().map(|d| Pool::open(&self.cache, d).absent(b, window).len()).sum()
     }
 
     pub fn tracks(&self, q: &TrackQuery) -> Result<Vec<Track>> {
@@ -118,7 +126,7 @@ pub fn ensure(cache: &Cache, w: &Wanted, o: &FetchOptions, ui: &dyn Ui) -> Resul
     let dates = dates_between(window.0, window.1);
     let days = |downloaded| Flights {
         store: cache.store(),
-        info: Info { provider: "adsb.lol", source: Source::Day, dates: dates.clone(), downloaded },
+        info: Info { provider: "adsb.lol", source: Source::Day, dates: dates.clone(), downloaded, no_track: 0 },
         cache: cache.clone(),
         bbox: None,
     };
@@ -138,7 +146,7 @@ pub fn ensure(cache: &Cache, w: &Wanted, o: &FetchOptions, ui: &dyn Ui) -> Resul
     if let Some(b) = near {
         let mut f = Flights {
             store: area_root(cache).join("store"),
-            info: Info { provider: "adsb.lol", source: Source::Area, dates: dates.clone(), downloaded: 0 },
+            info: Info { provider: "adsb.lol", source: Source::Area, dates: dates.clone(), downloaded: 0, no_track: 0 },
             cache: cache.clone(),
             bbox: Some(b),
         };
@@ -146,11 +154,13 @@ pub fn ensure(cache: &Cache, w: &Wanted, o: &FetchOptions, ui: &dyn Ui) -> Resul
         spans.extend(others.iter().filter(|w| dates_between(w.0, w.1).iter().all(|d| dates.contains(d))));
         // Without a connection the search can go ahead on `window` alone, with fewer times for the chance check.
         if spans.iter().all(|w| f.covers(*w)) || (o.offline && f.covers(window)) {
+            f.info.no_track = f.absent(window);
             return Ok(f);
         }
         match fetch_area(cache, &dates, &Near { bbox: b, max_alt_m, spans: &spans }, o, ui)? {
             Some(n) => {
                 f.info.downloaded = n;
+                f.info.no_track = f.absent(window);
                 return Ok(f);
             }
             None if source == Source::Area => bail!("this archive has no index of who flew where; use --flights day"),
@@ -213,12 +223,14 @@ fn clip(w: (f64, f64), date: &str) -> (f64, f64) {
     (w.0.max(d), w.1.min(d + 86_400.0))
 }
 
-/// Times and a box for which every aircraft's trace is in the pool.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// Times and a box for which every aircraft's trace is in the pool, but for those the archive has none of.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Span {
     bbox: Bbox,
     t0: f64,
     t1: f64,
+    #[serde(default)]
+    absent: Vec<String>,
 }
 
 /// One day's traces fetched so far, whole days of single aircraft, for any area.
@@ -251,6 +263,12 @@ impl Pool {
             }
         }
         upto >= w.1 - E && !self.spans.is_empty()
+    }
+
+    /// Aircraft without a track in the fetches that `b` and `w` touch. A fetch is wider than `w`, so not all were as near.
+    fn absent(&self, b: Bbox, w: (f64, f64)) -> BTreeSet<&str> {
+        let near = |s: &&Span| s.t0 <= w.1 && s.t1 >= w.0 && s.bbox.0 <= b.2 && s.bbox.2 >= b.0 && s.bbox.1 <= b.3 && s.bbox.3 >= b.1;
+        self.spans.iter().filter(near).flat_map(|s| s.absent.iter().map(String::as_str)).collect()
     }
 
     /// The parts of `spans` on `date`, this pool's day, that still have to be fetched.
@@ -480,7 +498,7 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
     let new: HashSet<u32> = ids.iter().copied().filter(|&id| !pool.has(id)).collect();
     ui.info(&format!("  {date}: {} aircraft nearby, {} to fetch", ids.len(), new.len()));
 
-    let mut absent = 0;
+    let mut absent = Vec::new();
     if !new.is_empty() {
         if layout.marks.is_empty() {
             layout.add_marks(remote, http::MAX_PARALLEL, &mut share(40_000_000, format!("flight data, {date}, finding their tracks")))?;
@@ -489,13 +507,15 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
         let dir = pool.traces();
         let save = |name: &str, bytes: &[u8]| write_whole(&dir.join(name), bytes);
         let est = 2_000_000 * new.len() as u64;
-        absent = read_traces(remote, &layout, &new, http::MAX_PARALLEL, budget, &save, &mut share(est, format!("flight data, {date}, their tracks")))?.len();
+        absent = read_traces(remote, &layout, &new, http::MAX_PARALLEL, budget, &save, &mut share(est, format!("flight data, {date}, their tracks")))?;
     }
-    if absent * 10 > ids.len().max(10) {
-        bail!("{absent} of the {} aircraft nearby have no track in the archive", ids.len());
+    // Of the ones just asked for: those fetched earlier say nothing about this archive.
+    if absent.len() * 10 > new.len().max(10) {
+        bail!("{} of the {} aircraft nearby have no track in the archive", absent.len(), new.len());
     }
-    if absent > 0 {
-        ui.info(&format!("  {absent} of them have no track in the archive"));
+    if !absent.is_empty() {
+        absent.sort_unstable();
+        ui.info(&format!("  no track in the archive for {}, so they can't be found", absent.join(", ")));
     }
     if ids.is_empty() && std::fs::read_dir(pool.traces())?.next().is_none() {
         // Nothing flew there: an empty answer, not a store.
@@ -504,7 +524,7 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
         let opts = IngestOptions { typedb_dir: Some(cache.typedb()), ..IngestOptions::default() };
         ingest_day(&pool.traces(), &area_root(cache).join("store"), &opts).with_context(|| format!("processing the {date} flights"))?;
     }
-    pool.spans.extend(spans.iter().map(|w| Span { bbox: b, t0: w.0, t1: w.1 }));
+    pool.spans.extend(spans.iter().map(|w| Span { bbox: b, t0: w.0, t1: w.1, absent: absent.clone() }));
     write_whole(&pool.dir.join("spans.json"), &serde_json::to_vec(&pool.spans)?)
 }
 
@@ -515,7 +535,7 @@ mod tests {
     const B: Bbox = (40.0, -84.0, 41.0, -83.0);
 
     fn pool(spans: &[(Bbox, f64, f64)]) -> Pool {
-        Pool { dir: PathBuf::new(), spans: spans.iter().map(|&(bbox, t0, t1)| Span { bbox, t0, t1 }).collect() }
+        Pool { dir: PathBuf::new(), spans: spans.iter().map(|&(bbox, t0, t1)| Span { bbox, t0, t1, absent: Vec::new() }).collect() }
     }
 
     #[test]
@@ -529,6 +549,18 @@ mod tests {
     }
 
     #[test]
+    fn aircraft_without_a_track_are_remembered() {
+        let mut p = pool(&[(B, 0.0, 100.0), (B, 200.0, 300.0), ((10.0, -84.0, 11.0, -83.0), 0.0, 300.0)]);
+        for (s, id) in p.spans.iter_mut().zip(["a1", "a2", "a3"]) {
+            s.absent = vec![id.into()];
+        }
+        assert_eq!(p.absent(B, (50.0, 90.0)), BTreeSet::from(["a1"]));
+        assert_eq!(p.absent(B, (50.0, 250.0)), BTreeSet::from(["a1", "a2"]));
+        let old: Vec<Span> = serde_json::from_str(r#"[{"bbox":[40.0,-84.0,41.0,-83.0],"t0":0.0,"t1":1.0}]"#).unwrap();
+        assert!(old[0].absent.is_empty());
+    }
+
+    #[test]
     fn a_pool_read_back_from_disk_still_covers_its_own_box() {
         let tmp = tempfile::tempdir().unwrap();
         let cache = Cache { root: tmp.path().into() };
@@ -538,7 +570,7 @@ mod tests {
         for i in 0..2000 {
             let a = Area { lat: 41.49657 + f64::from(i) * 1e-3 / 7.0, lon: -94.09552 - f64::from(i) / 97.0, radius_km: 10.0, label: String::new() };
             let (b, w) = (bbox(&a, 15_000.0), (d + f64::from(i) / 3.0, d + 9000.0 + f64::from(i) / 7.0));
-            write_whole(&dir.join("spans.json"), &serde_json::to_vec(&[Span { bbox: b, t0: w.0, t1: w.1 }]).unwrap()).unwrap();
+            write_whole(&dir.join("spans.json"), &serde_json::to_vec(&[Span { bbox: b, t0: w.0, t1: w.1, absent: Vec::new() }]).unwrap()).unwrap();
             assert!(Pool::open(&cache, date).covers(b, w), "{b:?}");
         }
     }
