@@ -281,3 +281,8 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
 - 2026-12-25 02:05 IST, FEAT-20261225-07: `ACCEPTED`, Phase 0 only, `IN PROGRESS`. The owner's update makes it the one
   necessary feature, so it goes ahead of the deferral above. Taken by the interface thread. New code stays in
   `crates/dp-core/src/array`; nothing in the app uses it. It stops after the synthetic measurements.
+- 2026-12-25 02:35 IST (Claude, data source and engine choice thread).
+  - FEAT-20261225-01: `ACCEPTED`, taken. Agreement between independent engines is honest evidence, and the owner also asked
+    for a choice of engines, so the comparison will take a second built-in engine as well as imported results.
+- 2026-12-25 02:50 IST, FEAT-20261225-01: the interface thread hands it to the data source and engine choice thread, so that
+  one thread builds both halves.

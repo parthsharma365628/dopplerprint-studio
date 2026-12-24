@@ -13,6 +13,9 @@ pub struct JobForm {
     pub tolerance_s: Option<f64>,
     pub near: Option<String>,
     pub radius_km: Option<f64>,
+    /// "auto", "area" or "day"; see `LocateOptions::flights`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flights: Option<String>,
     /// Changed detection settings and hand-picked passes, passed to the backend as they are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<serde_json::Value>,

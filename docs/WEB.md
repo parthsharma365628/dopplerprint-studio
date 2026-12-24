@@ -40,6 +40,7 @@ older field in the last column.
 | `rejected` | `{lat, lon, score}` of the turned-down best candidate | `location` of an `inconclusive` result |
 | `reasons` | `[{code, message}]`, why there is no answer | `message` |
 | `checks` | `[{name: "chance", passed, value, threshold, message}]` | `decoy.scores` against the best score |
+| `flights` | `{provider, source: "area" or "day", dates, downloaded}`, where the flights came from; `downloaded` is in bytes | Unknown |
 
 `alternatives` are other spots, never the best one.
 

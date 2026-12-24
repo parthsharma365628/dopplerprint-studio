@@ -13,6 +13,7 @@ for the code rules and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the desi
 | `crates/dp-core/src/app/report.rs` | The result format (`result.json`) |
 | `crates/dp-core/src/app/decoy.rs` | The check that a match beats chance |
 | `crates/dp-core/src/events/turning.rs`, `search/path.rs`, `search/wander.rs` | Turning flights: joining one tone, matching it to a logged path, letting the engine note drift ([research note](docs/research/turning_flights_2026-12-24.md)) |
+| `crates/dp-core/src/app/flights.rs`, `adsb/partial.rs`, `adsb/heatmap.rs` | Getting flights: from the cache, one area by byte range, or a whole day ([docs/DATA.md](docs/DATA.md)) |
 | `crates/dp-cli` | The `dopplerprint` command |
 | `crates/dp-serve` | The local web server and web app ([docs/WEB.md](docs/WEB.md)) |
 | `crates/dp-serve/src/web` | The site: plain JS modules, embedded by `assets.rs`, no build step |
@@ -29,6 +30,7 @@ cargo test --release --workspace                       # everything
 cargo test --release -p dp-serve                       # web server and embedded files
 node tools/web_e2e.js <url> <wav>                      # the site in a real browser, see docs/WEB.md
 node tools/web_checks.js [name]                          # the site alone, engine faked; a name runs matching checks
+dopplerprint flights --near 40.5,-83.2 --start 2026-12-20T18:00Z --yes  # what flew over; a quick check of flight data
 python3 tools/bench_chance.py <bin> <cache> <date> <out>  # right and wrong start times on real traffic; see --help
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```

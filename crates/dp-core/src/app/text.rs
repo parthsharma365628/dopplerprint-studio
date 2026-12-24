@@ -71,6 +71,14 @@ pub fn render(r: &Report) -> String {
     if let Some(a) = &r.area {
         let _ = writeln!(s, "Searched:    {} km around {}", (a.radius_km * 10.0).round() / 10.0, a.label);
     }
+    if let Some(f) = &r.flights {
+        let what = match f.source {
+            super::flights::Source::Area => "only the flights nearby",
+            _ => "whole day",
+        };
+        let got = if f.downloaded > 0 { format!(", {:.2} GB downloaded", super::cache::gb(f.downloaded)) } else { String::new() };
+        let _ = writeln!(s, "Flight data: {}, {what}{got}", f.provider);
+    }
     if !r.terrain.is_empty() {
         let _ = writeln!(s, "Terrain:     {}", r.terrain);
     }

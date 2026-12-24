@@ -19,6 +19,9 @@ pub struct Args {
     /// Search radius around --near (default 10 km, max 50).
     #[arg(long, value_name = "KM")]
     pub radius: Option<f64>,
+    /// Flight data to download when the cache lacks it: auto (only flights nearby when --near is given), area or day.
+    #[arg(long, value_name = "SOURCE", default_value = "auto")]
+    pub flights: dp_core::app::flights::Source,
     /// Start-time uncertainty, e.g. 90s or 10m (overrides "±..." in --start).
     #[arg(long, value_name = "DUR")]
     pub start_tolerance: Option<String>,
@@ -71,6 +74,7 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
         start_tolerance: a.start_tolerance,
         near: a.near,
         radius_km: a.radius,
+        flights: a.flights,
         cache: a.cache,
         out: a.out,
         dem: a.dem,
