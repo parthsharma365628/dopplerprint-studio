@@ -140,6 +140,17 @@ fn backend_errors_and_inconclusive_are_reported() {
 }
 
 #[test]
+fn asking_for_planes_needs_json_and_a_place() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let ask = |kind: &str, body: &str| request(&h, "POST", "/api/overhead", &[("Content-Type", kind)], body.as_bytes()).status;
+    assert_eq!(ask("text/plain", r#"{"near":"40,-83"}"#), 415, "another site could send this");
+    assert_eq!(ask("application/json", r#"{"near":" "}"#), 400);
+    assert_eq!(ask("application/json", r#"{"near":"40,-83"}"#), 422, "the fake engine can't");
+    h.stop();
+}
+
+#[test]
 fn flight_logs_are_kept_only_when_they_can_be_read() {
     let tmp = tempfile::tempdir().unwrap();
     let h = serve(tmp.path());

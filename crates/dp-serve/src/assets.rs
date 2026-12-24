@@ -29,6 +29,7 @@ pub fn get(path: &str) -> Option<(&'static [u8], &'static str)> {
         "style.css" => CSS,
         "api.js" => JS,
         "app.js" => JS,
+        "coming.js" => JS,
         "compare.js" => JS,
         "dom.js" => JS,
         "explain.js" => JS,
