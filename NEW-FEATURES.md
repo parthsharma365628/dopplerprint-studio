@@ -156,6 +156,55 @@ otherwise `OPTIONAL`.
 - Acceptance test: synthetic two-recorder case resolves mirror side and beats
   single-recording area; unsynchronised clocks degrade to can't-tell, not wrong.
 
+#### Owner update 2026-12-25 ~01:50 IST — flagship differentiator, phased; synthetic engine first
+
+PARTH: this is an important differentiating feature, but large work. Claude
+should FIRST build an engine and test it on synthetic runs. Do not build a
+capture app, upload flow, or real-time network before the synthetic gate passes.
+
+Reframed scope: 2-3 recordings of the same flyover from KNOWN microphone
+positions with synced clocks locate the PLANE (trajectory + altitude) with NO
+ADS-B input. ADS-B may be used afterwards only to validate real-world tests,
+never as solver input. This is the reverse of every current tool (they use
+ADS-B to locate the microphone).
+
+Phase 0 (only phase authorised now): synthetic engine + tests.
+- Simulator: straight constant-speed/altitude propeller passes; vary speed,
+  altitude, heading, CPA distance/time, emitted tone/harmonics; 2 and 3 mics,
+  non-collinear layouts, 0.5-2 km spacing; add curve noise, missing harmonics,
+  clock offsets (0/10/50/100 ms), mic position error, sound-speed/wind error.
+- Solver: joint fit of the 5 trajectory parameters (speed, altitude, heading,
+  CPA time, horizontal CPA range) plus tone frequency, using per-mic Doppler
+  curves and inter-mic arrival-time differences; emission-time (retardation)
+  physics, not reception-time approximation. Output trajectory + altitude
+  WITH uncertainty/credible region and an abstain (can't-tell) outcome.
+- Negative controls: turning/climbing plane, unsynchronised clocks, collinear
+  mics, two different planes — must degrade to can't-tell or wide region,
+  never a confident wrong track.
+- Report measured distributions, not best cases: horizontal error, altitude
+  error, speed/heading error, credible-region coverage, abstention rate, for
+  2 vs 3 mics and each noise/clock condition. State the geometry/clock
+  conditions where altitude is unidentifiable.
+- Gate: stop after Phase 0 and report to PARTH with the numbers. Phase 1
+  (offline solver on real consented recordings) and Phase 2 (phone capture/
+  sync app) need PARTH's explicit go-ahead after seeing synthetic results.
+  Phase 3 (real-time sensor network / tracking) is out of scope.
+- Legal/safety: own/consented recordings only, local processing, post-hoc
+  civil-aircraft research; no real-time tracking, no defence/military use,
+  no publishing other people's locations. Bugs in BUGS.md still come first;
+  necessity/priority per amendment below.
+
+### Priority/necessity amendment 2026-12-25 ~01:51 IST (supersedes OPTIONAL above)
+- Necessity: NECESSARY (owner decision). This is now the one necessary feature.
+- Order of work for Claude: (1) finish the current/last batch already in
+  progress (the BUGS.md batch / work underway when this is read — do not
+  interrupt it mid-batch); (2) FEAT-20261225-07 Phase 0 rudimentary synthetic
+  engine is the FIRST feature to work on, ahead of FEAT-01..06 and 08..10;
+  (3) once the rudimentary synthetic engine is done and its measured results
+  are recorded in NEW-FEATURES.md, move on to the next set of features in
+  ranked order. Do not expand FEAT-07 into real recordings/app/network
+  (Phase 1+) without PARTH's go-ahead after seeing synthetic results.
+
 ### FEAT-20261225-08 — Privacy audit before sharing ("does my clip leak my location?")
 - Status: PROPOSED
 - Necessity: OPTIONAL (note: earwitness already does audit mode incl. thunder;
