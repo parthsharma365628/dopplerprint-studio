@@ -77,6 +77,8 @@ struct Sweep<'a> {
     shifts: &'a [(i64, f32)],
     step: i64,
     lay: Layout,
+    /// Frames to add, counted from `pr.frames.start`.
+    frames: (usize, usize),
 }
 
 /// Frames outer so each row is read once per sweep; steps inner over the contiguous in-row run.
@@ -94,7 +96,10 @@ fn sweep_one(
     let lay = Layout::new(step, pr.n_steps);
     acc.clear();
     acc.resize(lay.period() * lay.len, 0);
-    let sw = Sweep { spec, pr, delta, k, shifts, step, lay };
+    let sw = Sweep { spec, pr, delta, k, shifts, step, lay, frames: (0, pr.frames.len()) };
+    if pr.wander {
+        return sweep_wander(sw, acc, p);
+    }
     let covered = accumulate_dispatch(&sw, acc);
     let mut best = StepBest { z: f64::NEG_INFINITY, step: 0, covered };
     for s in 0..pr.n_steps {
@@ -104,6 +109,21 @@ fn sweep_one(
         }
     }
     best
+}
+
+/// The best path of the engine note through the window's blocks.
+fn sweep_wander(mut sw: Sweep, acc: &mut [i64], p: &ScoreParams) -> StepBest {
+    let (n, per) = (sw.pr.frames.len(), p.wander.block_frames(sw.spec.dt));
+    let mut dp = super::wander::BestPath::new(sw.pr.n_steps, p.wander.costs(p.f0_step_bins / sw.spec.bins_per_octave as f64, sw.pr.n_steps));
+    let mut covered = 0;
+    for b in 0..n.div_ceil(per) {
+        acc.fill(0);
+        sw.frames = (b * per, ((b + 1) * per).min(n));
+        covered += accumulate_dispatch(&sw, acc);
+        dp.block(|s| fixed::total(acc[sw.lay.index(s)]) / sw.pr.norm);
+    }
+    let (z, step) = dp.finish();
+    StepBest { z, step, covered }
 }
 
 fn accumulate_dispatch(sw: &Sweep, acc: &mut [i64]) -> u32 {
@@ -127,7 +147,8 @@ fn accumulate(sw: &Sweep, acc: &mut [i64]) -> u32 {
     let (pr, step, lay) = (sw.pr, sw.step, sw.lay);
     let top = fixed::top(sw.spec.n_f);
     let mut covered = 0;
-    for (i, frame) in pr.frames.clone().enumerate() {
+    for i in sw.frames.0..sw.frames.1 {
+        let frame = pr.frames.start + i;
         let off = pr.offsets[i + sw.k];
         if off == fixed::NONE {
             continue;

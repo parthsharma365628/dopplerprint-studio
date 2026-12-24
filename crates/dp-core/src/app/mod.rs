@@ -6,6 +6,7 @@ pub mod decoy;
 pub mod fetch;
 pub mod filetime;
 pub mod flights;
+pub mod flown;
 pub mod geocode;
 pub mod http;
 mod inputs;

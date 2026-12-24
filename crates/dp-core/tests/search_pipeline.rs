@@ -53,6 +53,7 @@ fn spec_for(tr: &Track, obs: Vec3, f0: f64) -> EventSpec {
         f0_range: (f0 * 0.95, f0 * 1.05),
         t_cpa_halfwidth_s: 0.0,
         kappa_range: None,
+        tone: None,
     }
 }
 
@@ -119,7 +120,7 @@ fn two_event_search_recovers_observer() {
     let targets: Vec<_> = events
         .iter()
         .zip([&tracks[0], &tracks[1]])
-        .map(|(e, t)| dp_core::search::score::EventTarget { track: t, window: e.window, f0_range: e.f0_range })
+        .map(|(e, t)| dp_core::search::score::EventTarget { track: t, window: e.window, f0_range: e.f0_range, wander: false })
         .collect();
     let at_truth = dp_core::search::score::score_joint(&plane, &targets, obs, &p.atmosphere, T_REC, &p.score).unwrap();
     eprintln!("score at truth {:.2} (clock {:+.2}) vs best {:.2}", at_truth.total, at_truth.clock_offset - T_REC, best.raw);

@@ -47,6 +47,7 @@ pub struct ScoreParams {
     pub drift_grid: Vec<f64>,
     /// Prior σ of β (1/s) that prices each grid value (`drift::penalties`).
     pub drift_sigma_per_s: f64,
+    pub wander: super::wander::WanderParams,
 }
 
 impl Default for ScoreParams {
@@ -63,6 +64,7 @@ impl Default for ScoreParams {
             f0_step_bins: 0.25,
             drift_grid: Vec::new(),
             drift_sigma_per_s: 1e-4,
+            wander: Default::default(),
         }
     }
 }
@@ -74,6 +76,8 @@ pub struct EventTarget<'a> {
     pub window: (f64, f64),
     /// Fundamental search range (Hz).
     pub f0_range: (f64, f64),
+    /// Let the engine note change a little along the window, at a cost (`WanderParams`).
+    pub wander: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]

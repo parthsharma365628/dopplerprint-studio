@@ -14,6 +14,7 @@ mod split;
 mod stats;
 mod stitch;
 mod track;
+mod turning;
 mod window;
 
 #[cfg(test)]
@@ -71,6 +72,20 @@ pub struct Event {
     /// Pass-likeness in (0, 1) (`passlike`); selection searches events with `pass_p ≥ MIN_PASS_P`.
     #[serde(default)]
     pub pass_p: f64,
+    /// Set when the tone was joined from pieces because the aircraft turned (`turning`): `fit` then describes only
+    /// this part (s) of `ridge`, as if it had flown straight there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit_span: Option<(f64, f64)>,
+}
+
+/// A straight flyby that misses the line by more than this share of its pitch says little about the aircraft.
+pub const POOR_FIT_REL: f64 = 0.006;
+
+impl Event {
+    /// Whether the straight fit is unfit for choosing flights, so the search follows each flight's real path instead.
+    pub fn turns(&self) -> bool {
+        self.fit_span.is_some() || self.fit.rmse_hz > POOR_FIT_REL * self.fit.best.f0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
