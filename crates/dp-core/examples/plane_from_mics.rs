@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dp_core::array::simulate::{Faults, Path, record};
-use dp_core::array::{Flight, Outcome, Trust, Why, solve::locate};
+use dp_core::array::{Curve, Flight, Outcome, Trust, Why, solve::locate};
 use dp_core::sim::noise::Pcg;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -15,6 +15,8 @@ enum Case {
     Clocks,
     InLine,
     TwoPlanes,
+    /// Every microphone could hear both, and its tracker follows the nearer one at each moment.
+    TwoMixed,
 }
 
 struct Row {
@@ -33,6 +35,8 @@ struct One {
     speed: f64,
     heading: f64,
     inside: bool,
+    /// Every returned flight is over 500 m off and leaves the truth out of its region.
+    wrong: bool,
     height_inside: bool,
     height_known: bool,
     /// Error of the height as a share of it, with one well-chosen alternative.
@@ -104,22 +108,41 @@ fn one(row: &Row, seed: u64) -> One {
     let mut clocks = vec![0.0; row.mics];
     match row.case {
         Case::Clocks => clocks[1..].iter_mut().for_each(|c| *c = spin(&mut rng, 2.0, 20.0) * if rng.uniform() < 0.5 { -1.0 } else { 1.0 }),
-        Case::TwoPlanes => paths.push(path(Case::Fair, &mut rng)),
+        Case::TwoPlanes | Case::TwoMixed => paths.push(path(Case::Fair, &mut rng)),
         _ => {}
     }
-    let rec = record(&paths, f0, &places, &clocks, &row.faults, &mut rng);
+    let mut same = rng.clone();
+    let mut rec = record(&paths, f0, &places, &clocks, &row.faults, &mut rng);
+    if row.case == Case::TwoMixed {
+        // The same air, clocks and errors for the second aircraft, whose engine turns 3 % faster.
+        rec = record(&paths[..1], f0, &places, &clocks, &row.faults, &mut same.clone());
+        let other = record(&paths[1..], 1.03 * f0, &places, &clocks, &row.faults, &mut same);
+        for (j, place) in places.iter().enumerate() {
+            let far = |p: &Path, t: f64| { let q = p.at(t); (q[0] - place[0]).hypot(q[1] - place[1]).hypot(q[2]) };
+            let near = |c: &Curve, one: bool| -> Vec<(f64, f64)> { c.t.iter().copied().zip(c.f_hz.iter().copied()).filter(|(t, _)| (far(&paths[0], *t) <= far(&paths[1], *t)) == one).collect() };
+            let mut both = [near(&rec.curves[j], true), near(&other.curves[j], false)].concat();
+            both.sort_by(|a, b| a.0.total_cmp(&b.0));
+            both.dedup_by_key(|p| p.0);
+            rec.curves[j] = Curve { t: both.iter().map(|p| p.0).collect(), f_hz: both.iter().map(|p| p.1).collect() };
+        }
+        rec.lags.clear();
+    }
     let p = &paths[0];
     let (verdict, found) = match locate(&rec, &Trust { clocks_checked: true, ..Default::default() }) {
         Outcome::Located(f) => ("one", vec![f]),
         Outcome::Several(f) => ("several", f),
         Outcome::CantTell(Why::TooWide, _) => ("wide", vec![]),
         Outcome::CantTell(Why::NoStraightFlight, _) => ("misfit", vec![]),
-        Outcome::CantTell(Why::TooLittleHeard | Why::ClocksUnchecked, _) => ("little", vec![]),
+        Outcome::CantTell(Why::TooLittleHeard | Why::ClocksUnchecked | Why::BadInput, _) => ("little", vec![]),
     };
+    // With two aircraft, either is a right answer.
+    let truths: &[Path] = if row.case == Case::TwoMixed { &paths } else { &paths[..1] };
+    let off = |f: &Flight| truths.iter().all(|p| { let o = judge(f, p); o.place > 500.0 && !o.inside });
+    let wrong = !found.is_empty() && found.iter().all(off);
     let near = found.iter().map(|f| judge(f, p)).min_by(|a, b| a.place.total_cmp(&b.place)).unwrap_or_default();
     let line = (places[1][0] - places[0][0]).atan2(places[1][1] - places[0][1]).to_degrees();
     let across = (p.heading_deg - line).to_radians().sin().abs().asin().to_degrees();
-    One { verdict, aside: p.offset_m.abs() / p.height_m, across, ..near }
+    One { verdict, wrong, aside: p.offset_m.abs() / p.height_m, across, ..near }
 }
 
 fn point(v: &mut [f64], q: f64) -> String {
@@ -203,7 +226,10 @@ fn main() {
             if mics == 3 {
                 add("control: microphones in line", Case::InLine, d);
             }
-            add("control: two aircraft", Case::TwoPlanes, d);
+            add("control: one microphone hears another aircraft", Case::TwoPlanes, d);
+            if !lags {
+                add("control: two aircraft, each microphone follows the nearer", Case::TwoMixed, d);
+            }
         }
     }
     println!("| Mics | Condition | One answer | Several | Too wide | Misfit | Wrong | Place m (50/90 %) | Height m (50/90 %) | Height given | Speed m/s (50/90 %) | Heading ° (50/90 %) | Truth in 90 % place / height |");
@@ -216,12 +242,11 @@ fn main() {
         let list = |f: &dyn Fn(&One) -> f64| { let mut v: Vec<f64> = all.iter().filter(|o| given(o)).map(f).collect(); format!("{} / {}", point(&mut v, 0.5), point(&mut v, 0.9)) };
         let known: Vec<&One> = all.iter().filter(|o| given(o) && o.height_known).collect();
         let mut h: Vec<f64> = known.iter().map(|o| o.height).collect();
-        // Wrong: a single answer, or every alternative, more than 500 m from the truth and outside its own region.
         println!(
             "| {} | {} | {} | {} | {} | {} | {} | {} | {} / {} | {} | {} | {} | {} / {} |",
             row.mics, row.name,
             share(&|o| o.verdict == "one", passes), share(&|o| o.verdict == "several", passes), share(&|o| o.verdict == "wide" || o.verdict == "little", passes), share(&|o| o.verdict == "misfit", passes),
-            share(&|o| given(o) && o.place > 500.0 && !o.inside, passes),
+            share(&|o| o.wrong, passes),
             list(&|o| o.place), point(&mut h, 0.5), point(&mut h, 0.9), share(&|o| given(o) && o.height_known, n),
             list(&|o| o.speed), list(&|o| o.heading), share(&|o| given(o) && o.inside, n), share(&|o| given(o) && o.height_inside, n),
         );
