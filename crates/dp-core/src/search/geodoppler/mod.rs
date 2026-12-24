@@ -145,23 +145,21 @@ impl Ctx<'_> {
             by_pair.entry(key).or_default().push((cell, hits));
         }
         let pairs: Vec<_> = by_pair.into_values().collect();
+        *scored += pairs.iter().map(Vec::len).sum::<usize>();
         let first: Vec<Vec<(Cell, Vec<Hit>, f64)>> = pairs
             .into_par_iter()
             .map(|points| {
-                let mut v: Vec<_> = points
-                    .into_par_iter()
-                    .flat_map_iter(|(cell, hits)| cell.children().map(|c| (c, hits.clone())))
-                    .filter_map(|(c, hits)| self.score(c, &hits, lead, 1).map(|s| (c, hits, s.score)))
-                    .collect();
-                v.sort_by(|a, b| b.2.total_cmp(&a.2));
-                v
+                // Every point quickly, then the best ones in quarters.
+                let mut v = self.ranked(points, lead, ROUGH);
+                v.truncate(PER_PAIR);
+                let quarters = v.into_iter().flat_map(|(cell, hits, _)| cell.children().map(|c| (c, hits.clone()))).collect();
+                self.ranked(quarters, lead, FINE)
             })
             .collect();
-        *scored += first.iter().map(Vec::len).sum::<usize>();
         let mut best: Vec<Vec<Candidate>> = first
             .into_par_iter()
             .map(|v| {
-                let mut c: Vec<Candidate> = v.iter().take(PER_PAIR).filter_map(|(c, hits, _)| self.score(*c, hits, lead, SCALE_STEPS)).collect();
+                let mut c: Vec<Candidate> = v.iter().take(PER_PAIR).filter_map(|(c, hits, _)| self.score(*c, hits, lead, FULL)).collect();
                 c.sort_by(|a, b| b.score.total_cmp(&a.score));
                 c
             })
@@ -174,10 +172,16 @@ impl Ctx<'_> {
         out
     }
 
+    fn ranked(&self, points: Vec<(Cell, Vec<Hit>)>, lead: &[usize], how: Sweep) -> Vec<(Cell, Vec<Hit>, f64)> {
+        let mut v: Vec<_> = points.into_par_iter().filter_map(|(c, hits)| self.score(c, &hits, lead, how).map(|s| (c, hits, s.score))).collect();
+        v.sort_by(|a, b| b.2.total_cmp(&a.2));
+        v
+    }
+
     fn straight(&self, h: &Heard, fit: &CvParams) -> f64 {
         let n = (HALF_S / HOP_S) as i64;
         let vr: Vec<f64> = (-n..=n).map(|i| fit.f0 / frequency(fit, h.tc + i as f64 * HOP_S) - 1.0).collect();
-        sweep(&self.spec, &vr, h, h.tc, LOCK_S, SCALE_STEPS).0.z.max(FAINT)
+        sweep(&self.spec, &vr, h, h.tc, LOCK_S, FULL).0.z.max(FAINT)
     }
 
     fn observer(&self, cell: Cell) -> (f64, f64, Vec3) {
@@ -224,7 +228,7 @@ impl Ctx<'_> {
     }
 
     /// Step 3. The first pass sets the start; each later one is placed by its own flight.
-    fn score(&self, cell: Cell, hits: &[Hit], lead: &[usize], scales: usize) -> Option<Candidate> {
+    fn score(&self, cell: Cell, hits: &[Hit], lead: &[usize], how: Sweep) -> Option<Candidate> {
         let (lat, lon, obs) = self.observer(cell);
         let mut start = None;
         let mut events = vec![EventScore { z: 0.0, f0: 0.0, coverage: 0.0 }; self.heard.len()];
@@ -235,7 +239,7 @@ impl Ctx<'_> {
             let track = &self.catalog.all()[track as usize];
             let arrive = self.arrival(track, obs, near)?;
             let (at, play) = start.map_or((e.tc, SHIFT_S), |s: f64| (arrive - s, LOCK_S));
-            let (s, shift) = sweep(&self.spec, &curve(track, obs, &self.p.atmosphere, arrive), e, at, play, scales);
+            let (s, shift) = sweep(&self.spec, &curve(track, obs, &self.p.atmosphere, arrive), e, at, play, how);
             start.get_or_insert(arrive - (e.tc + shift));
             total += s.z;
             ids[e.index].clone_from(&track.id);
@@ -272,7 +276,7 @@ impl Ctx<'_> {
                         return None;
                     }
                     let vr = curve(track, obs, &self.p.atmosphere, cpa.t_arrive);
-                    Some((sweep(&self.spec, &vr, e, cpa.t_arrive - c.clock, LOCK_S, SCALE_STEPS).0, track))
+                    Some((sweep(&self.spec, &vr, e, cpa.t_arrive - c.clock, LOCK_S, FULL).0, track))
                 })
                 .max_by(|a, b| a.0.z.total_cmp(&b.0.z));
             if let Some((s, track)) = best.filter(|b| b.0.z > 0.0) {
@@ -295,23 +299,37 @@ fn curve(track: &Track, obs: Vec3, atm: &Atmosphere, arrive: f64) -> Vec<f64> {
     doppler_factors(track, obs, &t, atm).into_iter().map(|f| 1.0 / f - 1.0).collect()
 }
 
+/// How finely a curve is tried: how many scales, and every how many frames.
+#[derive(Clone, Copy)]
+struct Sweep {
+    scales: usize,
+    step: usize,
+}
+const ROUGH: Sweep = Sweep { scales: 1, step: 2 };
+const FINE: Sweep = Sweep { scales: 1, step: 1 };
+const FULL: Sweep = Sweep { scales: SCALE_STEPS, step: 1 };
+
 /// Best mean brightness under the curve placed at `at` ± `play`, over its pitch and scale, and the shift used.
-fn sweep(spec: &Spec, vr: &[f64], e: &Heard, at: f64, play: f64, scales: usize) -> (EventScore, f64) {
+fn sweep(spec: &Spec, vr: &[f64], e: &Heard, at: f64, play: f64, how: Sweep) -> (EventScore, f64) {
     let n = (play / HOP_S) as i64;
     let k0 = spec.frame(at - HALF_S);
     let spread = |i: usize, steps: usize, w: f64| if steps == 1 { 1.0 } else { 1.0 - w + 2.0 * w * i as f64 / (steps - 1) as f64 };
-    let norm = 1.0 / (vr.len() * e.harmonics.len()) as f64;
+    let Sweep { scales, step } = how;
+    let norm = 1.0 / (vr.len().div_ceil(step) * e.harmonics.len()) as f64;
     let mut best = (EventScore { z: f64::NEG_INFINITY, f0: e.f0, coverage: 0.0 }, 0.0);
     let mut line = vec![0.0; vr.len()];
+    // Frequency bin of each frame and harmonic, the same for every shift.
+    let mut bins: Vec<(i64, u32)> = Vec::with_capacity(vr.len() * e.harmonics.len());
     for scale in (0..scales).map(|i| spread(i, scales, SCALE)) {
         line.iter_mut().zip(vr).for_each(|(l, v)| *l = 1.0 / (1.0 + scale * v));
         for f0 in (0..F0_STEPS).map(|i| e.f0 * spread(i, F0_STEPS, F0)) {
+            bins.clear();
+            for &h in &e.harmonics {
+                // A NaN pitch is outside the spectrogram.
+                bins.extend(line.iter().enumerate().step_by(step).filter_map(|(i, l)| Some((k0 + i as i64, spec.bin(f0 * h * l)?))));
+            }
             for sh in -n..=n {
-                let mut sum = 0.0;
-                for &h in &e.harmonics {
-                    // A NaN pitch reads as outside the spectrogram.
-                    sum += line.iter().enumerate().map(|(i, l)| spec.at(k0 + sh + i as i64, f0 * h * l) as f64).sum::<f64>();
-                }
+                let sum = bins.iter().map(|&(k, j)| spec.get(k + sh, j) as f64).sum::<f64>();
                 if sum * norm > best.0.z {
                     best = (EventScore { z: sum * norm, f0, coverage: 1.0 }, sh as f64 * HOP_S);
                 }
