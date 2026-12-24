@@ -348,6 +348,19 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "3D: broken ground heights are mended and steep ground is left alone"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "new");
+    const r = await p.evaluate(async () => {
+      const { mend } = await import("./relief.js"), N = 64;
+      const tile = (f) => { const d = new Uint8ClampedArray(N * N * 4); for (let i = 0; i < N * N; i++) { const v = f(i % N, Math.floor(i / N)) + 32768; d.set([v >> 8, v & 255, (v * 256) & 255, 255], i * 4); } return d; };
+      const range = (d) => { let a = 1e9, b = -1e9; for (let i = 0; i < N * N; i++) { const v = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768; a = Math.min(a, v); b = Math.max(b, v); } return [a, b]; };
+      const holes = { "20,20": -32768, "21,20": 32767, "19,20": 40, "18,20": 200, "50,1": 60 }, flat = tile((x, y) => holes[`${x},${y}`] ?? 280), cliff = tile((x) => (x < 30 ? 300 : 1200));
+      return { flat: [mend(flat, N) > 0, ...range(flat)], cliff: [mend(cliff, N), ...range(cliff)] };
+    });
+    assert.deepEqual(r, { flat: [true, 280, 280], cliff: [0, 300, 1200] });
+  },
+
   async "Save: a picture and a film come out with something in them"(b, base) {
     const p = await open(b, base);
     await go(p, base, "example-one-pass"); await p.waitForSelector("#hud:not([hidden])"); await sleep(1200);

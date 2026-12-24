@@ -41,6 +41,7 @@ pub fn get(path: &str) -> Option<(&'static [u8], &'static str)> {
         "player.js" => JS,
         "prefs.js" => JS,
         "profile.js" => JS,
+        "relief.js" => JS,
         "result.js" => JS,
         "scene.js" => JS,
         "spectrum.js" => JS,
