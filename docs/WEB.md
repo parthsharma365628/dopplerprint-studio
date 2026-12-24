@@ -96,6 +96,7 @@ chance check, so the site shows the count beside the result and in the editor.
 | `POST /api/jobs/{id}/rerun` | A new job on the same audio | Change details and run again |
 | `POST /api/jobs/{id}/trace` | Every step from sound to curves, under `{settings}` (null for the usual ones) | See and fix the curves |
 | `POST /api/jobs/{id}/fit` | The curve that `{settings, points: [[s, Hz]], snap}` gives | Moving or drawing a curve |
+| `POST /api/logs` | Keeps a flight log of the user's own and says what it holds: `{id, name, holds: {aircraft, from, to, positions}}`, or 422 with what is wrong. Body is the file, `X-Filename` its name. The form then carries `logs: [{id, name}]`. One that no recording uses is deleted after a day | "Your own flight log" |
 | `DELETE /api/jobs/{id}` | Removes the recording and results. While it is being analysed: stops the search and keeps the recording (202) | Delete, Stop this search |
 | `GET /api/jobs/{id}/audio` | The uploaded file | Player |
 | `GET /api/jobs/{id}/files/{json,geojson,gpkg,html,spectrogram}` | Result files | Result, map, downloads |

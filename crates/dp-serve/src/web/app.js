@@ -434,8 +434,7 @@ async function curves(id, mine) {
 let tracedJob = null;
 tracer.addEventListener("seek", (e) => player.seek(e.detail));
 tracer.addEventListener("search", async ({ detail }) => {
-  const { start, tolerance_s, near, radius_km } = tracedJob.form;
-  try { location.hash = `job-${(await api.rerun(tracedJob.id, { start, tolerance_s, near, radius_km, ...detail })).id}`; }
+  try { location.hash = `job-${(await api.rerun(tracedJob.id, { ...tracedJob.form, settings: null, passes: null, ...detail })).id}`; }
   catch (e) { toast(e.message); }
 });
 

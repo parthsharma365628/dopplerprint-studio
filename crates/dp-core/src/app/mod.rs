@@ -28,6 +28,7 @@ use std::path::PathBuf;
 
 pub use inputs::missing_fields;
 pub use report::{Report, Status};
+pub use run::own_log;
 pub use ui::{ConsoleUi, QuietUi, Ui, size_text};
 pub use watch::Stopped;
 
