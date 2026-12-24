@@ -29,7 +29,8 @@ mirror image. "Best spot or its mirror" is the distance from the truth to the ne
 The plain median did not improve, because three clips now have the best spot on the wrong side of the path. Allowing for the
 side, answers over 1 km off fell from 9 to 4.
 
-@WRONG@
+With a wrong start time (the control; every answer is a mistake), 2 of 29 clips got an answer with real heights, the
+same as at sea level: 2 of the 18 clips of 17 May and none of the 11 of 16 May.
 
 Every answer named the right aircraft in both runs.
 
