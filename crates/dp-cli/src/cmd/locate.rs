@@ -85,7 +85,9 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
         ..LocateRequest::default()
     };
     let ui = ConsoleUi::new(true, a.quiet || a.json);
-    let report = app::locate(&req, &ui)?;
+    let report = app::locate(&req, &ui);
+    ui.close();
+    let report = report?;
     if a.json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
