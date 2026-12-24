@@ -423,7 +423,7 @@ const CHECKS = {
   async "Engine only follows the note, and can be turned off"(b, base) {
     const p = await open(b, base);
     await go(p, base, "example-one-pass"); await p.waitForSelector("#only:not([hidden])");
-    await p.click("#only"); await p.click("#play"); await sleep(700);
+    await p.click("#only"); await p.click("#play"); await p.waitForFunction(() => globalThis.dopplerprint.player.t > 0.5); await sleep(300);
     const notes = () => p.evaluate(() => { const { player } = globalThis.dopplerprint; return { t: player.t, f: player.bands.slice(0, 2).map((x) => x[0].frequency.value), dry: player.dry.gain.value, tone: player.tone(player.t) }; });
     const n = await notes();
     assert.ok(n.t > 0.2 && n.dry === 0); assert.ok(Math.abs(n.f[0] - n.tone) < 1 && Math.abs(n.f[1] - 2 * n.tone) < 2, JSON.stringify(n)); assert.ok(n.tone > 75 && n.tone < 105, `lowest note ${n.tone}`);
@@ -465,7 +465,8 @@ const CHECKS = {
       { outside: { "s3.amazonaws.com": async (u) => { const [z, x] = u.pathname.split("/").slice(-3).map((n) => parseInt(n)), lng = (x + 0.5) / 2 ** z * 360 - 180; if (z < 9) return asked++ ? null : ground(300); if (lng > -81.7) await gate; return ground(lng > -81.7 ? 500 : 300); } } });
     // Coarse tiles would hold both places, so there are none here.
     const now = () => p.evaluate(() => { const { map } = globalThis.dopplerprint; return { up: map.scene.live?.at[2], land: map.landed, base: map.scene.base, label: document.querySelector("#hud dt").textContent, height: +document.querySelector("#hud dd").textContent.replace(/\D/g, "") }; });
-    const landed = () => p.waitForFunction(() => globalThis.dopplerprint.map.landed && document.querySelector("#hud dt").textContent === "Above ground", null, { timeout: 20000 });
+    const landed = async () => { try { await p.waitForFunction(() => globalThis.dopplerprint.map.landed && document.querySelector("#hud dt").textContent === "Above ground", null, { timeout: 20000 }); }
+      catch { throw new Error(`never landed: ${JSON.stringify(await p.evaluate(() => { const { map } = globalThis.dopplerprint, at = map.scene.origin; return { landed: map.landed, at, q: at && map.map.queryTerrainElevation(at), moving: map.map.isMoving(), in: at && map.map.getBounds().contains(at), loaded: map.map.isSourceLoaded("relief"), terrain: map.map.getTerrain(), label: document.querySelector("#hud dt").textContent }; }))}`); } };
     await go(p, base, `job-${ID}`); await landed();
     const one = await now(); assert.ok(Math.abs(one.up - 300 - one.height) < 6, JSON.stringify(one));
     let release; gate = new Promise((r) => { release = r; });
