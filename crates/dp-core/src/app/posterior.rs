@@ -169,6 +169,40 @@ fn hull(cells: &[Cell]) -> Vec<[f64; 2]> {
 mod tests {
     use super::*;
 
+    /// Two spots of one flight 2 km apart on a 200 m grid, the second `gap` points behind.
+    fn mirrored(gap: f64, turned: bool) -> Posterior {
+        let at = Cell { ix: -10_000, iy: 10_000, step_m: 200 };
+        let cand = |dx: i32, dy: i32, score: f64| {
+            let cell = Cell { ix: at.ix + dx, iy: at.iy + dy, ..at };
+            let (lat_deg, lon_deg) = albers::inverse(cell.center());
+            Candidate { cell, lat_deg, lon_deg, score, raw: score, clock: 0.0, track_ids: vec!["a".into()], events: Vec::new(), unexplained: 0, capped: false }
+        };
+        let mut ranked: Vec<Candidate> = (-15..=15).flat_map(|x| (-15..=15).map(move |y| (x, y))).map(|(x, y)| {
+            let peak = |x0: i32, top: f64| top - 8.0 * f64::from((x - x0).pow(2) + y * y).sqrt();
+            cand(x, y, peak(-5, 60.0).max(peak(5, 60.0 - gap)).max(0.0))
+        }).collect();
+        ranked.sort_by(|a, b| b.score.total_cmp(&a.score));
+        let (lat_deg, lon_deg) = albers::inverse(at.center());
+        posterior(&ranked, &Region { lat_deg, lon_deg, radius_m: 4000.0 }, 200, 1, turned).unwrap().0
+    }
+
+    #[test]
+    fn a_turn_settles_the_side_only_when_the_mirror_is_ruled_out() {
+        assert!(!mirrored(30.0, false).side_resolved, "a straight pass never tells the side");
+        assert!(mirrored(30.0, true).side_resolved);
+        let p = mirrored(0.5, true);
+        assert!(p.modes.iter().any(|m| m.mirror) && !p.side_resolved, "{p:?}");
+    }
+
+    #[test]
+    fn says_what_the_region_rests_on() {
+        for turned in [false, true] {
+            let p = mirrored(30.0, turned);
+            let row = if turned { calibration::get().turning() } else { calibration::get().stratum(1) }.unwrap();
+            assert_eq!((p.cases, p.calibrated, p.hpd_mass), (row.n, row.n > 0, row.q_hat_at(NOMINAL).unwrap()));
+        }
+    }
+
     #[test]
     fn hull_of_a_block_is_its_square() {
         let cells: Vec<Cell> = (0..2).flat_map(|i| (0..2).map(move |j| Cell { ix: i, iy: j, step_m: 100 })).collect();
