@@ -57,7 +57,7 @@ impl SearchResult {
 
     /// No cell beats the all-unexplained null, so no location should be reported.
     pub fn abstains(&self) -> bool {
-        self.null_score.is_some_and(|n| self.ranked.first().is_none_or(|b| b.score <= n))
+        self.null_score.is_some_and(|n| self.ranked.first().is_none_or(|b| b.score.partial_cmp(&n) != Some(std::cmp::Ordering::Greater)))
     }
 }
 

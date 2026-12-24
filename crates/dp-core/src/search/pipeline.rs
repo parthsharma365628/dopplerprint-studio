@@ -333,6 +333,9 @@ fn best_candidate(
     for (h, js) in pl.hyps.iter().zip(scores) {
         let Some(js) = js else { continue };
         let score = js.total - h.penalty(&p.assoc, per_nat);
+        if !score.is_finite() {
+            continue;
+        }
         if best.as_ref().is_none_or(|b| score > b.score) {
             best = Some(Candidate {
                 cell: pl.cell,
