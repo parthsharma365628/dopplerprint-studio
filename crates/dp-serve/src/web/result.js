@@ -1,7 +1,7 @@
 // The panel for one finished recording. Only status "found" is ever shown as an answer.
 import { h, copy, save } from "./dom.js";
 import { clock } from "./timeline.js";
-import { TIPS, ENGINE, confidenceText, metresText, areaText, coordText, sentence, secondsText } from "./explain.js";
+import { STATUS, TIPS, ENGINE, confidenceText, metresText, areaText, coordText, sentence, secondsText } from "./explain.js";
 
 const osm = (lat, lon) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=15/${lat}/${lon}`;
 const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
@@ -85,6 +85,22 @@ function details(r) {
     row("Recording started", r.clock?.start_utc), row("Searched around", r.area && `${r.area.label}, ${metresText(r.area.radius_km * 1000)} radius`),
     row("Passes heard", `${r.events_found}, ${r.events_used} used`), row("Flights compared", String(r.tracks_considered)), row("Spots tested", r.cells_scored?.toLocaleString()),
     row("Ground height", sentence(r.terrain)), row("Air", sentence(r.air)), row("Time taken", r.runtime_s ? secondsText(r.runtime_s) : null)));
+}
+
+/** The other searches made of the same recording, newest first. `apart(a, b)` is the distance in metres between two [lng, lat]. */
+export function others(job, jobs, apart) {
+  const mine = job.source || job.id, spot = (j) => (j.outcome?.status === "found" && j.outcome.summary?.best ? [j.outcome.summary.best.lon, j.outcome.summary.best.lat] : null);
+  const rest = jobs.filter((j) => j.id !== job.id && (j.source || j.id) === mine).sort((a, b) => b.attempt - a.attempt), here = spot(job);
+  if (!rest.length) return null;
+  const far = here ? rest.filter((j) => spot(j) && apart(here, spot(j)) > 1000) : [];
+  return h("section", { id: "others" }, h("h2", {}, "Other searches of this recording"),
+    far.length > 0 && h("p", { className: "note" }, "These searches put the recording in different places. At most one of them can be right."),
+    h("ul", { className: "list" }, rest.map((j) => {
+      const s = j.outcome?.status || j.state, at = spot(j);
+      return h("li", {}, h("a", { href: `#job-${j.id}` }, h("strong", {}, `Search ${j.attempt}`),
+        h("span", {}, [j.form.start && `Start ${j.form.start.replace("T", " ")}`, j.form.near && `near ${j.form.near}`].filter(Boolean).join(", ") || "No start time or place given"),
+        h("em", { className: `tag ${s}` }, STATUS[s] || s, at && here ? `, ${metresText(apart(here, at))} from this answer` : "")));
+    })));
 }
 
 const FROM = {

@@ -6,13 +6,15 @@ import { Timeline, clock } from "./timeline.js";
 import { Player } from "./player.js";
 import { fromEngine, fromFile } from "./spectrum.js";
 import { LocateForm } from "./form.js";
-import { resultPanel, answer, guess } from "./result.js";
+import { resultPanel, others, answer, guess } from "./result.js";
 import { howPage } from "./how.js";
 import { TraceView } from "./trace.js";
 import { Hud } from "./hud.js";
 import { Profile } from "./profile.js";
 import { library, spotOf } from "./library.js";
 import { still as picture, film, canFilm } from "./picture.js";
+import { cut } from "./trim.js";
+import { later } from "./when.js";
 import { prefs, applyTheme } from "./prefs.js";
 import { STAGES, coordText, metresText, heightText, sentence } from "./explain.js";
 
@@ -26,11 +28,11 @@ const phone = matchMedia("(max-width: 820px)");
 
 applyTheme();
 const map = new ChartMap($("map"));
-globalThis.dopplerprint = { map }; // for the browser checks
 const timeline = new Timeline($("spectrum"), $("scrub"));
 const profile = new Profile($("profile"));
 const hud = new Hud($("hud"));
 const player = new Player();
+globalThis.dopplerprint = { map, player }; // for the browser checks
 const form = new LocateForm();
 const tracer = new TraceView($("trace"));
 let engine = null;      // /api/info, or null when the page has no engine behind it
@@ -44,6 +46,7 @@ for (const x of [timeline, profile]) x.addEventListener("seek", (e) => player.se
 const normal = () => { player.loop = false; setSpeed(1); player.setSilent(false); };
 $("play").onclick = () => { if (player.loop && !player.playing) normal(); player.toggle(); };
 $("mute").onclick = () => player.setSilent(!player.silent);
+$("only").onclick = () => { player.engineOnly(!player.only); if (player.only && player.silent) player.setSilent(false); };
 $("speed").onchange = (e) => player.setSpeed(+e.target.value);
 $("zoom").onclick = () => { timeline.zoom = !timeline.zoom; $("zoom").setAttribute("aria-pressed", timeline.zoom); timeline.draw(); };
 const setSpeed = (x) => { player.setSpeed(x); $("speed").value = String(x); };
@@ -52,6 +55,7 @@ player.addEventListener("state", () => {
   $("play-icon").setAttribute("d", player.playing ? "M6 4h4v16H6zM14 4h4v16h-4z" : "M7 4v16l13-8z");
   $("play").setAttribute("aria-label", player.playing ? "Pause" : "Play"); $("play").disabled = !player.dur; $("zoom").hidden = !timeline.events.length || !$("profile").hidden;
   $("mute").hidden = !player.has; $("mute").textContent = player.silent ? "Sound off" : "Sound on"; $("mute").setAttribute("aria-pressed", player.silent);
+  $("only").hidden = !player.has || !player.tone; $("only").setAttribute("aria-pressed", player.only);
 });
 let drawn = 0;
 player.addEventListener("tick", () => {
@@ -133,7 +137,19 @@ async function show(data) {
   const dur = r?.duration_s || spec?.t1 || 0;
   timeline.load({ spec, events, duration: dur });
   player.load(data.blob || null, dur);
+  player.tone = toneOf(events); player.emit("state");
   chart(); dock();
+}
+/** The engine's lowest note over time, from the fitted curves: that of the nearest curve in time. */
+function toneOf(events) {
+  const c = events.map((e) => e.curve && { fit: e.curve.fit, k: e.curve.harmonic || 1 }).filter((x) => x?.fit?.length > 1);
+  if (!c.length) return null;
+  const away = ({ fit }, t) => Math.max(0, fit[0][0] - t, t - fit.at(-1)[0]);
+  return (t) => {
+    const { fit, k } = c.reduce((a, b) => (away(b, t) < away(a, t) ? b : a)), i = fit.findIndex((p) => p[0] >= t);
+    if (i <= 0) return fit[i < 0 ? fit.length - 1 : 0][1] / k;
+    const [a, b] = [fit[i - 1], fit[i]]; return (a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0] || 1)) / k;
+  };
 }
 const regions = () => (cur.geojson?.features || []).filter((f) => f.properties.kind === "region" && f.properties.region !== "ellipse");
 function heat() { map.put("heat", cur?.geojson ? heatCells(cur.geojson, window_, pass) : []); }
@@ -269,7 +285,7 @@ async function preview(blob, mine = route) {
     const spec = blob.size > DECODE_MAX ? null : await fromFile(blob, (k) => { if (!stale()) $("live").textContent = `Drawing the sound, ${Math.round(k * 100)}%`; });
     if (stale()) return;
     timeline.load({ spec, duration: spec?.t1 || 0 }); player.load(blob, spec?.t1 || 0);
-    if (form.file === blob && form.el.isConnected) form.saved(spec?.t1 || 0);
+    if (form.file === blob && form.el.isConnected) { form.saved(spec?.t1 || 0); form.offer(!!spec && spec.t1 > 20); }
     $("live").textContent = spec ? "Lines that step down from left to right are aircraft going by." : "Too long to preview here. It can still be located.";
   } catch {
     if (!stale()) $("live").textContent = "This browser can't preview that format. The engine may still read it.";
@@ -277,16 +293,23 @@ async function preview(blob, mine = route) {
 }
 
 form.addEventListener("file", (e) => preview(e.detail));
+form.addEventListener("part", ({ detail: on }) => {
+  timeline.part = null;
+  if (on) { timeline.part = [timeline.dur * 0.2, timeline.dur * 0.8]; form.part(timeline.part); if (phone.matches) $("dock").scrollIntoView({ block: "end" }); }
+  timeline.draw();
+});
+timeline.addEventListener("part", ({ detail: p }) => { if (form.el.isConnected) form.part(p); });
 form.addEventListener("pickarea", () => { map.set({ picking: true }); toast("Click the map where the recording was made"); if (phone.matches) $("stage").scrollIntoView(); });
 form.addEventListener("area", ({ detail: { center, km } }) => {
   if (!form.el.isConnected) return;
   map.area(center, km * 1000);
   if (center) map.fit([[center[0] - km / 85, center[1] - km / 111], [center[0] + km / 85, center[1] + km / 111]], 50, 13);
 });
-form.addEventListener("locate", async ({ detail: { file, reuse, form: f } }) => {
+form.addEventListener("locate", async ({ detail: { file, reuse, cut: part, form: f } }) => {
   if (!engine) { form.error("There is no engine behind this page. See the note below."); return; }
-  form.busy(file ? "Uploading…" : "Starting…");
+  form.busy(part ? "Cutting…" : file ? "Uploading…" : "Starting…");
   try {
+    if (part) { file = await cut(file, ...part); f = { ...f, start: later(f.start, part[0]) }; form.busy("Uploading…"); }
     const job = file ? await api.upload(file, f, (k) => { $("upload").value = k; }) : await api.rerun(reuse, f);
     form.file = null; form.reuse = job.id;
     location.hash = `job-${job.id}`;
@@ -342,6 +365,7 @@ async function finish(job, mine) {
   if (mine !== route) return;
   const ready = show({ ...data, blob, job, id: job.id, title: job.file_name });
   panel(data.missing.length > 0 && h("p", { className: "note", role: "status" }, `Some of this result couldn't be read: ${data.missing.join(", ")}. Run it again to rebuild ${data.missing.length > 1 ? "them" : "it"}.`), resultPanel(cur, actions(job)));
+  api.jobs().then((all) => { const o = mine === route && others(job, all, distance); if (o) $("panel").lastElementChild.previousElementSibling.before(o); }).catch(() => {});
   await ready;
 }
 
@@ -465,7 +489,7 @@ const TOOLS = {
       canFly && canFilm() && [h("p", {}, "Or film the flyover from here on, at the speed you play it. Choose a camera first."),
         h("button", { type: "button", id: "film", onclick: run(async () => {
           if (filming) { await stopFilm(); return; }
-          filming = film(map, words, name, player.sounding ? player.audio : null); player.loop = false; player.play(); TOOLS.save();
+          filming = film(map, words, name, player.stream()); player.loop = false; player.play(); TOOLS.save();
         }) }, filming ? "Stop and save the film" : "Film the flyover"), filming && h("p", { id: "film-on", role: "status" }, "Filming. It stops by itself at the end.")]);
   },
 };

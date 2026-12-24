@@ -18,6 +18,9 @@
 | Try a spot | Drag a pin to see the pitch a microphone there would have heard |
 | Measure | Distance from the answer to a known spot |
 | My recordings | Search and filter; every located recording is a dot on the map |
+| Use only part of it | On Locate: drag the two edges on the picture of the sound. The browser cuts the recording and moves the start time along, then uploads only that part |
+| Engine only | Plays just the engine's traced note and its overtones, with other sounds filtered out |
+| Other searches | On a result: every search of the same recording, with a warning when their answers are over 1 km apart |
 | Save | The view as a picture, or the flyover as a film with its sound, both with the map credits |
 | Settings | Metric or US units, day or night colours, keyboard shortcuts. Kept in the browser |
 | Examples | Three bundled results that work with no data and no internet |
@@ -110,5 +113,6 @@ ffmpeg). They use a real logged flight (adsb.lol, ODbL) and simulated engine sou
 
 ## Bundled third-party files
 
-MapLibre GL JS (BSD-3-Clause) and Barlow (OFL) are in `web/vendor` with their licences. `samples/basemap.json` is from
+MapLibre GL JS (BSD-3-Clause) and Barlow (OFL) are in `web/vendor` with their licences. The WAV writer in `web/trim.js` is
+cut down from audiobuffer-to-wav (MIT), whose licence is there too. `samples/basemap.json` is from
 Overture Maps, © OpenStreetMap contributors (ODbL). `samples/states.json` is from us-atlas (US Census, public domain).

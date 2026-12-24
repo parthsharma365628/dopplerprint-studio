@@ -25,18 +25,21 @@ export function tint(spec) {
 export class Timeline extends EventTarget {
   constructor(canvas, slider) {
     super();
-    Object.assign(this, { canvas, slider, spec: null, events: [], extra: null, t: 0, dur: 0, zoom: false, hover: null });
+    Object.assign(this, { canvas, slider, spec: null, events: [], extra: null, t: 0, dur: 0, zoom: false, hover: null, part: null });
     new ResizeObserver(() => this.draw()).observe(canvas);
     const at = (e) => this.timeAt(e.offsetX);
-    canvas.addEventListener("pointerdown", (e) => { if (!this.dur) return; canvas.setPointerCapture(e.pointerId); this.drag = true; this.seek(at(e)); });
-    canvas.addEventListener("pointermove", (e) => { if (this.drag) this.seek(at(e)); this.hover = [e.offsetX, e.offsetY]; this.draw(); });
-    canvas.addEventListener("pointerup", () => { this.drag = false; });
+    /** The edge of the chosen part under the pointer: 0, 1 or null. */
+    const edge = (e) => { const d = this.part?.map((t) => Math.abs(this.X(t) - e.offsetX)); return !d || Math.min(...d) > 14 ? null : d[0] < d[1] ? 0 : 1; };
+    canvas.addEventListener("pointerdown", (e) => { if (!this.dur) return; canvas.setPointerCapture(e.pointerId); this.edge = edge(e); if (this.edge !== null) return; this.drag = true; this.seek(at(e)); });
+    canvas.addEventListener("pointermove", (e) => { if (this.edge != null) this.move(this.edge, at(e)); else if (this.drag) this.seek(at(e));
+      canvas.style.setProperty("cursor", this.edge != null || edge(e) !== null ? "ew-resize" : ""); this.hover = [e.offsetX, e.offsetY]; this.draw(); });
+    canvas.addEventListener("pointerup", () => { this.drag = false; this.edge = null; });
     canvas.addEventListener("pointerleave", () => { this.hover = null; this.draw(); });
     slider.addEventListener("input", () => this.seek(+slider.value));
   }
 
   load({ spec = null, events = [], duration = 0 }) {
-    Object.assign(this, { spec, events, extra: null, dur: duration || spec?.t1 || 0, t: 0 });
+    Object.assign(this, { spec, events, extra: null, part: null, dur: duration || spec?.t1 || 0, t: 0 });
     this.slider.max = this.dur; this.slider.disabled = !this.dur;
     this.at(0);
   }
@@ -48,6 +51,13 @@ export class Timeline extends EventTarget {
     return f.length ? [Math.max(lo, Math.min(...f) * 0.86), Math.min(hi, Math.max(...f) * 1.16)] : [lo, hi];
   }
 
+  /** Moves one edge of the chosen part, keeping at least 10 s. */
+  move(i, t) {
+    const [a, b] = this.part, gap = Math.min(10, this.dur);
+    this.part = i ? [a, Math.max(a + gap, Math.min(this.dur, t))] : [Math.min(b - gap, Math.max(0, t)), b];
+    this.dispatchEvent(new CustomEvent("part", { detail: this.part })); this.draw();
+  }
+  X(t) { return LEFT + t / (this.dur || 1) * (this.size()[0] - LEFT); }
   size() { return [this.canvas.clientWidth, this.canvas.clientHeight]; }
   timeAt(x) { return Math.max(0, Math.min(this.dur, (x - LEFT) / (this.size()[0] - LEFT) * this.dur)); }
   seek(t) { this.dispatchEvent(new CustomEvent("seek", { detail: t })); }
@@ -81,6 +91,11 @@ export class Timeline extends EventTarget {
     }
     if (this.extra) { line(this.extra, css("--panel"), 5); line(this.extra, css("--blue"), 2.4, [6, 4]); }
     g.restore();
+    if (this.part) {
+      const [a, b] = this.part.map(X);
+      g.fillStyle = css("--panel"); g.globalAlpha = 0.78; g.fillRect(LEFT, 0, a - LEFT, h); g.fillRect(b, 0, W - b, h); g.globalAlpha = 1;
+      g.fillStyle = css("--magenta"); for (const x of [a, b]) { g.fillRect(x - 1.5, 0, 3, h); g.beginPath(); g.roundRect(x - 5, h / 2 - 16, 10, 32, 3); g.fill(); }
+    }
     g.font = "500 13px Barlow, sans-serif"; g.fillStyle = css("--ink"); g.textBaseline = "middle"; g.textAlign = "right";
     const ticks = this.zoom && hi / lo < 3 ? Array.from({ length: 4 }, (_, i) => Math.round(lo * (hi / lo) ** ((i + 0.5) / 4))) : [50, 100, 200, 400, 800];
     for (const f of ticks) if (f > lo && f < hi && Y(f) > 9 && Y(f) < h - 6) g.fillText(`${f} Hz`, LEFT - 7, Y(f));

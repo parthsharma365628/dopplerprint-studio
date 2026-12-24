@@ -38,6 +38,12 @@ export function toIso(value, zone) {
   return `${y}-${mo}-${d}T${h}:${mi}:${s}${offsetText(off)}`;
 }
 
+/** An ISO time from toIso moved on by some seconds, in the same offset. */
+export function later(iso, seconds) {
+  const m = /([+-])(\d{2}):(\d{2})$/.exec(iso), off = (m[1] === "-" ? -1 : 1) * (60 * +m[2] + +m[3]) * 60000;
+  return new Date(Math.round((Date.parse(iso) + seconds * 1000) / 1000) * 1000 + off).toISOString().slice(0, 19) + m[0];
+}
+
 export function utcText(iso) {
   const t = Date.parse(iso);
   return Number.isNaN(t) ? "" : new Date(t).toISOString().replace("T", " ").slice(0, 19) + " UTC";
