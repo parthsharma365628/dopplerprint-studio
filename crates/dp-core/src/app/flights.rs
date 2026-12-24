@@ -21,7 +21,7 @@ use super::ui::Ui;
 use super::when::parse_start;
 use super::LocateRequest;
 use crate::adsb::heatmap::{self, Bbox};
-use crate::adsb::partial::{Layout, RangeRead, parallel, read_traces};
+use crate::adsb::partial::{Layout, OverBudget, RangeRead, parallel, read_traces};
 use crate::adsb::{IngestOptions, TrackQuery, ingest_day, load_tracks};
 use crate::track::Track;
 
@@ -415,8 +415,19 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
             continue;
         }
         let layout = pool.layout(remote.size).unwrap_or(layout);
-        fetch_pool(cache, d, &remote, (pool, layout), &Near { spans: &todo, ..*near }, ui)
-            .with_context(|| format!("fetching the flights nearby for {d}"))?;
+        // What is left once the store, about half the size of the tracks, has grown too.
+        let budget = (limit.saturating_sub(cache.size_bytes()) as f64 / 1.5) as u64;
+        fetch_pool(cache, d, &remote, (pool, layout), &Near { spans: &todo, ..*near }, budget, ui).map_err(|e| {
+            if e.is::<OverBudget>() {
+                return NeedsInput(format!(
+                    "The flights nearby on {d} are too many for the cache limit of {:.0} GB; raise --max-cache-gb, choose a smaller area, or free space in {}.",
+                    o.max_cache_gb,
+                    cache.root.display()
+                ))
+                .into();
+            }
+            e.context(format!("fetching the flights nearby for {d}"))
+        })?;
         total += remote.read.load(Ordering::Relaxed);
     }
     Ok(Some(total))
@@ -445,7 +456,7 @@ fn heat_bytes(l: &Layout, date: &str, spans: &[(f64, f64)]) -> u64 {
     hours.iter().filter_map(|h| l.heatmap(*h)).map(|h| h.1).sum()
 }
 
-fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout): (Pool, Layout), near: &Near, ui: &dyn Ui) -> Result<()> {
+fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout): (Pool, Layout), near: &Near, budget: u64, ui: &dyn Ui) -> Result<()> {
     let Near { bbox: b, max_alt_m, spans } = *near;
     std::fs::create_dir_all(pool.traces()).with_context(|| format!("creating {}", pool.traces().display()))?;
     let looked = padded(spans);
@@ -478,7 +489,7 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
         let dir = pool.traces();
         let save = |name: &str, bytes: &[u8]| write_whole(&dir.join(name), bytes);
         let est = 2_000_000 * new.len() as u64;
-        absent = read_traces(remote, &layout, &new, http::MAX_PARALLEL, &save, &mut share(est, format!("flight data, {date}, their tracks")))?.len();
+        absent = read_traces(remote, &layout, &new, http::MAX_PARALLEL, budget, &save, &mut share(est, format!("flight data, {date}, their tracks")))?.len();
     }
     if absent * 10 > ids.len().max(10) {
         bail!("{absent} of the {} aircraft nearby have no track in the archive", ids.len());
