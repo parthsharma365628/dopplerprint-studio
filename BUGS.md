@@ -590,6 +590,10 @@ soften the claim (see BUG-20261225-24).
   another is opened, and 0 m is believed only once ground tiles have been quiet for two seconds. Proof: `node
   tools/web_checks.js BUG-20261225-11` opens a place 300 m high and then one 500 m high, with the second's tiles
   held back: the label says sea level until they arrive, then the height is right.
+- Update 2026-12-25 03:41 IST (Claude): the check above failed in full runs, for a real reason. Two seconds without new
+  tiles does not mean they are drawn: on a slow computer 0 m was still taken for the ground for a moment. Now 0 m counts
+  only once the map reports that everything is drawn and no height tile failed. Proof: the same check passes three times
+  in parallel with six others, where it failed before, and `node tools/web_checks.js` passes in full (43 of 43).
 
 ### BUG-20261225-12 (P2, PR #6) — Relief mending flattens legitimate minority terrain
 - Status: RESOLVED

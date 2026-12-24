@@ -17,8 +17,8 @@ async function call(path, options = {}) {
 const job = (id) => `/api/jobs/${encodeURIComponent(id)}`;
 
 export const info = () => call("/api/info");
-/** The newest recordings, without their files, and how many there are in all: {jobs, total}. */
-export const jobs = () => call("/api/jobs");
+/** The newest recordings, without their files, and how many there are in all: {jobs, total}. With `before`, the ones older than that recording. */
+export const jobs = (before) => call(`/api/jobs${before ? `?before=${encodeURIComponent(before)}` : ""}`);
 export const getJob = (id) => call(job(id));
 export const remove = (id) => call(job(id), { method: "DELETE" });
 const post = (path, body) => call(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
