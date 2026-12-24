@@ -13,6 +13,7 @@ import { Hud } from "./hud.js";
 import { Profile } from "./profile.js";
 import { library, spotOf } from "./library.js";
 import { still as picture, film, canFilm } from "./picture.js";
+import { comparison } from "./compare.js";
 import { cut } from "./trim.js";
 import { later } from "./when.js";
 import { prefs, applyTheme } from "./prefs.js";
@@ -223,6 +224,11 @@ const actions = (job) => ({
   go: (p) => map.map.easeTo({ center: p, zoom: Math.max(14, map.map.getZoom()) }),
   considered,
   again: () => { location.hash = `again-${job.id}`; },
+  engine: (name) => { swap = name; location.hash = `again-${job.id}`; },
+  compare: () => comparison({ at: cur.mic, rings: regions().flatMap((f) => (f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates)) }, (other, name) => {
+    if (other?.at && cur.mic && !map.map.getBounds().contains(other.at)) { cur.framed = false; map.fit([cur.mic, other.at], phone.matches ? 40 : { top: 110, bottom: 60, left: 60, right: 270 }); }
+    map.pin("other", "other", other?.at || null, { label: name }); map.put("other", (other?.rings || []).map((r) => ({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: r } })));
+  }, cur.compared ??= {}),
   remove: () => confirmRemove(job),
 });
 
@@ -266,13 +272,14 @@ async function example(id, mine) {
   await ready;
 }
 
+let swap = null;         // engine to choose once the form is filled in again
 function newForm(mine, job) {
   empty(); timeline.load({}); player.load(null, 0);
   map.set({ showCoverage: true, picking: false });
   panel(form.el, !engine && h("p", { className: "note" }, "This page has no engine behind it, so it can show your recording but not locate it. Build it from the project's repository, run ", h("code", {}, "dopplerprint serve --open"), " and use the page that opens."));
   form.mounted();
   if (!job && form.reuse && !form.file) form.forget();
-  if (job) { form.fill(job); api.audioBlob(job.audio_url).then((b) => mine === route && preview(b, mine)).catch(() => {}); }
+  if (job) { form.fill(job); if (swap) form.use(swap); swap = null; api.audioBlob(job.audio_url).then((b) => mine === route && preview(b, mine)).catch(() => {}); }
   else if (form.file) preview(form.file, mine);
   else if (!form.reuse) form.need([]);
   form.area();

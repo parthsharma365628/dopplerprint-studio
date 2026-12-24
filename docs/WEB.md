@@ -47,6 +47,13 @@ older field in the last column.
 
 `passes_from` says who chose the curves: `engine`, `tuned` (settings were changed) or `edited` (picked or drawn by hand).
 
+## Comparing answers
+
+"Get a second opinion" on a result does two things. It searches the recording again with the other engine, and it compares
+the answer with one from another program or a known spot (`compare.js`): coordinates, JSON or GeoJSON, read in the page and
+sent nowhere. The verdict is agree, disagree or can't tell, from whether each spot lies in the other's region. Other
+programs' confidence is never shown, because it isn't comparable, and an import that is not an answer gets no place on the map.
+
 ## The 3D view
 
 `scene.js` is a MapLibre custom layer in plain WebGL 2, with no extra library. Positions are metres east, north and up

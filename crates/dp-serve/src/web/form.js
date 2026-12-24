@@ -149,6 +149,8 @@ export class LocateForm extends EventTarget {
     this.need(job.outcome?.needs || []);
     this.hints(); this.area();
   }
+  /** Sets the engine and shows where that is chosen. */
+  use(name) { $("method").value = name === "standard" ? "" : name; $("f-more").open = true; this.hints(); $("submit").focus(); }
   need(fields) {
     for (const k of ["start", "near"]) $(`f-${k}`).classList.toggle("need", fields.includes(k));
     if (fields[0]) $(fields[0])?.focus();
