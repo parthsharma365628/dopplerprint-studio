@@ -74,7 +74,7 @@ fn truth_heading_en(c: &Posed, east: Vec3, north: Vec3) -> Option<(f64, f64)> {
     let v = c.tracks.iter().filter(|tr| same_flight(&tr.id, flight)).find_map(|tr| tr.state_at(t))?.vel;
     let (de, dn) = (v.dot(east), v.dot(north));
     let h = de.hypot(dn);
-    (h > 1.0).then(|| (de / h, dn / h))
+    (h > 1.0).then_some((de / h, dn / h))
 }
 
 #[cfg(test)]
