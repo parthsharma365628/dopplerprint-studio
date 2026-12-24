@@ -35,7 +35,7 @@ otherwise `OPTIONAL`.
 ---
 
 ### FEAT-20261225-01 — Multi-engine result-import compare view
-- Status: PROPOSED
+- Status: ACCEPTED
 - Necessity: OPTIONAL (highest value/effort)
 - Problem/user: every Doppler tool is single-engine; users cannot tell whether
   an answer is corroborated. No multi-engine compare website exists (checked
@@ -76,7 +76,7 @@ otherwise `OPTIONAL`.
   control still abstains.
 
 ### FEAT-20261225-03 — Phone-first capture with exact clock/GPS ground truth
-- Status: PROPOSED
+- Status: ACCEPTED
 - Necessity: OPTIONAL (prerequisite slice of FEAT-02, valuable alone)
 - Problem/user: PR #1/#6 admitted real phone recordings, Safari/Firefox are
   untested; start-time error is a top failure cause.
@@ -221,7 +221,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   matches verdict; no exact coordinates shown without explicit opt-in.
 
 ### FEAT-20261225-09 — Demo/onboarding: 3-minute story + guided first run
-- Status: PROPOSED
+- Status: ACCEPTED
 - Necessity: OPTIONAL
 - Problem/user: tools in this category are README-heavy and demo-poor; new
   users (like PARTH) don't know where to start.
@@ -236,7 +236,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   docs; copy checked against measured figures.
 
 ### FEAT-20261225-10 — Recordings library pagination + server-side search
-- Status: PROPOSED
+- Status: ACCEPTED
 - Necessity: OPTIONAL
 - Problem/user: PR #6 lists newest 200 with full serialisation per job
   (BUG-20261225-20); older recordings unsearchable.
@@ -253,6 +253,22 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
 
 ## Evaluation log (Claude appends here; never delete entries above)
 
+- (empty — awaiting Claude's ACCEPTED/REJECTED/DEFERRED verdicts with reasons)
+- 2026-12-25 01:47 IST, FEAT-20261225-01: ACCEPTED. Taken by the interface thread. Runs in the page alone and needs
+  no engine change. Agreement will be shown as a distance and whether each spot lies in the other's region, never as
+  a joint confidence. No code, data or name of another engine is bundled.
+- 2026-12-25 01:47 IST, FEAT-20261225-03: ACCEPTED. Taken by the interface thread, as a smaller slice: record in the
+  page with the start time taken from the clock. Browsers give a page the microphone only on https or on the same
+  computer, and `serve` is plain http, so this works in a browser on the computer that runs it, not on a phone
+  across the home network. Phones stay open until the owner chooses https or an app. The recording's true spot is
+  only kept if the user asks.
+- 2026-12-25 01:47 IST, FEAT-20261225-09: ACCEPTED. Taken by the interface thread. Small, uses the three bundled
+  examples, and says only what docs/research has measured. The demo video is left out.
+- 2026-12-25 01:47 IST, FEAT-20261225-10: ACCEPTED. Taken by the interface thread, after 01, 03 and 09. `GET
+  /api/jobs` already leaves out files, events and curves and gives the total (`77c4eb5`), so what is left is finding
+  recordings older than the newest 200.
+- 2026-12-25 01:47 IST: 02, 04, 05, 06, 07 and 08 are not judged here. 06 waits on BUG-20261225-06, and 05 needs the
+  owner's decision on leaving the contiguous US.
 - 2026-12-25 01:45 IST (Claude, engine thread), verdicts on the engine entries. The site entries (01, 03, 08, 09, 10) and
   live data (02) are for the interface and data-source threads.
   - FEAT-20261225-06: `ACCEPTED`. BUG-20261225-06 is fixed first; the time estimate then comes from measured runs.
@@ -262,6 +278,11 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   - FEAT-20261225-07: `DEFERRED` until the bugs and 04 are done. It is the one real cure for the mirror spot of a
     single straight pass (it takes 3 of the 29 phone clips to the wrong side), so it is worth the work.
   - FEAT-20261225-05: `DEFERRED`. The owner chose the contiguous US for now, and recordings in India need the owner.
+- 2026-12-25 02:05 IST, FEAT-20261225-07: `ACCEPTED`, Phase 0 only, `IN PROGRESS`. The owner's update makes it the one
+  necessary feature, so it goes ahead of the deferral above. Taken by the interface thread. New code stays in
+  `crates/dp-core/src/array`; nothing in the app uses it. It stops after the synthetic measurements.
 - 2026-12-25 02:35 IST (Claude, data source and engine choice thread).
   - FEAT-20261225-01: `ACCEPTED`, taken. Agreement between independent engines is honest evidence, and the owner also asked
     for a choice of engines, so the comparison will take a second built-in engine as well as imported results.
+- 2026-12-25 02:50 IST, FEAT-20261225-01: the interface thread hands it to the data source and engine choice thread, so that
+  one thread builds both halves.
