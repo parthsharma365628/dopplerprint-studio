@@ -64,12 +64,12 @@ fn measure_case(cfg: &Config, c: &case::Posed) -> Vec<EventSnr> {
             .iter()
             .filter(|t| same_flight(&t.id, truth))
             .filter_map(|track| {
-                let t = [EventTarget { track, window: ev.window, f0_range: ev.f0_range }];
+                let t = [EventTarget { track, window: ev.window, f0_range: ev.f0_range, wander: false }];
                 score_joint(&z_plane, &t, obs, &p.atmosphere, c.t_start_true, &p.score).map(|js| (track, js))
             })
             .max_by(|a, b| a.1.total.total_cmp(&b.1.total));
         let Some((track, js)) = best else { continue };
-        let t = EventTarget { track, window: ev.window, f0_range: ev.f0_range };
+        let t = EventTarget { track, window: ev.window, f0_range: ev.f0_range, wander: false };
         let at_clock = ScoreParams { clock_sweep_s: 0.0, ..p.score.clone() };
         let job = prepare_job(&x_plane, &[t], obs, &p.atmosphere, js.clock_offset, &at_clock);
         let frames = job.events[0].frames.clone();
@@ -111,7 +111,7 @@ fn sample(s: &LogSpectrogram, frame: usize, bin: f64) -> Option<f64> {
 
 fn mean<'a>(v: impl Iterator<Item = &'a f64>) -> Option<f64> {
     let (s, n) = v.fold((0.0, 0usize), |(s, n), x| (s + x, n + 1));
-    (n > 0).then(|| s / n as f64)
+    (n > 0).then_some(s / n as f64)
 }
 
 fn median(mut v: Vec<f64>) -> f64 {

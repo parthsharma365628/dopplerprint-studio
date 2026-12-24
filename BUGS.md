@@ -271,6 +271,17 @@ P3 = narrow/conditional or cosmetic-but-wrong.
 - Update 2026-12-23 21:29 IST (Claude): fixed in `95dcba8`. The site and README now give the
   answered count as well as the correct count. Proof: read against section 4.2 of the paper.
 
+### BUG-20261224-01 (P1) — Turning flights: blank edge in the heatmap, true spot left out
+- Status: RESOLVED
+- Reported by the user with a screenshot of `two-passes.mp3` on 2026-12-24: the heatmap ends in a straight, sharp edge.
+- Evidence: the answer was 269 m from the true spot (40.503, -83.201), which lay in the blank part, outside the 90%
+  region. `plan_cell` (`search/pipeline.rs`) took only a flight's nearest approach. On a looping flight that jumps
+  from one leg to another partway across the map; past the jump no pairing passed the gates and cells were dropped.
+  Discovery had also cut one continuous tone into three "passes" with wrong times and distances.
+- Update 2026-12-25 00:55 IST (Claude): fixed in PR #5 (`270ba11`). The answer is now about 20 m off, inside a 0.2 km²
+  region. Proof: `locates_a_turning_flight` (`tests/app_locate.rs`), the tests in `search/path.rs`, and the measurements in
+  `docs/research/turning_flights_2026-12-24.md`.
+
 ---
 
 ## Needs verification (not counted as bugs)

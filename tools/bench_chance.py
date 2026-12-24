@@ -3,12 +3,16 @@
 Each case takes one propeller aircraft or helicopter pass from an ingested ADS-B day, puts a microphone near its
 track, renders the sound (`dopplerprint sim`) and runs `locate` against the whole real day. The wrong-time run
 claims a start 100-200 min off, so any location it returns is false. Traffic is real, sound is not: this tests
-the chance check, not detection in real noise.
+the chance check, not detection in real noise. `--clips` searches real phone recordings instead.
+
+`--rises 0.06` keeps flights heard to climb in pitch again (turning back), `--turning` those that change heading;
+`--jitter`, `--step` and `--wind` make the engine note wander, change once and the air move.
 
 usage: python3 bench_chance.py BIN CACHE DATE OUT_DIR [--n 30] [--jobs 2] [--seed 1]   (needs numpy, pyarrow)
 Prints a summary and writes OUT_DIR/results.jsonl; finished runs are reused.
 """
 import argparse
+import csv
 import datetime as dt
 import json
 import math
@@ -42,7 +46,7 @@ def geoid():
     return at
 
 
-def pick(day_dir, day0, n, seed):
+def pick(day_dir, day0, n, seed, turning=0.0, rises=0.0):
     """n passes: low, moving, densely logged, 15-23 h UTC (daytime in the US)."""
     rng = random.Random(seed)
     segs = []
@@ -75,11 +79,23 @@ def pick(day_dir, day0, n, seed):
         v = math.hypot(ve, vn)
         if not 35 < v < 110:
             continue
+        if turning:
+            hd = np.unwrap(np.arctan2(np.array(p["ve_cms"])[k], np.array(p["vn_cms"])[k]))
+            w = (t[k] > mid - DUR / 2) & (t[k] < mid + DUR / 2)
+            if w.sum() < 10 or math.degrees(np.ptp(hd[w])) < turning:
+                continue
         off = rng.choice([-1, 1]) * rng.uniform(300, 1200)
         mlon = 111_320 * math.cos(math.radians(lat[i]))
         o = (float(lat[i]) + off * ve / v / 111_132, float(lon[i]) - off * vn / v / mlon)
         h = und(*o)
         start = mid - DUR / 2 + rng.uniform(-10, 10)
+        if rises:
+            q = np.stack([(lon - o[1]) * mlon, (lat - o[0]) * 111_132, alt - h])
+            g = np.arange(start, start + DUR, 1.0)
+            r = np.linalg.norm([np.interp(g, tk, x) for x in q], axis=0)
+            f = -np.gradient(np.convolve(np.pad(r, 2, "edge"), np.ones(5) / 5, "valid")) / 343
+            if (f - np.minimum.accumulate(f)).max() < rises:
+                continue
         pts = [[round(float(a) - start, 3), round(float(y - o[1]) * mlon, 2), round(float(x - o[0]) * 111_132, 2), round(float(z) - h, 2)]
                for a, x, y, z in zip(tk, lat, lon, alt)]
         seen.add(s["icao"])
@@ -88,6 +104,21 @@ def pick(day_dir, day0, n, seed):
         out.append(dict(id=f"c{len(out):03}", icao=s["icao"], lat=o[0], lon=o[1], h=h, start=start, pts=pts, ang=ang, d=d,
                         wrong_s=sign * rng.uniform(100, 200) * 60, f0=rng.uniform(75, 140), snr=rng.uniform(14, 24),
                         c=rng.uniform(337, 349), amp=0.5, seed=rng.randrange(1 << 30)))
+    return out
+
+
+def clips(path, date, seed):
+    """Real phone clips of DATE from zenodo.org/records/24075029 (its CSV beside the unzipped raw_flight_data/)."""
+    rng, out = random.Random(seed), []
+    for r in csv.DictReader(open(path)):
+        if not r["audio_start_utc"].startswith(date):
+            continue
+        wav = next(Path(path).parent.rglob(r["audio_file"]))
+        start = dt.datetime.fromisoformat(r["audio_start_utc"].replace("Z", "+00:00"))
+        sign = 1 if start.hour < 19 else -1  # stay inside the ingested day
+        out.append(dict(id=r["case"], wav=wav, lat=float(r["observer_lat"]), lon=float(r["observer_lon"]), ang=rng.uniform(0, 2 * math.pi),
+                        start=start.timestamp(), d=rng.uniform(0, 1),
+                        wrong_s=sign * rng.uniform(100, 200) * 60, reg=r["case"].split("_")[0]))
     return out
 
 
@@ -103,7 +134,7 @@ h_ell_m = {c['h']}
 mic_height_m = 1.5
 [atmosphere]
 c = {c['c']}
-wind_enu = [0.0, 0.0, 0.0]
+wind_enu = {c['wind']}
 [ground]
 reflection = 0.6
 [noise]
@@ -119,7 +150,7 @@ amplitude = {c['amp']}
 [aircraft.source]
 f0 = {c['f0']}
 harmonics = [1.0, 0.6, 0.4]
-jitter_frac = 0.001
+jitter_frac = {c['jitter']}\n{c['step']}
 [aircraft.waypoints]
 points = {c['pts']}
 """
@@ -130,23 +161,40 @@ def km(a, b, c, d):
 
 
 def main():
+    global DUR
     ap = argparse.ArgumentParser()
     for x in ("bin", "cache", "date", "out"):
         ap.add_argument(x)
+    ap.add_argument("--clips", help="final_results_40_cases.csv of the Livermore phone recordings, instead of synthetic sound")
     ap.add_argument("--setups", default="tight,rough")
     ap.add_argument("--arms", default="right,wrong")
+    ap.add_argument("--dur", type=float, default=DUR, help="seconds of synthetic sound")
+    ap.add_argument("--turning", type=float, default=0.0, help="keep only flights turning at least this many degrees while recorded")
+    ap.add_argument("--jitter", type=float, default=0.001, help="RMS wander of the engine note, as a share of it")
+    ap.add_argument("--step", type=float, default=0.0, help="one change of the engine note up or down by this share")
+    ap.add_argument("--wind", type=float, default=0.0, help="strongest wind (m/s), which the search is not told")
+    ap.add_argument("--rises", type=float, default=0.0, help="keep only flights whose heard pitch climbs again by at least this share")
     ap.add_argument("--n", type=int, default=30)
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--seed", type=int, default=1)
     a = ap.parse_args()
+    DUR = a.dur
     setups, arms = a.setups.split(","), a.arms.split(",")
     out, day0 = Path(a.out), dt.datetime.fromisoformat(a.date + "T00:00:00+00:00").timestamp()
     out.mkdir(parents=True, exist_ok=True)
-    cases = pick(Path(a.cache) / f"adsb/store/date={a.date}", day0, a.n, a.seed)
+    cases = clips(a.clips, a.date, a.seed)[:a.n] if a.clips else pick(Path(a.cache) / f"adsb/store/date={a.date}", day0, a.n, a.seed, a.turning, a.rises)
+    for c in cases:
+        c["jitter"] = a.jitter
+        q = random.Random(c["id"] + str(a.seed))
+        w, b = a.wind * q.random(), q.uniform(0, 2 * math.pi)
+        c["wind"] = [round(w * math.sin(b), 2), round(w * math.cos(b), 2), 0.0]
+        step = a.step * q.choice([-1, 1])
+        c["step"] = f"step_frac = {step}\nstep_time_s = {DUR * 0.4}\nstep_ramp_s = 2.0" if a.step else ""
 
     def sim(c):
         d = out / c["id"]
-        if not (d / "audio.wav").exists():
+        c.setdefault("wav", d / "audio.wav")
+        if not a.clips and not (d / "audio.wav").exists():
             d.mkdir(exist_ok=True)
             (d / "s.toml").write_text(scenario(c))
             subprocess.run([a.bin, "sim", d / "s.toml", "--out", d], check=True, capture_output=True)
@@ -161,7 +209,7 @@ def main():
             lo = c["lon"] + 0.5 * rad * c["d"] * math.sin(c["ang"]) / (111.32 * math.cos(math.radians(la)))
             t = c["start"] + 0.5 * tol * math.sin(c["ang"]) + (c["wrong_s"] if arm == "wrong" else 0)
             iso = dt.datetime.fromtimestamp(round(t), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            r = subprocess.run([a.bin, "locate", out / c["id"] / "audio.wav", "--start", iso, "--start-tolerance", f"{tol}s",
+            r = subprocess.run([a.bin, "locate", c["wav"], "--start", iso, "--start-tolerance", f"{tol}s",
                                 "--near", f"{la:.5f},{lo:.5f},{rad}", "--cache", a.cache, "--offline", "--no-weather", "--json",
                                 "--quiet", "--out", out / "res" / f.stem], capture_output=True, text=True)
             if r.returncode not in (0, 3):
@@ -174,6 +222,7 @@ def main():
                    err_km=spot and km(c["lat"], c["lon"], spot["lat"], spot["lon"]), p=dec and dec["p_chance"], n=dec and dec["compared"])
         # The rule before this check: found unless one of the first two decoys (- and + the first shift) did as well.
         first = max(900.0, 2 * tol + DUR + 600.0)
+        row["flights"] = sorted({m.get("registration") or m.get("icao") or "?" for m in j["aircraft"]}) if spot else []
         row["old_n"] = sum(abs(abs(d) - first) < 1 for d in dec["shifts_s"]) if dec else None
         gate = j["status"] == "found" or bool({"chance_match", "unchecked"} & set(row["codes"]))
         old2 = [s for d, s in zip(dec["shifts_s"], dec["scores"]) if abs(abs(d) - first) < 1 and s is not None] if dec else []

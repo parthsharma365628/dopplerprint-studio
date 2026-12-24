@@ -391,7 +391,8 @@ const CHECKS = {
   },
 
   async "Curves: steps, choosing, adjusting, drawing, undo and searching again"(b, base) {
-    const trace = sample("two-passes-trace"), asked = [], sent = [];
+    const one = sample("two-passes-trace"), asked = [], sent = [];
+    const trace = { ...one, passes: [0, 1, 2].map((id) => ({ ...one.passes[0], id, turns: false, fit: one.passes[0].line })) };
     const edited = job("found", { attempt: 3, form: { ...job("found").form, tolerance_s: 60 } });
     const p = await open(b, base, { [`GET /api/jobs/${ID}`]: edited,
       [`POST /api/jobs/${ID}/trace`]: (q) => { asked.push(q.postDataJSON().settings); return trace; },
@@ -449,6 +450,15 @@ const CHECKS = {
     assert.equal(await p.isVisible("text=Draw a curve"), false); assert.ok(await p.isDisabled('[data-act="use-f0"]'));
     await p.click("text=Play the steps"); assert.match(await p.textContent(".how-steps [aria-current]"), /Raw/);
     await p.click("text=Back to the result"); await p.waitForSelector(".pin-best");
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "Curves: a turning plane's line is shown whole, not as a straight flyby"(b, base) {
+    const p = await open(b, base, { "GET /api/info": { status: 404, json: {} } });
+    await p.goto(`${base}#example-two-passes`); await p.click("text=See how they were found");
+    await p.waitForSelector(".curves li");
+    assert.match(await p.textContent(".curves li"), /not a straight flyby/);
+    assert.equal(await p.$$eval(".chart path.fit", (e) => e.length), 1);
     assert.deepEqual(p.problems, []);
   },
 
