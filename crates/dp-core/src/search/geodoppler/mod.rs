@@ -53,6 +53,8 @@ const HALF_S: f64 = 70.0;
 const HARMONIC: f64 = 0.35;
 /// Points per pair of flights that get the scale sweep, and pairs checked against the other passes.
 const PER_PAIR: usize = 8;
+/// Pairings scored between two looks at whether to stop.
+const PAIRS_AT_ONCE: usize = 32;
 const TOP_PAIRS: usize = 300;
 /// Brightness below this is noise.
 const FAINT: f64 = 0.1;
@@ -111,7 +113,16 @@ struct Ctx<'a> {
 }
 
 /// `p` gives the start window, air, grid and ground; its scoring settings belong to the standard engine.
-pub fn locate(audio: &Audio, events: &[Event], tracks: Vec<Track>, region: Region, dem: Option<&Dem>, p: &SearchParams) -> SearchResult {
+/// `seen` hears how many aircraft pairings are done, of how many; when it says `false` the search stops with `None`.
+pub fn locate(
+    audio: &Audio,
+    events: &[Event],
+    tracks: Vec<Track>,
+    region: Region,
+    dem: Option<&Dem>,
+    p: &SearchParams,
+    seen: &mut dyn FnMut(usize, usize) -> bool,
+) -> Option<SearchResult> {
     let spec = Spec::new(audio);
     let mut heard: Vec<Heard> = events.iter().enumerate().map(|(i, e)| Heard::new(i, e, &spec)).collect();
     heard.sort_by(|a, b| b.brightness.total_cmp(&a.brightness));
@@ -125,7 +136,7 @@ pub fn locate(audio: &Audio, events: &[Event], tracks: Vec<Track>, region: Regio
     let pairs = (0..n).flat_map(|a| (a + 1..n).map(move |b| vec![a, b])).chain((0..n).map(|a| vec![a]));
     for mut lead in pairs {
         lead.sort_by(|&a, &b| ctx.heard[a].tc.total_cmp(&ctx.heard[b].tc));
-        out.ranked = ctx.search(&cells, &lead, &mut out.hypotheses_scored);
+        out.ranked = ctx.search(&cells, &lead, &mut out.hypotheses_scored, seen)?;
         if !out.ranked.is_empty() {
             break;
         }
@@ -133,11 +144,11 @@ pub fn locate(audio: &Audio, events: &[Event], tracks: Vec<Track>, region: Regio
     // Reported per pass: brightness as a share of what a straight pass fitted to the sound itself has.
     let own: Vec<(usize, f64)> = ctx.heard.iter().map(|h| (h.index, ctx.straight(h, &events[h.index].fit.best))).collect();
     out.ranked.par_iter_mut().for_each(|c| own.iter().for_each(|&(i, o)| c.events[i].z /= o));
-    out
+    Some(out)
 }
 
 impl Ctx<'_> {
-    fn search(&self, cells: &[Cell], lead: &[usize], scored: &mut usize) -> Vec<Candidate> {
+    fn search(&self, cells: &[Cell], lead: &[usize], scored: &mut usize, seen: &mut dyn FnMut(usize, usize) -> bool) -> Option<Vec<Candidate>> {
         let mut by_pair: BTreeMap<Vec<(u32, i64)>, Vec<(Cell, Vec<Hit>)>> = BTreeMap::new();
         let found: Vec<Vec<(Cell, Vec<Hit>)>> = cells.par_iter().map(|&c| self.hits(c, lead).into_iter().map(|h| (c, h)).collect()).collect();
         for (cell, hits) in found.into_iter().flatten() {
@@ -146,16 +157,22 @@ impl Ctx<'_> {
         }
         let pairs: Vec<_> = by_pair.into_values().collect();
         *scored += pairs.iter().map(Vec::len).sum::<usize>();
-        let first: Vec<Vec<(Cell, Vec<Hit>, f64)>> = pairs
-            .into_par_iter()
-            .map(|points| {
+        let of = pairs.len();
+        let mut first: Vec<Vec<(Cell, Vec<Hit>, f64)>> = Vec::with_capacity(of);
+        let mut pairs = pairs.into_iter();
+        while first.len() < of {
+            if !seen(first.len(), of) {
+                return None;
+            }
+            let some: Vec<_> = pairs.by_ref().take(PAIRS_AT_ONCE).collect();
+            first.par_extend(some.into_par_iter().map(|points| {
                 // Every point quickly, then the best ones in quarters.
                 let mut v = self.ranked(points, lead, ROUGH);
                 v.truncate(PER_PAIR);
                 let quarters = v.into_iter().flat_map(|(cell, hits, _)| cell.children().map(|c| (c, hits.clone()))).collect();
                 self.ranked(quarters, lead, FINE)
-            })
-            .collect();
+            }));
+        }
         let mut best: Vec<Vec<Candidate>> = first
             .into_par_iter()
             .map(|v| {
@@ -169,7 +186,7 @@ impl Ctx<'_> {
         best.truncate(TOP_PAIRS);
         let mut out: Vec<Candidate> = best.into_par_iter().flatten().map(|c| self.explain_rest(c, lead)).collect();
         out.sort_by(|a, b| b.score.total_cmp(&a.score));
-        out
+        Some(out)
     }
 
     fn ranked(&self, points: Vec<(Cell, Vec<Hit>)>, lead: &[usize], how: Sweep) -> Vec<(Cell, Vec<Hit>, f64)> {

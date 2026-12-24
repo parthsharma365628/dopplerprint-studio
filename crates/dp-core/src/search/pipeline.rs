@@ -20,6 +20,8 @@ use crate::physics::{Atmosphere, cpa};
 
 /// Cells per scoring batch (one GPU launch); bounds the prepared Doppler offsets held at once.
 const BATCH_CELLS: usize = 4096;
+/// The same on the CPU, where a batch can take long and nothing is gained by a larger one.
+const CPU_BATCH_CELLS: usize = 256;
 /// Closest approaches of one flight nearer in time than this (s) are one pass.
 const SAME_PASS_S: f64 = 10.0;
 /// Pairings of one whole tone scored per cell, best fit first.
@@ -131,6 +133,12 @@ pub struct SearchInput<'a> {
 }
 
 pub fn search(inp: &SearchInput<'_>, p: &SearchParams) -> SearchResult {
+    search_watched(inp, p, &mut |_, _| true).expect("nothing stops it")
+}
+
+/// `search`, calling `seen(cells done, cells expected)` as it goes; `None` once that says to stop. The number expected
+/// is an estimate, as refinement ends early where little is found.
+pub fn search_watched(inp: &SearchInput<'_>, p: &SearchParams, seen: &mut dyn FnMut(usize, usize) -> bool) -> Option<SearchResult> {
     // Padding only pays when the start is loose enough for the answer to slide along a track; with a start
     // known to a few seconds it is noise (Oyster Bay ±5 s: 61 → 105 m at 20 s).
     let (lo, hi) = p.assoc.t_start_prior;
@@ -138,12 +146,13 @@ pub fn search(inp: &SearchInput<'_>, p: &SearchParams) -> SearchResult {
     p.score.window_pad_s = p.score.window_pad_s.min(0.5 * (hi - lo)).max(0.0);
     let p = &p;
     let mut level = coarse_cells(&inp.region, p.coarse_step_m);
+    let expected = level.len() + 4 * p.keep_top * (p.coarse_step_m / p.min_step_m.max(1)).max(1).ilog2() as usize;
     let mut all: Vec<Candidate> = Vec::new();
     let (mut hyps, mut cells) = (0usize, 0usize);
     let mut timing = SearchTiming::default();
     loop {
+        let scored = score_level(inp, p, &level, &mut timing, &mut |n| seen(cells + n, expected))?;
         cells += level.len();
-        let scored = score_level(inp, p, &level, &mut timing);
         hyps += scored.iter().map(|s| s.1).sum::<usize>();
         let mut found: Vec<Candidate> = scored.into_iter().filter_map(|s| s.0).collect();
         found.sort_by(|a, b| b.score.total_cmp(&a.score));
@@ -154,7 +163,7 @@ pub fn search(inp: &SearchInput<'_>, p: &SearchParams) -> SearchResult {
         if step / 2 < p.min_step_m || next.is_empty() {
             all.sort_by(|a, b| b.score.total_cmp(&a.score));
             let null_score = p.assoc.null_score(inp.events.len());
-            return SearchResult { ranked: all, cells_scored: cells, hypotheses_scored: hyps, null_score, timing };
+            return Some(SearchResult { ranked: all, cells_scored: cells, hypotheses_scored: hyps, null_score, timing });
         }
         level = next;
     }
@@ -193,17 +202,20 @@ pub fn score_cells(inp: &SearchInput<'_>, p: &SearchParams, cells: &[Cell]) -> V
     score_planned(inp, p, batch)
 }
 
-/// `score_cells` over a level in BATCH_CELLS batches, planning batch i+1 on the CPU while batch i scores.
-/// Timing fields are per-stage busy time, so plan_s + score_s can exceed the wall time.
+/// `score_cells` over a level in batches, planning batch i+1 on the CPU while batch i scores.
+/// Timing fields are per-stage busy time, so plan_s + score_s can exceed the wall time. `seen` gets the cells done after
+/// each batch, and stops it by returning false.
 fn score_level(
     inp: &SearchInput<'_>,
     p: &SearchParams,
     level: &[Cell],
     timing: &mut SearchTiming,
-) -> Vec<(Option<Candidate>, usize)> {
+    seen: &mut dyn FnMut(usize) -> bool,
+) -> Option<Vec<(Option<Candidate>, usize)>> {
+    let batch = if inp.scorer.defers_offsets() { BATCH_CELLS } else { CPU_BATCH_CELLS };
     let mut out = Vec::with_capacity(level.len());
     let mut pending: Option<Batch<'_>> = None;
-    for chunk in level.chunks(BATCH_CELLS).map(Some).chain([None]) {
+    for chunk in level.chunks(batch).map(Some).chain([None]) {
         let ((next, plan_s), scored) = rayon::join(
             || {
                 let t = Instant::now();
@@ -221,9 +233,12 @@ fn score_level(
             timing.score_s += score_s;
             out.extend(s);
         }
+        if !seen(out.len()) {
+            return None;
+        }
         pending = next;
     }
-    out
+    Some(out)
 }
 
 struct Batch<'c> {
@@ -333,6 +348,9 @@ fn best_candidate(
     for (h, js) in pl.hyps.iter().zip(scores) {
         let Some(js) = js else { continue };
         let score = js.total - h.penalty(&p.assoc, per_nat);
+        if !score.is_finite() {
+            continue;
+        }
         if best.as_ref().is_none_or(|b| score > b.score) {
             best = Some(Candidate {
                 cell: pl.cell,

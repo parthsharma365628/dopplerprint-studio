@@ -103,7 +103,7 @@ fn host_offsets(
 }
 
 /// A tone matched along a whole flight path already has its start time to about a second.
-const FOLLOWED_SWEEP_S: f64 = 3.0;
+pub(super) const FOLLOWED_SWEEP_S: f64 = 3.0;
 const COARSE_K: usize = 4;
 
 pub fn k_max(spec: &LogSpectrogram, p: &ScoreParams) -> usize {
@@ -199,13 +199,16 @@ pub fn assemble(
         cur.clear();
         cur.extend((0..n_e).map(|e| best(e, k)));
         let total = cur.iter().map(|sb| sb.z).sum::<f64>();
+        // A score that isn't a number must never win.
+        let total = if total.is_nan() { f64::NEG_INFINITY } else { total };
         if top.is_none_or(|(t, _)| total > t) {
             *top = Some((total, k));
             std::mem::swap(&mut cur, &mut win);
         }
     };
-    if job.events.iter().any(|e| e.wander) {
-        // A long tone's score is smooth in the start time: every fourth, then those next to the best.
+    if job.events.iter().all(|e| e.wander) {
+        // A long tone's score is smooth in the start time: every fourth, then those next to the best. A short straight
+        // pass is not, so with one in the job every start time is tried.
         (0..job.n_k()).step_by(COARSE_K).for_each(|k| look(k, &mut top));
         let at = top?.1;
         (at.saturating_sub(COARSE_K - 1)..(at + COARSE_K).min(job.n_k())).filter(|k| *k != at).for_each(|k| look(k, &mut top));
@@ -237,4 +240,32 @@ pub fn joint(spec: &LogSpectrogram, job: &Job, p: &ScoreParams, pick: Pick, win:
         .collect();
     let clock_offset = job.clock_nominal + (pick.k as i64 - job.k_max as i64) as f64 * spec.dt;
     JointScore { total: pick.total, clock_offset, events }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(wander: bool) -> Prepared {
+        Prepared { frames: 0..10, offsets: vec![], emit: None, drift: vec![], b0_start: 10.0, b0_start_fx: 0, n_steps: 1, norm: 1.0, wander }
+    }
+
+    fn pick(events: Vec<Prepared>, z: &[f64]) -> Option<f64> {
+        let spec = LogSpectrogram { t0: 0.0, dt: 0.25, f_min: 40.0, bins_per_octave: 96, n_t: 10, n_f: 100, data: vec![0.0; 1000] };
+        let job = Job { clock_nominal: 0.0, k_max: z.len() / 2, events };
+        let n = job.events.len() as f64;
+        assemble(&spec, &job, &ScoreParams::default(), |_, k| StepBest { z: z[k] / n, step: 0, covered: 10 }).map(|j| j.total)
+    }
+
+    #[test]
+    fn a_straight_pass_in_the_job_gets_every_start_time() {
+        let z = [10.0, 0.0, 0.0, 0.0, 9.0, 0.0, 20.0, 0.0, 9.0];
+        assert_eq!(pick(vec![event(true), event(false)], &z), Some(20.0));
+    }
+
+    #[test]
+    fn a_score_that_is_not_a_number_never_wins() {
+        assert_eq!(pick(vec![event(false)], &[f64::NAN, 1.0, 2.0, f64::NAN, 0.0]), Some(2.0));
+        assert_eq!(pick(vec![event(true)], &[f64::NAN, 1.0, 2.0, 1.0, 0.0]), Some(2.0));
+    }
 }

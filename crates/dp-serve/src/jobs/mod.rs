@@ -12,6 +12,8 @@ use std::sync::{Condvar, Mutex};
 pub struct Queue {
     ids: Mutex<VecDeque<String>>,
     ready: Condvar,
+    /// The running job that was asked to stop.
+    stop: Mutex<Option<String>>,
 }
 
 impl Queue {
@@ -36,6 +38,15 @@ impl Queue {
         let n = ids.len();
         ids.retain(|q| q != id);
         ids.len() < n
+    }
+
+    /// Asks the running job `id` to stop; it ends within seconds.
+    pub fn stop(&self, id: &str) {
+        *self.stop.lock().unwrap() = Some(id.into());
+    }
+
+    pub fn stopped(&self, id: &str) -> bool {
+        self.stop.lock().unwrap().as_deref() == Some(id)
     }
 
     /// Number of jobs waiting ahead of `id`, or `None` if it isn't queued.

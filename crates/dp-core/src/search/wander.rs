@@ -31,7 +31,7 @@ impl WanderParams {
     /// Cost (score units) of moving 0, 1, 2… steps of `step_log2` between blocks.
     pub fn costs(&self, step_log2: f64, n_steps: usize) -> Vec<f64> {
         let nats = |d: usize| (0.5 * (d as f64 * step_log2 / self.sigma_log2).powi(2)).min(self.jump_nats);
-        (0..n_steps.max(1)).map(|d| GATE_Z_PER_NAT * nats(d)).collect()
+        (0..n_steps.max(1)).map(|d| if d == 0 { 0.0 } else { GATE_Z_PER_NAT * nats(d) }).collect()
     }
 }
 
@@ -102,6 +102,12 @@ mod tests {
         assert_eq!(run(&[5; 6], &p), (60.0, 5));
         let one = p.costs(0.0026, 21)[1];
         assert!(one > 0.0 && (run(&[5, 5, 5, 6, 6, 6], &p).0 - (60.0 - one)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_note_that_may_not_move_still_stays_for_free() {
+        let p = WanderParams { sigma_log2: 0.0, ..Default::default() };
+        assert_eq!(p.costs(0.0026, 3), [0.0, p.jump_nats * GATE_Z_PER_NAT, p.jump_nats * GATE_Z_PER_NAT]);
     }
 
     #[test]

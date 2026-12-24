@@ -100,7 +100,7 @@ impl Choice {
 
 impl Stratum {
     pub fn q_hat_at(&self, nominal: f64) -> Option<f64> {
-        self.nominal.iter().position(|x| (x - nominal).abs() < 1e-9).map(|i| self.q_hat[i])
+        self.nominal.iter().position(|x| (x - nominal).abs() < 1e-9).and_then(|i| self.q_hat.get(i).copied())
     }
 }
 
