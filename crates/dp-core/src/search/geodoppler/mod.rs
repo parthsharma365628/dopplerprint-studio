@@ -6,14 +6,14 @@
 //! 2. Points where the two strongest passes both have a flight, the right time apart, and no other flight came
 //!    close in between.
 //! 3. Those points on a finer grid, by brightness. The first pass sets the clock; the others must keep to it.
-//! 4. The other passes, each explained by a flight at that moment or by none, which adds nothing.
+//! 4. The other passes, each explained by a flight at that moment that fits it or by none, which adds nothing.
 //!
 //! Different from the original: passes come from our own detection, the model air and terrain are used, times come
 //! from the exact track instead of 1 s steps, and helicopters are kept.
 
 mod spec;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use rayon::prelude::*;
 
@@ -47,6 +47,8 @@ const F0_STEPS: usize = 25;
 /// Scale of the radial speed: absorbs errors in the speed of sound and the geometry.
 const SCALE: f64 = 0.15;
 const SCALE_STEPS: usize = 7;
+/// Approaches of one flight closer in time than this are the same one.
+const SAME_S: f64 = 20.0;
 /// Curve scored either side of the closest approach (s).
 const HALF_S: f64 = 70.0;
 /// A line's multiple is scored too when at least this share as bright.
@@ -60,6 +62,11 @@ const QUARTERED: usize = 48;
 const PAIRS_AT_ONCE: usize = 32;
 /// Brightness below this is noise.
 const FAINT: f64 = 0.1;
+/// A flight that was heard matches about as well as the straight pass fitted to the sound itself. This only stops clear
+/// misfits; lucky fits are left to the chance check (docs/research/geodoppler_engine_2026-12-25.md).
+pub const MIN_SHARE: f64 = 0.85;
+/// Leading pairs tried for a better one than a misfit: enough to leave out any one of the three brightest passes.
+const LEADS: usize = 3;
 
 /// One pass as heard.
 struct Heard {
@@ -113,6 +120,8 @@ struct Ctx<'a> {
     spec: Spec,
     catalog: MemCatalog,
     heard: Vec<Heard>,
+    /// Per pass, the brightness of the straight pass fitted to it.
+    own: Vec<f64>,
     dem: Option<&'a Dem>,
     p: &'a SearchParams,
 }
@@ -133,23 +142,47 @@ pub fn locate(
     heard.sort_by(|a, b| b.brightness.total_cmp(&a.brightness));
     // As in the original: too many jets high up look alike.
     let tracks = tracks.into_iter().filter(|t| t.engine != EngineClass::Jet).collect();
-    let ctx = Ctx { spec, catalog: MemCatalog::new(tracks), heard, dem, p };
+    let own = heard.iter().map(|h| straight(&spec, h, &events[h.index].fit.best)).collect();
+    let ctx = Ctx { spec, catalog: MemCatalog::new(tracks), heard, own, dem, p };
     let cells = coarse_cells(&region, p.coarse_step_m);
     let mut out = SearchResult { cells_scored: cells.len(), timing: SearchTiming::default(), ..Default::default() };
-    // The two brightest passes search. A wrong one among them leaves no pair, so go down the list.
-    let n = ctx.heard.len();
-    let pairs = (0..n).flat_map(|a| (a + 1..n).map(move |b| vec![a, b])).chain((0..n).map(|a| vec![a]));
-    for mut lead in pairs {
+    out.ranked = first_fit(ctx.heard.len(), |lead| {
         lead.sort_by(|&a, &b| ctx.heard[a].tc.total_cmp(&ctx.heard[b].tc));
-        out.ranked = ctx.search(&cells, &lead, &mut out.hypotheses_scored, seen)?;
-        if !out.ranked.is_empty() {
-            break;
-        }
-    }
+        let ranked = ctx.search(&cells, lead, &mut out.hypotheses_scored, seen)?;
+        let fits = ranked.first().is_some_and(|c| lead.iter().all(|&i| c.events[ctx.heard[i].index].z >= MIN_SHARE * ctx.own[i]));
+        Some((ranked, fits))
+    })?;
     // Reported per pass: brightness as a share of what a straight pass fitted to the sound itself has.
-    let own: Vec<(usize, f64)> = ctx.heard.iter().map(|h| (h.index, ctx.straight(h, &events[h.index].fit.best))).collect();
+    let own: Vec<(usize, f64)> = ctx.heard.iter().map(|h| h.index).zip(ctx.own).collect();
     out.ranked.par_iter_mut().for_each(|c| own.iter().for_each(|&(i, o)| c.events[i].z /= o));
     Some(out)
+}
+
+/// The two brightest passes (0 and 1 of `n`) search. A wrong one among them leaves no pair or a misfit, so go down the
+/// list; single passes only when no two match. `search` says what it found and whether that fits.
+fn first_fit(n: usize, mut search: impl FnMut(&mut [usize]) -> Option<(Vec<Candidate>, bool)>) -> Option<Vec<Candidate>> {
+    let mut best: Vec<Candidate> = Vec::new();
+    let pairs = (1..n).flat_map(|b| (0..b).map(move |a| vec![a, b])).chain((0..n).map(|a| vec![a]));
+    for (tried, mut lead) in pairs.enumerate() {
+        if !best.is_empty() && (tried >= LEADS || lead.len() == 1) {
+            break;
+        }
+        let (ranked, fits) = search(&mut lead)?;
+        if fits {
+            return Some(ranked);
+        }
+        let top = |r: &[Candidate]| r.first().map_or(f64::NEG_INFINITY, |c| c.score);
+        if top(&ranked) > top(&best) {
+            best = ranked;
+        }
+    }
+    Some(best)
+}
+
+fn straight(spec: &Spec, h: &Heard, fit: &CvParams) -> f64 {
+    let n = (HALF_S / HOP_S) as i64;
+    let vr: Vec<f64> = (-n..=n).map(|i| fit.f0 / frequency(fit, h.tc + i as f64 * HOP_S) - 1.0).collect();
+    sweep(spec, &vr, h, h.tc, (-LOCK_S, LOCK_S), FULL).0.z.max(FAINT)
 }
 
 impl Ctx<'_> {
@@ -200,12 +233,6 @@ impl Ctx<'_> {
         v
     }
 
-    fn straight(&self, h: &Heard, fit: &CvParams) -> f64 {
-        let n = (HALF_S / HOP_S) as i64;
-        let vr: Vec<f64> = (-n..=n).map(|i| fit.f0 / frequency(fit, h.tc + i as f64 * HOP_S) - 1.0).collect();
-        sweep(&self.spec, &vr, h, h.tc, LOCK_S, FULL).0.z.max(FAINT)
-    }
-
     fn observer(&self, cell: Cell) -> (f64, f64, Vec3) {
         cell_observer(cell, self.dem, self.p)
     }
@@ -252,6 +279,7 @@ impl Ctx<'_> {
     /// Step 3. The first pass sets the start; each later one is placed by its own flight.
     fn score(&self, cell: Cell, hits: &[Hit], lead: &[usize], how: Sweep) -> Option<Candidate> {
         let (lat, lon, obs) = self.observer(cell);
+        let (lo, hi) = self.p.assoc.t_start_prior;
         let mut start = None;
         let mut events = vec![EventScore { z: 0.0, f0: 0.0, coverage: 0.0 }; self.heard.len()];
         let mut ids = vec![UNEXPLAINED_ID.to_string(); self.heard.len()];
@@ -260,7 +288,12 @@ impl Ctx<'_> {
             let e = &self.heard[i];
             let track = &self.catalog.all()[track as usize];
             let arrive = self.arrival(track, obs, near)?;
-            let (at, play) = start.map_or((e.tc, SHIFT_S), |s: f64| (arrive - s, LOCK_S));
+            // The first pass may move only as far as the start time given allows.
+            let first = || (e.tc, ((arrive - e.tc - hi).max(-SHIFT_S), (arrive - e.tc - lo).min(SHIFT_S)));
+            let (at, play) = start.map_or_else(first, |s: f64| (arrive - s, (-LOCK_S, LOCK_S)));
+            if play.0 > play.1 {
+                return None;
+            }
             let (s, shift) = sweep(&self.spec, &curve(track, obs, &self.p.atmosphere, arrive), e, at, play, how);
             start.get_or_insert(arrive - (e.tc + shift));
             total += s.z;
@@ -283,7 +316,11 @@ impl Ctx<'_> {
     /// Step 4.
     fn explain_rest(&self, mut c: Candidate, lead: &[usize]) -> Candidate {
         let obs = self.observer(c.cell).2;
-        let used: HashSet<String> = c.track_ids.iter().cloned().collect();
+        // One flight may go by twice, but one approach is heard once.
+        let mut used: Vec<(String, f64)> = Vec::new();
+        for &i in lead {
+            used.push((c.track_ids[self.heard[i].index].clone(), c.clock + self.heard[i].tc));
+        }
         for (i, e) in self.heard.iter().enumerate() {
             if lead.contains(&i) {
                 continue;
@@ -292,16 +329,18 @@ impl Ctx<'_> {
             let best = self
                 .approaches(obs, e.d.1, (when - OFFSET_S, when + OFFSET_S))
                 .into_iter()
+                .filter(|(_, cpa)| e.fits(cpa))
                 .filter_map(|(t, cpa)| {
                     let track = &self.catalog.all()[t as usize];
-                    if used.contains(&track.id) {
+                    if used.iter().any(|(id, at)| *id == track.id && (at - cpa.t_arrive).abs() < SAME_S) {
                         return None;
                     }
                     let vr = curve(track, obs, &self.p.atmosphere, cpa.t_arrive);
-                    Some((sweep(&self.spec, &vr, e, cpa.t_arrive - c.clock, LOCK_S, FULL).0, track))
+                    Some((sweep(&self.spec, &vr, e, cpa.t_arrive - c.clock, (-LOCK_S, LOCK_S), FULL).0, track, cpa.t_arrive))
                 })
                 .max_by(|a, b| a.0.z.total_cmp(&b.0.z));
-            if let Some((s, track)) = best.filter(|b| b.0.z > 0.0) {
+            if let Some((s, track, at)) = best.filter(|b| b.0.z >= MIN_SHARE * self.own[i]) {
+                used.push((track.id.clone(), at));
                 c.score += s.z;
                 c.raw = c.score;
                 c.unexplained -= 1;
@@ -331,9 +370,11 @@ const ROUGH: Sweep = Sweep { scales: 1, step: 2 };
 const FINE: Sweep = Sweep { scales: 1, step: 1 };
 const FULL: Sweep = Sweep { scales: SCALE_STEPS, step: 1 };
 
-/// Best mean brightness under the curve placed at `at` ± `play`, over its pitch and scale, and the shift used.
-fn sweep(spec: &Spec, vr: &[f64], e: &Heard, at: f64, play: f64, how: Sweep) -> (EventScore, f64) {
-    let n = (play / HOP_S) as i64;
+/// Best mean brightness under the curve placed at `at` plus something in `play`, over its pitch and scale, and the shift used.
+fn sweep(spec: &Spec, vr: &[f64], e: &Heard, at: f64, play: (f64, f64), how: Sweep) -> (EventScore, f64) {
+    // Whole hops, or none when the play is less than one.
+    let hops = (play.0 / HOP_S).ceil() as i64..=(play.1 / HOP_S).floor() as i64;
+    let hops = if hops.is_empty() { 0..=0 } else { hops };
     let k0 = spec.frame(at - HALF_S);
     let spread = |i: usize, steps: usize, w: f64| if steps == 1 { 1.0 } else { 1.0 - w + 2.0 * w * i as f64 / (steps - 1) as f64 };
     let Sweep { scales, step } = how;
@@ -350,7 +391,7 @@ fn sweep(spec: &Spec, vr: &[f64], e: &Heard, at: f64, play: f64, how: Sweep) -> 
                 // A NaN pitch is outside the spectrogram.
                 bins.extend(line.iter().enumerate().step_by(step).filter_map(|(i, l)| Some((k0 + i as i64, spec.bin(f0 * h * l)?))));
             }
-            for sh in -n..=n {
+            for sh in hops.clone() {
                 let sum = bins.iter().map(|&(k, j)| spec.get(k + sh, j) as f64).sum::<f64>();
                 if sum * norm > best.0.z {
                     best = (EventScore { z: sum * norm, f0, coverage: 1.0 }, sh as f64 * HOP_S);
@@ -360,4 +401,32 @@ fn sweep(spec: &Spec, vr: &[f64], e: &Heard, at: f64, play: f64, how: Sweep) -> 
     }
     best.0.coverage = vr.iter().filter(|v| v.is_finite()).count() as f64 / vr.len() as f64;
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Answer<'a> = &'a dyn Fn(&[usize]) -> (Vec<Candidate>, bool);
+
+    fn found(score: f64) -> Vec<Candidate> {
+        let cell = Cell { ix: 0, iy: 0, step_m: 1 };
+        vec![Candidate { cell, lat_deg: 0.0, lon_deg: 0.0, score, raw: score, clock: 0.0, track_ids: vec![], events: vec![], unexplained: 0, capped: false }]
+    }
+
+    #[test]
+    fn a_misfit_of_the_brightest_passes_is_not_the_last_word() {
+        let run = |n: usize, answer: Answer| {
+            let mut asked = Vec::new();
+            let best = first_fit(n, |l| {
+                asked.push(l.to_vec());
+                Some(answer(l))
+            });
+            (best.unwrap().first().map(|c| c.score), asked.len())
+        };
+        assert_eq!(run(5, &|l| if l == [1, 2] { (found(1.0), true) } else { (found(1.5), false) }), (Some(1.0), 3), "a fit beats a brighter misfit");
+        assert_eq!(run(5, &|l| (found(l[1] as f64), false)), (Some(2.0), 3), "the best misfit, without trying them all");
+        assert_eq!(run(3, &|l| if l == [2] { (found(1.0), true) } else { (vec![], false) }), (Some(1.0), 6), "single passes come last");
+        assert_eq!(run(2, &|_| (vec![], false)), (None, 3));
+    }
 }
