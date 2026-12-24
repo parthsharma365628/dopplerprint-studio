@@ -15,6 +15,7 @@ for the code rules and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the desi
 | `crates/dp-core/src/events/turning.rs`, `search/path.rs`, `search/wander.rs` | Turning flights: joining one tone, matching it to a logged path, letting the engine note drift ([research note](docs/research/turning_flights_2026-12-24.md)) |
 | `crates/dp-core/src/search/geodoppler/`, `app/engine.rs` | The second engine, and what differs in judging it. Change both engines' numbers only with a measurement ([research note](docs/research/geodoppler_engine_2026-12-25.md)) |
 | `crates/dp-core/src/app/flights.rs`, `adsb/partial.rs`, `adsb/heatmap.rs` | Getting flights: from the cache, one area by byte range, or a whole day ([docs/DATA.md](docs/DATA.md)) |
+| `crates/dp-core/src/array` | Finding the plane from 2–3 microphones without flight data. Simulated passes only; not used by the app ([research note](docs/research/plane_from_microphones_2026-12-25.md)) |
 | `crates/dp-cli` | The `dopplerprint` command |
 | `crates/dp-serve` | The local web server and web app ([docs/WEB.md](docs/WEB.md)) |
 | `crates/dp-serve/src/web` | The site: plain JS modules, embedded by `assets.rs`, no build step |
@@ -33,6 +34,7 @@ node tools/web_e2e.js <url> <wav>                      # the site in a real brow
 node tools/web_checks.js [name]                          # the site alone, engine faked; a name runs matching checks
 dopplerprint flights --near 40.5,-83.2 --start 2026-12-20T18:00Z --yes  # what flew over; a quick check of flight data
 python3 tools/bench_chance.py <bin> <cache> <date> <out>  # right and wrong start times on real traffic; see --help
+cargo run --release -p dp-core --example plane_from_mics -- 40 1  # the plane from 2-3 microphones, simulated
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
@@ -51,6 +53,7 @@ CI runs clippy with `-D warnings` and the full test suite on Linux.
 - Show lengths, heights and speeds in the site through the helpers in `explain.js`, so the units setting applies.
 - In the site, only status `found` may look like an answer. Put engine text on the page as text nodes, never HTML.
 - Every HTTP endpoint must be used by the site and listed in `docs/WEB.md`. `tools/web_e2e.js` checks this.
+- `array` stops at simulated passes. Real recordings, a capture app or a network need the owner's go-ahead (FEAT-20261225-07).
 - Only the contiguous US is supported for now. That was the owner's choice.
 - Before building a feature, look for an open-source version to reuse. Check its licence, keep its notice in
   `web/vendor` or beside the code, and list it in `docs/WEB.md`.
