@@ -166,3 +166,34 @@ fn segment_min(a: &TrackPoint, b: &TrackPoint, obs: Vec3) -> (f64, f64) {
     let p = hermite(a, b, a.t + s).pos - obs;
     (a.t + s, p.dot(p))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geo::{Geodetic, east_north, geodetic_to_ecef};
+    use crate::track::EngineClass;
+
+    #[test]
+    fn approaches_keep_to_the_window() {
+        // Past the microphone eastwards at t = 40, back again at t = 120, 300 m to the north, logged every 10 s.
+        let mic = geodetic_to_ecef(Geodetic { lat_deg: 40.0, lon_deg: -83.0, h_ell_m: 200.0 });
+        let ((e, n), up) = (east_north(40.0, -83.0), up_vector(40.0, -83.0));
+        let points = (0..=16)
+            .map(|i| {
+                let t = 10.0 * f64::from(i);
+                let (x, v) = if t <= 80.0 { (50.0 * (t - 40.0), 50.0) } else { (50.0 * (120.0 - t), -50.0) };
+                TrackPoint { t, pos: mic + e * x + n * 300.0 + up * 400.0, vel: e * v }
+            })
+            .collect();
+        let track = Track { id: "back".into(), icao24: 1, type_code: None, engine: EngineClass::Piston, points };
+        let times = |t0, t1| -> Vec<f64> {
+            let mut t: Vec<f64> = approaches(&track, mic, &Atmosphere::default(), 1000.0, (t0, t1)).iter().map(|c| c.t_emit.round()).collect();
+            t.dedup();
+            t
+        };
+        assert_eq!(times(0.0, 160.0), [40.0, 120.0]);
+        assert_eq!(times(0.0, 100.0), [40.0]);
+        // Both windows end or start inside the logged step that holds the pass.
+        assert_eq!(times(43.0, 116.0), [0.0; 0]);
+    }
+}
