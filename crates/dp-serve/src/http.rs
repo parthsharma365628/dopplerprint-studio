@@ -9,7 +9,7 @@
 //! - `POST /api/jobs/{id}/trace` `{settings}` → how passes are found, step by step, under those settings
 //! - `POST /api/jobs/{id}/fit` `{settings, points, snap}` → the pass a hand-drawn curve gives
 //! - `GET  /api/jobs/{id}/audio` → the uploaded recording
-//! - `DELETE /api/jobs/{id}` → 200, removes the recording and its results; 409 while it is being analysed
+//! - `DELETE /api/jobs/{id}` → 200, removes the recording and its results; while it is being analysed → 202, stops that and keeps it
 
 use crate::jobs::{Job, JobForm, Queue, State, Store, now};
 use crate::assets;
@@ -183,7 +183,8 @@ fn delete(ctx: &Ctx, id: &str) -> Resp {
     let Some(job) = ctx.store.load(id) else { return not_found() };
     // A queued job leaves the queue first, so the worker can't pick it up half deleted.
     if job.state != State::Done && !ctx.queue.remove(id) {
-        return error(409, "This recording is being analysed. Wait for it to finish, then delete it.");
+        ctx.queue.stop(id);
+        return respond_json(202, &json!({ "stopping": id }));
     }
     ctx.store.discard(id);
     ok(json!({ "deleted": id }))

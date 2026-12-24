@@ -21,7 +21,9 @@ seconds or milliseconds all work. Zone names are the US ones (`EST`/`EDT` to `PS
 `"±10m"` (or `+-10m`, or `--start-tolerance 10m`) when unsure. The default is ±2 min: it covers a time typed
 to the minute plus ordinary phone clock error, and every extra minute lets more unrelated flights fit the
 passes (the search tries every flight whose implied start lands in the window). The fitted start is reported,
-so a wrong guess shows up as a large clock offset.
+so a wrong guess shows up as a large clock offset. A loose start also takes longer: for a 4-minute recording of a turning
+plane, 42 s at ±1 min, 2.5 min at ±10 min and 4.6 min at ±1 h. The search says how long is left, and warns when it
+expects to need more than 5 minutes. In the browser app it can be stopped.
 
 Without `--start`, the file's own timestamp is used: MP4/M4A/MOV `creation_time`, or a date tag that has a
 time and a UTC offset. Devices stamp either the start or the end of a recording, so the window then spans

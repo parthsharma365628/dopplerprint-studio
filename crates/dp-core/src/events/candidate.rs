@@ -22,7 +22,7 @@ pub(super) struct Cand {
 
 impl Cand {
     pub fn end(&self) -> usize {
-        self.start + self.base.len() - 1
+        self.start + self.base.len().saturating_sub(1)
     }
     pub fn base_at(&self, t: usize) -> Option<f32> {
         t.checked_sub(self.start).and_then(|i| self.base.get(i).copied())

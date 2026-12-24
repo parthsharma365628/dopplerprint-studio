@@ -27,5 +27,5 @@ pub mod wander;
 pub use backend::{Backend, Scorer};
 pub use catalog::{Catalog, MemCatalog};
 pub use hypothesis::{AssocParams, EventSpec};
-pub use locate::locate;
-pub use pipeline::{Region, SearchInput, SearchParams, SearchResult, search};
+pub use locate::{locate, locate_watched};
+pub use pipeline::{Region, SearchInput, SearchParams, SearchResult, search, search_watched};

@@ -55,6 +55,18 @@ fn locates_synthetic_flyover_offline() {
     assert!(distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1) < 400.0);
 }
 
+/// Whether a cell of the 90% region covers `(lat, lon)`.
+fn in_region(geojson: &std::path::Path, (lat, lon): (f64, f64)) -> bool {
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(geojson).unwrap()).unwrap();
+    v["features"].as_array().unwrap().iter().filter(|f| f["properties"]["in_cr90"] == true).any(|f| {
+        let ring = f["geometry"]["coordinates"][0].as_array().unwrap();
+        let at = |i: usize| (ring[i][0].as_f64().unwrap() - lon, ring[i][1].as_f64().unwrap() - lat);
+        // Inside a convex ring every edge passes on the same side.
+        let turns: Vec<f64> = (1..ring.len()).map(|i| at(i - 1).0 * at(i).1 - at(i - 1).1 * at(i).0).collect();
+        turns.iter().all(|t| *t >= 0.0) || turns.iter().all(|t| *t <= 0.0)
+    })
+}
+
 /// The C172 turns twice within earshot, so its tone falls, rises and falls again: no straight pass fits it.
 #[test]
 fn locates_a_turning_flight() {
@@ -75,10 +87,15 @@ fn locates_a_turning_flight() {
     assert_eq!(rep.status, Status::Found, "{:?}", rep.message);
     let loc = rep.location.as_ref().unwrap();
     let err = distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1);
-    assert!(err < 60.0, "error {err:.0} m");
+    assert!(err < 40.0, "error {err:.0} m");
     let post = rep.posterior.as_ref().unwrap();
-    assert!(post.side_resolved && post.area_km2 < 2.0, "{post:?}");
-    assert!((rep.clock.as_ref().unwrap().start_unix - fx.start).abs() < 2.0);
+    assert!(post.side_resolved && post.area_km2 < 0.5, "{post:?}");
+    assert!(in_region(&fx.tmp.path().join("out/result.geojson"), (fx.obs.0, fx.obs.1)), "the true spot is outside the 90% region");
+    let start = rep.clock.as_ref().unwrap().start_unix;
+    assert!((start - fx.start).abs() < 2.0);
+    // In a turn the distance hardly changes near the closest point, so a spot 25 m off moves its time by a second.
+    let said = rep.aircraft[0].t_audio_s + start - fx.start;
+    assert!(fx.closest_s.iter().any(|t| (t - said).abs() < 2.0), "closest at {said:.2} s, truly at one of {:.2?} s", fx.closest_s);
 }
 
 #[test]
