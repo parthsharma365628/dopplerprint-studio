@@ -91,13 +91,20 @@ impl Spec {
     }
 
     /// Brightness at frame `k` and `f` Hz; 0 outside the spectrogram.
-    #[inline]
     pub fn at(&self, k: i64, f: f64) -> f32 {
+        self.bin(f).map_or(0.0, |j| self.get(k, j))
+    }
+
+    /// Bin nearest to `f` Hz, if the spectrogram has it.
+    #[inline]
+    pub fn bin(&self, f: f64) -> Option<u32> {
         let j = (f - self.f0) / self.df + 0.5;
-        if k < 0 || k >= self.n_t as i64 || !(j >= 0.0 && j < self.n_f as f64) {
-            return 0.0;
-        }
-        self.data[k as usize * self.n_f + j as usize]
+        (j >= 0.0 && j < self.n_f as f64).then_some(j as u32)
+    }
+
+    #[inline]
+    pub fn get(&self, k: i64, bin: u32) -> f32 {
+        if k < 0 || k >= self.n_t as i64 { 0.0 } else { self.data[k as usize * self.n_f + bin as usize] }
     }
 }
 
