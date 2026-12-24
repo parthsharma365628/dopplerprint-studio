@@ -8,7 +8,7 @@ use std::sync::RwLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow};
 use serde::{Deserialize, Serialize};
 
 use super::NeedsInput;
@@ -157,14 +157,19 @@ pub fn ensure(cache: &Cache, w: &Wanted, o: &FetchOptions, ui: &dyn Ui) -> Resul
             f.info.no_track = f.absent(window);
             return Ok(f);
         }
-        match fetch_area(cache, &dates, &Near { bbox: b, max_alt_m, spans: &spans }, o, ui)? {
-            Some(n) => {
+        match fetch_area(cache, &dates, &Near { bbox: b, max_alt_m, spans: &spans }, o, ui) {
+            Ok(n) => {
                 f.info.downloaded = n;
                 f.info.no_track = f.absent(window);
                 return Ok(f);
             }
-            None if source == Source::Area => bail!("this archive has no index of who flew where; use --flights day"),
-            None => ui.info("This archive has no index of who flew where, so the whole day is needed."),
+            Err(e) if e.is::<Unusable>() && !e.is::<NotReached>() => {
+                if source == Source::Area {
+                    return Err(e.context("this archive can't be read in part; get the whole day instead (--flights day)"));
+                }
+                ui.info(&format!("This archive can't be read in part, so the whole day is needed ({:#}).", e.root_cause()));
+            }
+            Err(e) => return Err(e),
         }
     }
     let before = cache.size_bytes();
@@ -345,7 +350,7 @@ impl Remote {
             }
         }
         // The signed address is long and useless in a message.
-        Err(last.unwrap()).with_context(|| format!("reading part of {}", p.url))
+        Err(last.unwrap()).context(NotReached).with_context(|| format!("reading part of {}", p.url))
     }
 }
 
@@ -374,9 +379,18 @@ struct Near<'a> {
     spans: &'a [(f64, f64)],
 }
 
-/// Fetch the aircraft in `near`. Returns the bytes downloaded, or `None` if an archive can't be read
-/// this way.
-fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui: &dyn Ui) -> Result<Option<u64>> {
+/// The archive itself is not as it should be, so trying again would not help but the whole day might.
+#[derive(Clone, Copy, Debug, thiserror::Error)]
+#[error("the archive is damaged or not as expected")]
+struct Unusable;
+
+/// The connection failed, which says nothing about the archive.
+#[derive(Clone, Copy, Debug, thiserror::Error)]
+#[error("could not download it")]
+struct NotReached;
+
+/// Fetch the aircraft in `near`. Returns the bytes downloaded. Fails as `Unusable` if an archive can't be read this way.
+fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui: &dyn Ui) -> Result<u64> {
     let spans = near.spans;
     let missing: Vec<&String> =
         dates.iter().filter(|d| !Pool::open(cache, d).lacks(near.bbox, spans, d).is_empty()).collect();
@@ -396,11 +410,7 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
         let todo = pool.lacks(near.bbox, spans, d);
         let layout = match pool.layout(remote.size) {
             Some(l) => l,
-            None => match Layout::read(&remote) {
-                Ok(l) => l,
-                Err(e) if e.to_string().contains("no replay snapshots") => return Ok(None),
-                Err(e) => return Err(e).with_context(|| format!("reading the {d} archive")),
-            },
+            None => Layout::read(&remote).context(Unusable).with_context(|| format!("reading the {d} archive"))?,
         };
         plan.push((d, remote, pool, layout, todo));
     }
@@ -448,7 +458,7 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
         })?;
         total += remote.read.load(Ordering::Relaxed);
     }
-    Ok(Some(total))
+    Ok(total)
 }
 
 /// The parts of `spans` on `date`, overlaps merged.
@@ -482,7 +492,8 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
     let heat: Vec<(u64, u64)> = half_hours
         .iter()
         .map(|&i| layout.heatmap(i).with_context(|| format!("the archive has no snapshots for {:02}:{:02} UTC", i / 2, i % 2 * 30)))
-        .collect::<Result<_>>()?;
+        .collect::<Result<_>>()
+        .context(Unusable)?;
     let extra = (EXTRA_M / 111_000.0, EXTRA_M / (111_000.0 * b.0.to_radians().cos()));
     let wide = (b.0 - extra.0, b.1 - extra.1, b.2 + extra.0, b.3 + extra.1);
     let bytes: u64 = heat.iter().map(|h| h.1).sum();
@@ -490,7 +501,7 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
 
     let nearby = |h: &(u64, u64)| -> Result<HashSet<u32>> {
         let mut ids = HashSet::new();
-        heatmap::aircraft_in(&remote.read(h.0, h.1 as usize)?, wide, &looked, max_alt_m + EXTRA_ALT_M, &mut ids)?;
+        heatmap::aircraft_in(&remote.read(h.0, h.1 as usize)?, wide, &looked, max_alt_m + EXTRA_ALT_M, &mut ids).context(Unusable)?;
         Ok(ids)
     };
     // Each is ~18 MB, so a few at a time is plenty.
@@ -501,17 +512,18 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
     let mut absent = Vec::new();
     if !new.is_empty() {
         if layout.marks.is_empty() {
-            layout.add_marks(remote, http::MAX_PARALLEL, &mut share(40_000_000, format!("flight data, {date}, finding their tracks")))?;
+            layout.add_marks(remote, http::MAX_PARALLEL, &mut share(40_000_000, format!("flight data, {date}, finding their tracks"))).context(Unusable)?;
             write_whole(&pool.dir.join("layout.json"), &serde_json::to_vec(&layout)?)?;
         }
         let dir = pool.traces();
         let save = |name: &str, bytes: &[u8]| write_whole(&dir.join(name), bytes);
         let est = 2_000_000 * new.len() as u64;
-        absent = read_traces(remote, &layout, &new, http::MAX_PARALLEL, budget, &save, &mut share(est, format!("flight data, {date}, their tracks")))?;
+        absent = read_traces(remote, &layout, &new, http::MAX_PARALLEL, budget, &save, &mut share(est, format!("flight data, {date}, their tracks")))
+            .map_err(|e| if e.is::<std::io::Error>() { e } else { e.context(Unusable) })?;
     }
     // Of the ones just asked for: those fetched earlier say nothing about this archive.
     if absent.len() * 10 > new.len().max(10) {
-        bail!("{} of the {} aircraft nearby have no track in the archive", absent.len(), new.len());
+        return Err(anyhow!("{} of the {} aircraft nearby have no track in the archive", absent.len(), new.len()).context(Unusable));
     }
     if !absent.is_empty() {
         absent.sort_unstable();
@@ -546,6 +558,14 @@ mod tests {
         assert!(!p.covers(B, (10.0, 310.0)));
         assert!(!p.covers(wide, (100.0, 250.0)));
         assert!(!pool(&[]).covers(B, (0.0, 0.0)));
+    }
+
+    #[test]
+    fn only_a_damaged_archive_calls_for_the_whole_day() {
+        let damaged = || Err::<(), _>(anyhow!("no tar header")).context(Unusable).context("reading it").unwrap_err();
+        let lost = Err::<(), _>(anyhow!("timed out")).context(NotReached).context(Unusable).unwrap_err();
+        assert!(damaged().is::<Unusable>() && !damaged().is::<NotReached>());
+        assert!(lost.is::<Unusable>() && lost.is::<NotReached>());
     }
 
     #[test]
