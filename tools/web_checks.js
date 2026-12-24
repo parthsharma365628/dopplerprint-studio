@@ -475,6 +475,24 @@ const CHECKS = {
     await go(q, base, "new"); assert.ok(await q.isDisabled("#rec")); assert.match(await q.textContent("#rec-note"), /its own app/);
   },
 
+  async "Older recordings can be loaded and searched"(b, base) {
+    const one = (i) => ({ ...job("found"), id: `aaaaaaaaaaaa-${String(999 - i).padStart(6, "0")}`, file_name: `walk ${i}.wav`, outcome: { status: "found", summary: { best: { lat: 40 + i / 1000, lon: -83 } } } }), all = Array.from({ length: 250 }, (_, i) => one(i)), asked = [];
+    const p = await open(b, base, { "GET /api/jobs": (q) => { const last = new URL(q.url()).searchParams.get("before"); asked.push(last); const from = last ? all.findIndex((j) => j.id === last) + 1 : 0; return { jobs: all.slice(from, from + 200), total: 250 }; } });
+    await go(p, base, "recordings"); await p.fill("#find", "249"); assert.match(await p.textContent("#panel"), /Nothing matches/); assert.match(await p.textContent("#panel"), /newest 200 of 250/);
+    await p.click("#older"); await p.waitForFunction(() => !document.querySelector("#older"));
+    assert.equal(await p.inputValue("#find"), "249"); assert.deepEqual(await p.$$eval(".jobs strong", (x) => x.map((y) => y.textContent)), ["walk 249.wav"]);
+    assert.deepEqual(asked, [null, all[199].id]); assert.deepEqual(p.problems, []);
+  },
+
+  async "The guided look goes from a found example to one that can't be told"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "home"); await p.click('a:has-text("Show me with examples")');
+    await p.waitForSelector("#tour"); await p.waitForSelector('h1:has-text("Recorded near")'); assert.match(await p.textContent("#tour"), /Step 1 of 3/);
+    await p.click('#tour a:has-text("Next")'); await p.waitForSelector('#tour:has-text("Step 2 of 3")'); assert.match(await p.textContent("#panel"), /Recorded near/);
+    await p.click('#tour a:has-text("Next")'); await p.waitForSelector('#tour:has-text("Step 3 of 3")'); assert.match(await p.textContent("#panel"), /Can't tell/); assert.doesNotMatch(await p.textContent("#panel"), /Recorded near/);
+    await p.click('#tour a:has-text("Locate your own")'); await p.waitForSelector("#submit"); assert.deepEqual(p.problems, []);
+  },
+
   async "Engine only follows the note, and can be turned off"(b, base) {
     const p = await open(b, base);
     await go(p, base, "example-one-pass"); await p.waitForSelector("#only:not([hidden])");

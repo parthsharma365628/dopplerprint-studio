@@ -7,6 +7,7 @@
 
 | Part | What it is for |
 |---|---|
+| Show me with examples | A three-step first look at the bundled examples: one found, one that can't settle the side, one where the right answer is “can't tell” |
 | Locate a recording | Choose a file, time and place. The sound is drawn and playable before it is uploaded |
 | Result | The location, confidence, other possible areas, aircraft heard, and the chance check |
 | Map | Likelihood heatmap, 90% region, flights, and the flyover replayed with its sound waves at real speed |
@@ -80,7 +81,7 @@ chance check, so the site shows the count beside the result and in the editor.
 | Endpoint | Returns | Used by |
 |---|---|---|
 | `GET /api/info` | Version and upload limit | Header, form |
-| `GET /api/jobs` | The newest 200 recordings, without their files or progress, and how many there are in all | My recordings |
+| `GET /api/jobs` | The newest 200 recordings, without their files or progress, and how many there are in all. `?before={id}` gives the next 200 older than that one | My recordings |
 | `POST /api/jobs` | A new job. Body is the audio; `X-Filename` and `X-Locate` carry the form | Locate |
 | `GET /api/jobs/{id}` | State, progress and outcome | Progress and result |
 | `POST /api/jobs/{id}/rerun` | A new job on the same audio | Change details and run again |
