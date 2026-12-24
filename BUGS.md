@@ -286,14 +286,29 @@ P3 = narrow/conditional or cosmetic-but-wrong.
 - Status: RESOLVED
 - Found on 2026-12-25 01:10 IST (Claude) by feeding odd dates to `locate`. `--start "2026-02-31 10:00Z"` was accepted and
   searched 3 March (`parse_date`, `crates/dp-core/src/app/when.rs`: any day up to 31 passed for every month).
-- Update 2026-12-25 01:20 IST (Claude): fixed in `HASH`; such dates are refused. Proof: `app::when::tests::instants_rejected`.
+- Update 2026-12-25 01:20 IST (Claude): fixed in `037d809`; such dates are refused. Proof: `app::when::tests::instants_rejected`.
 
 ### BUG-20261225-02 (P3) — Misleading messages for a future start, a zero radius, silence and very short files
 - Status: RESOLVED
 - Found on 2026-12-25 01:10 IST (Claude) with made-up files and inputs. A start in 2027 was accepted, a radius of 0 or -3 km
   was called "too wide", and a silent or one-second file was told only that it had no aircraft pass.
-- Update 2026-12-25 01:20 IST (Claude): fixed in `HASH`; each case now says what is wrong. Proof:
+- Update 2026-12-25 01:20 IST (Claude): fixed in `037d809`; each case now says what is wrong. Proof:
   `missing_inputs_and_offline_data_need_input` in `tests/app_locate.rs` and `app::place::tests::areas`.
+
+### BUG-20261225-03 (P2) — Downloads fail behind antivirus or company proxies
+- Status: RESOLVED
+- Found on 2026-12-25 01:15 IST (Claude) on a machine whose proxy re-signs HTTPS: `locate` stopped with
+  `invalid peer certificate: UnknownIssuer`. The app trusted only the certificate list built into it, not the computer's own.
+  Many Windows antivirus programs re-sign HTTPS the same way.
+- Update 2026-12-25 01:20 IST (Claude): fixed in `c4936d6` (`app::http::tls`, used by both download helpers). Proof: the same
+  command on the same machine now reaches GitHub.
+
+### BUG-20261225-04 (P2) — The ground is taken to be at sea level
+- Status: RESOLVED
+- Without a hand-made ground-height file, `terrain` (`crates/dp-core/src/app/inputs.rs`) used flat ground at sea level. At
+  Livermore, about 150 m up, that moves the best spot by hundreds of metres.
+- Update 2026-12-25 01:30 IST (Claude): `locate` now fetches real ground heights for the search area. Proof and
+  measurements: `docs/research/ground_heights_2026-12-25.md`.
 
 ---
 
