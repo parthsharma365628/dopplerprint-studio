@@ -149,13 +149,13 @@ async function show(data) {
   player.tone = toneOf(events); player.emit("state");
   chart(); dock();
 }
-/** The engine's lowest note over time, from the fitted curves: that of the nearest curve in time. */
+/** The engine's lowest note over time, from the curves matched to a flight: that of the nearest in time, and of two at once the one whose plane is nearer its closest point. */
 function toneOf(events) {
-  const c = events.map((e) => e.curve && { fit: e.curve.fit, k: e.curve.harmonic || 1 }).filter((x) => x?.fit?.length > 1);
+  const c = events.map((e) => e.matched && e.curve && { mid: (e.curve.fit?.[0]?.[0] + e.curve.fit?.at(-1)?.[0]) / 2, fit: e.curve.fit, k: e.curve.harmonic || 1 }).filter((x) => x?.fit?.length > 1);
   if (!c.length) return null;
   const away = ({ fit }, t) => Math.max(0, fit[0][0] - t, t - fit.at(-1)[0]);
   return (t) => {
-    const { fit, k } = c.reduce((a, b) => (away(b, t) < away(a, t) ? b : a)), i = fit.findIndex((p) => p[0] >= t);
+    const { fit, k } = c.reduce((a, b) => ((away(b, t) - away(a, t) || Math.abs(b.mid - t) - Math.abs(a.mid - t)) < 0 ? b : a)), i = fit.findIndex((p) => p[0] >= t);
     if (i <= 0) return fit[i < 0 ? fit.length - 1 : 0][1] / k;
     const [a, b] = [fit[i - 1], fit[i]]; return (a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0] || 1)) / k;
   };
@@ -395,7 +395,7 @@ async function finish(job, mine) {
   repaint = () => panel(data.missing.length > 0 && h("p", { className: "note", role: "status" }, `Some of this result couldn't be read: ${data.missing.join(", ")}. Run it again to rebuild ${data.missing.length > 1 ? "them" : "it"}.`), resultPanel(cur, actions(job)));
   repaint();
   const more = (all) => { const o = mine === route && others(job, all, distance); if (o) $("panel").lastElementChild.previousElementSibling.before(o); };
-  api.jobs().then(({ jobs: all }) => { const first = repaint; more(all); repaint = () => { first(); more(all); }; }).catch(() => {});
+  allJobs(job).then((all) => { if (mine !== route) return; const first = repaint; more(all); repaint = () => { first(); more(all); }; }).catch((e) => console.warn("other searches:", e.message));
   await ready;
 }
 
@@ -431,6 +431,13 @@ tracer.addEventListener("search", async ({ detail }) => {
   try { location.hash = `job-${(await api.rerun(tracedJob.id, { start, tolerance_s, near, radius_km, ...detail })).id}`; }
   catch (e) { toast(e.message); }
 });
+
+/** The recordings made after `job`'s sound was first uploaded: every search of it is among them. */
+async function allJobs(job) {
+  const first = job.source || job.id; let { jobs } = await api.jobs();
+  while (jobs.length && jobs.at(-1).id > first) { const next = (await api.jobs(jobs.at(-1).id)).jobs; if (!next.length) break; jobs = [...jobs, ...next]; }
+  return jobs;
+}
 
 async function recordings(mine) {
   empty(); timeline.load({}); player.load(null, 0); map.set({ showCoverage: false, picking: false });
