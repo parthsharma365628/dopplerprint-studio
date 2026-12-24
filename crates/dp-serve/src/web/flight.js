@@ -59,7 +59,10 @@ export class Flight {
     const turn = moving ? (Math.atan2(e2, n2) - Math.atan2(e1, n1) + 3 * Math.PI) % (2 * Math.PI) - Math.PI : 0;
     // Bank angle of a level turn at this speed; nothing in the log says it directly.
     const bank = Math.atan(speed * (turn / (dt / 2)) / 9.81) / RAD, climb = (b[2] - a[2]) / dt;
-    return { speed, climb, heading: (Math.atan2(e, n) / RAD + 360) % 360, bank: Math.max(-50, Math.min(50, bank)), pitch: Math.atan2(climb, speed || 1) / RAD };
+    // Hovering or parked: it still points the way it last moved.
+    let way = [e, n];
+    for (let back = 10; speed < 1.5 && back <= 60 && Math.hypot(...way) < 10; back += 10) way = metres(this.at(Math.max(T[0], t - back)), m[0], m[1]);
+    return { speed, climb, heading: (Math.atan2(...way) / RAD + 360) % 360, bank: Math.max(-50, Math.min(50, bank)), pitch: Math.atan2(climb, speed || 1) / RAD };
   }
 
   /** Where to look from the microphone: compass bearing and height above the horizon, in degrees. */
