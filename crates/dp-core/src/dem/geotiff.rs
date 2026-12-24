@@ -117,7 +117,7 @@ impl SourceRaster {
                 wsum += w;
             }
         }
-        (wsum >= 1e-5).then(|| sum / wsum)
+        (wsum >= 1e-5).then_some(sum / wsum)
     }
 }
 

@@ -90,7 +90,7 @@ fn best_targets<'t>(
                 ok.then_some((cost, tr))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))?;
-        out.push(EventTarget { track: best.1, window: e.window, f0_range: e.f0_range });
+        out.push(EventTarget { track: best.1, window: e.window, f0_range: e.f0_range, wander: false });
     }
     (!out.is_empty()).then_some(out)
 }

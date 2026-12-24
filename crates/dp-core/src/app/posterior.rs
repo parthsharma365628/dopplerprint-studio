@@ -31,7 +31,7 @@ pub struct Posterior {
     pub answer: Answer,
     /// Heaviest first; `[0]` holds the best spot.
     pub modes: Vec<ModeReport>,
-    /// False when every pass is one aircraft: one straight pass cannot tell which side of its track the
+    /// False when every pass is one aircraft that did not turn: one straight pass cannot tell which side of its track the
     /// microphone was on, so the mirror's share is model error, not evidence.
     pub side_resolved: bool,
 }
@@ -65,13 +65,14 @@ pub struct Answer {
 /// Leaves inside the region, for the cell layer.
 pub struct Inside(pub HashSet<Cell>);
 
-pub fn posterior(ranked: &[Candidate], region: &Region, coarse_step_m: u32, n_events: usize) -> Option<(Posterior, Inside, Vec<RegionRow>)> {
+pub fn posterior(ranked: &[Candidate], region: &Region, coarse_step_m: u32, n_events: usize, turned: bool) -> Option<(Posterior, Inside, Vec<RegionRow>)> {
     let cal = calibration::get();
     let s = Surface::new(ranked, region, coarse_step_m);
     if s.leaves.is_empty() {
         return None;
     }
-    let q = cal.q_hat(n_events, NOMINAL);
+    let stratum = if turned { cal.turning() } else { None }.or_else(|| cal.stratum(n_events));
+    let q = stratum.and_then(|s| s.q_hat_at(NOMINAL));
     let hpd_mass = q.unwrap_or(NOMINAL);
     let post = s.posterior(cal.temperature, cal.floor);
     let level = post.level(hpd_mass);
@@ -116,11 +117,11 @@ pub fn posterior(ranked: &[Candidate], region: &Region, coarse_step_m: u32, n_ev
         nominal: NOMINAL,
         hpd_mass,
         calibrated: q.is_some(),
-        source: cal.stratum(n_events).map_or_else(String::new, |s| s.source.clone()),
+        source: stratum.map_or_else(String::new, |s| s.source.clone()),
         area_km2: post.area_above(level),
         answer,
         modes: reports,
-        side_resolved: flights.len() > 1,
+        side_resolved: turned || flights.len() > 1,
     };
     Some((p, Inside(inside), rows))
 }

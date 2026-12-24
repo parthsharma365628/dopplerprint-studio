@@ -225,6 +225,7 @@ Fit, split and held-out results are in `research_notes/Doppler localization veri
 | Fundamental missing, so the event is lost or labelled at the wrong octave | Comb sum, gcd of present orders, sub-base hypotheses |
 | One aircraft reported several times | `merge_related` and `same_source_keep` |
 | Faint pass broken into pieces | `stitch` with a prediction check |
+| One circling aircraft cut wherever its pitch rises | `join_turns` (`events/turning.rs`): pieces that carry on from one another become one event; `fit_span` marks the piece its straight fit describes |
 | Slow-pass asymptotes whitened away | Quantile floor over 60 s, global MAD |
 | Garbage fits pinned at the limits | `max_speed_mps` and `min_cpa_m` |
 | Gain or level dependence | Fully relative whitening |
