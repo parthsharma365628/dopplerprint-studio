@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
+use super::flown::{CURVE_POINTS, Flown};
 use super::posterior::Inside;
 use super::report::{Report, Status};
 use crate::audio::LogSpectrogram;
@@ -23,6 +24,8 @@ pub struct ResultInput<'a> {
     pub coarse_step_m: u32,
     /// The events the search used, in search order.
     pub events: &'a [Event],
+    /// Per event, the pass as the matched flight flew it, where the straight fit does not describe it.
+    pub flown: &'a [Option<Flown>],
     pub tracks: &'a [Track],
     /// UNIX window of track points to draw.
     pub window: (f64, f64),
@@ -34,8 +37,6 @@ pub struct ResultInput<'a> {
 }
 
 pub const FILES: [&str; 5] = ["result.html", "result.geojson", "result.gpkg", "result.json", "spectrogram.json"];
-/// Points kept per drawn curve.
-const CURVE_POINTS: usize = 160;
 
 pub fn paths(dir: &Path) -> Vec<PathBuf> {
     FILES.iter().map(|f| dir.join(f)).collect()
@@ -94,16 +95,17 @@ pub fn results(inp: &ResultInput<'_>) -> Results {
         .map(|(i, e)| {
             let h = e.ridge_harmonic.max(1) as f64;
             let (lo, hi) = e.ridge.f_hz.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &f| (a.min(f), b.max(f)));
+            let flown = inp.flown.get(i).and_then(Option::as_ref);
             EventRow {
                 index: i as u32,
                 name: format!("pass {}", i + 1),
-                t_cpa_s: e.fit.best.t_cpa_arrive,
+                t_cpa_s: flown.map_or(e.fit.best.t_cpa_arrive, |f| f.t_closest_s),
                 f0_hz: e.fit.best.f0 / h,
                 band_lo_hz: lo,
                 band_hi_hz: hi,
                 snr_z: e.snr,
                 flight_id: best_ids.get(i).cloned(),
-                curve: Some(curve(e)),
+                curve: Some(flown.map_or_else(|| curve(e), |f| f.curve.clone())),
             }
         })
         .collect();
@@ -137,7 +139,7 @@ fn curve(e: &Event) -> CurveRow {
     let step = e.ridge.t.len().div_ceil(CURVE_POINTS).max(1);
     let ridge: Vec<[f64; 2]> = e.ridge.t.iter().zip(&e.ridge.f_hz).step_by(step).map(|(&t, &f)| [t, f]).collect();
     let fit = ridge.iter().map(|&[t, _]| [t, cv::frequency(&e.fit.best, t)]).collect();
-    CurveRow { harmonic: e.ridge_harmonic.max(1), ridge, fit, speed_mps: e.fit.best.v, distance_m: e.fit.best.d_cpa, rmse_hz: e.fit.rmse_hz }
+    CurveRow { harmonic: e.ridge_harmonic.max(1), ridge, fit, speed_mps: e.fit.best.v, distance_m: e.fit.best.d_cpa, rmse_hz: e.fit.rmse_hz, follows_flight: false }
 }
 
 fn track_row(t: &Track, (lo, hi): (f64, f64)) -> Option<TrackRow> {

@@ -50,7 +50,7 @@ fn painted(track: &dp_core::track::Track, obs: dp_core::geo::Vec3, f0: f64) -> L
 fn true_observer_wins_and_recovers_f0_and_clock() {
     let (obs, track, e, _) = scene();
     let plane = ScoringPlane::new(&painted(&track, obs, 88.0), &ScoreParams::default());
-    let target = [EventTarget { track: &track, window: (40.0, 160.0), f0_range: (60.0, 120.0) }];
+    let target = [EventTarget { track: &track, window: (40.0, 160.0), f0_range: (60.0, 120.0), wander: false }];
     let p = ScoreParams::default();
     let atm = Atmosphere::default();
     let nominal = T_REC + 3.0;

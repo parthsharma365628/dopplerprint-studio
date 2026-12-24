@@ -11,6 +11,7 @@ use super::refine::refined_ridge;
 use super::split::split_inconsistent;
 use super::stitch::stitch;
 use super::track::{Tracker, TrackerParams};
+use super::turning::join_turns;
 use super::passlike::{features as pass_features, pass_likeness};
 use super::{CvFit, DiscoverParams, Event, Ridge};
 use crate::audio::{IfRefiner, LogSpectrogram};
@@ -108,7 +109,7 @@ pub(super) fn judge(
             all[i].1 = Err(Dropped::SameSource);
         }
     }
-    all
+    join_turns(all, spec, refiner, p)
 }
 
 /// Events in closest-approach order, with ids to match.
@@ -207,7 +208,7 @@ fn finalize(spec: &LogSpectrogram, cd: &Cand, refiner: Option<&IfRefiner>, p: &D
 }
 
 pub(super) fn event(ridge: Ridge, fit: CvFit, cd: &Cand) -> Event {
-    let mut e = Event { id: 0, ridge, harmonics: cd.harmonics.clone(), fit, ridge_harmonic: cd.strongest, snr: cd.score, pass_p: 0.0 };
+    let mut e = Event { id: 0, ridge, harmonics: cd.harmonics.clone(), fit, ridge_harmonic: cd.strongest, snr: cd.score, pass_p: 0.0, fit_span: None };
     e.pass_p = pass_likeness(&pass_features(&e));
     e
 }
