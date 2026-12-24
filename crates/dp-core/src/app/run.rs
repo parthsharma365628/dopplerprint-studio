@@ -9,12 +9,13 @@ use super::cache::Cache;
 use super::decoy::{self, Outcome, Verdict};
 use super::fetch::{FetchOptions, dates_between};
 use super::flights::{self, Flights, MAX_ALT_M, Wanted};
+use super::engine::Engine;
 use super::flown::{TURNED_DEG, flown};
 use super::inputs::{given_start, registrations, resolve_area, start_prior, terrain};
 use super::nationwide;
 use super::place::Area;
 use super::posterior;
-use super::report::{Check, Clock, Code, MIN_EVENT_Z, PassesFrom, Report, Status, alternatives, location, matched};
+use super::report::{Check, Clock, Code, PassesFrom, Report, Status, alternatives, location, matched};
 use super::results::{self, ResultInput};
 use super::tracing::Heard;
 use super::ui::Ui;
@@ -22,7 +23,8 @@ use super::watch::{Stopped, Watch};
 use super::weather::{describe_used, model_atmosphere};
 use super::when::{fmt_utc, StartPrior};
 use super::{LocateRequest, NeedsInput};
-use crate::adsb::{self, TrackQuery};
+use crate::adsb::flightlog::{self, FlightLog, merge};
+use crate::adsb::TrackQuery;
 use crate::audio::{self, Audio};
 use crate::config::Config;
 use crate::dem::{Dem, geoid_undulation};
@@ -61,8 +63,17 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         None => Config::default(),
     };
     let given = given_start(req)?;
+    let logs = req.flight_logs.iter().zip(0..).map(|(p, i)| own_log(p, i)).collect::<Result<Vec<_>>>()?;
+    rep.flight_logs = logs.iter().map(|l| l.name.clone()).collect();
+    if !logs.is_empty() && req.near.is_none() {
+        return Err(NeedsInput("your own flight log can only be used with a place to search near; add --near.".into()).into());
+    }
     let near = req.near.is_some().then(|| resolve_area(req, &cache, ui)).transpose()?;
     rep.area = near.clone();
+    rep.engine = req.engine;
+    if req.engine != Engine::Standard && near.is_none() {
+        return Err(NeedsInput("the geodoppler engine needs a place to search near; add --near, or use --engine standard to search the whole country.".into()).into());
+    }
 
     let mut dcfg = req.tuning.as_ref().map_or_else(|| Ok(DiscoverConfig::default()), |t| t.config())?;
     dcfg.front.mains_hz = req.mains_hz.or(dcfg.front.mains_hz);
@@ -111,7 +122,8 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             (a, used.into_iter().map(|i| events[i].clone()).collect())
         }
     };
-    let tracks = load_tracks(&flights, &area, window)?;
+    let mut tracks = load_tracks(&flights, &area, window)?;
+    merge(&mut tracks, &logs, window);
     rep.tracks_considered = tracks.len();
     if tracks.is_empty() {
         let msg = format!("no aircraft in the ADS-B data near {} between {} and {}.", area.label, fmt_utc(window.0), fmt_utc(window.1));
@@ -133,8 +145,18 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         area.radius_km,
         area.label
     ));
+    let search = |tracks: &[Track], p: &SearchParams, watch: &mut Watch<'_>| match req.engine {
+        Engine::Standard => search_dropping_weakest(&audio, events.clone(), tracks, &area, dem.as_ref(), &cfg, p, watch),
+        Engine::Geodoppler => {
+            let mut seen = |done, of| watch.seen(done, of);
+            match search::geodoppler::locate(&audio, &events, tracks.to_vec(), search_region(&area), dem.as_ref(), p, &mut seen) {
+                Some(res) => Ok((res, events.clone())),
+                None => bail!(Stopped),
+            }
+        }
+    };
     let mut watch = Watch::new(ui, "search", "Searching", (0.5, 0.7), 1).warn(decoy::REGIONAL, shorter(&prior, &area));
-    let (res, used) = search_dropping_weakest(&audio, events.clone(), &tracks, &area, dem.as_ref(), &cfg, &p, &mut watch)?;
+    let (res, used) = search(&tracks, &p, &mut watch)?;
     rep.cells_scored = res.cells_scored;
     rep.events_used = used.len();
     if res.abstains() {
@@ -163,24 +185,28 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let flown: Vec<_> = flown.into_iter().zip(&used).map(|(f, e)| f.filter(|_| e.turns())).collect();
     // Only a turn that was matched along the flight's path says anything about the region or the side.
     let turned = flown.iter().flatten().any(|f| f.turned_deg >= TURNED_DEG);
-    let calibrated = posterior::posterior(&res.ranked, &search_region(&area), p.coarse_step_m, used.len(), turned);
+    // The 90% area is calibrated for the standard engine's scores only.
+    let calibrated = (req.engine == Engine::Standard).then(|| posterior::posterior(&res.ranked, &search_region(&area), p.coarse_step_m, used.len(), turned)).flatten();
     rep.posterior = calibrated.as_ref().map(|c| c.0.clone());
     rep.air = describe_used(&air, best, &tracks, dem.as_ref());
-    let (alts, conf) = alternatives(&res.ranked);
-    (rep.alternatives, rep.confidence) = (alts, Some(conf));
+    let (alts, margin) = alternatives(&res.ranked, req.engine.window());
+    let sure = |decoy: Option<&decoy::DecoyCheck>| Some(req.engine.confidence(margin, best.score, used.len() - best.unexplained, decoy));
+    (rep.alternatives, rep.confidence) = (alts, sure(None));
     let icaos: Vec<u32> = tracks.iter().filter(|t| best.track_ids.contains(&t.id)).map(|t| t.icao24).collect();
-    let regs = registrations(&cache.typedb(), &icaos);
+    let mut regs = registrations(&cache.typedb(), &icaos);
+    regs.extend(logs.iter().map(|l| (l.icao24, l.name.clone())));
     let t_cpa: Vec<f64> = used.iter().zip(&flown).map(|(e, f)| f.as_ref().map_or(e.fit.best.t_cpa_arrive, |f| f.t_closest_s)).collect();
     rep.aircraft = matched(best, &t_cpa, &tracks, &|icao| regs.get(&icao).cloned());
     rep.clock = Some(Clock { start_unix: best.clock, start_utc: fmt_utc(best.clock), offset_from_given_s: best.clock - prior.nominal });
     let explained = |i: &(usize, &search::score::EventScore)| best.track_ids[i.0] != UNEXPLAINED_ID;
     let weakest = best.events.iter().enumerate().filter(explained).min_by(|a, b| a.1.z.total_cmp(&b.1.z));
     match weakest {
-        Some((i, w)) if w.z < MIN_EVENT_Z => {
+        Some((i, w)) if w.z < req.engine.min_event() => {
             rep.doubt(Code::WeakFit, format!(
-                "the best spot explains pass {} only weakly (match z {:.1} < {MIN_EVENT_Z}).",
+                "the best spot explains pass {} only weakly (match {:.2} < {:.2}).",
                 i + 1,
-                w.z
+                w.z,
+                req.engine.min_event()
             ));
         }
         _ if nationwide && nationwide::independent_passes(&used, &best.events.iter().enumerate().filter(explained).map(|(i, _)| i).collect::<Vec<_>>()) < 2 => {
@@ -196,18 +222,20 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         ui.step("decoys", 0.7, "Checking the match beats chance: same search against flights from other times...");
         let mut watch = Watch::new(ui, "decoys", "Checking other times", (0.7, 0.97), decoy::REGIONAL);
         let mut search_decoy = |d: f64| -> Result<Outcome> {
-            let decoy_tracks = load_tracks(&flights, &area, (window.0 + d, window.1 + d))?;
+            let mut decoy_tracks = load_tracks(&flights, &area, (window.0 + d, window.1 + d))?;
+            merge(&mut decoy_tracks, &logs, (window.0 + d, window.1 + d));
             if (decoy_tracks.len() as f64) < decoy::MIN_TRAFFIC * tracks.len() as f64 {
                 watch.skip();
                 return Ok(Outcome::Skipped);
             }
             let mut pd = p.clone();
             pd.assoc.t_start_prior = (prior.lo + d, prior.hi + d);
-            let (r, _) = search_dropping_weakest(&audio, events.clone(), &decoy_tracks, &area, dem.as_ref(), &cfg, &pd, &mut watch)?;
+            let (r, _) = search(&decoy_tracks, &pd, &mut watch)?;
             watch.round += 1;
             Ok(Outcome::Searched(r.ranked.first().map(|c| c.score)))
         };
         rep.decoy = decoy::check(best.score, &shifts, decoy::REGIONAL, true, &mut search_decoy)?;
+        rep.confidence = sure(rep.decoy.as_ref());
         judge(rep, nationwide);
     }
 
@@ -282,6 +310,12 @@ fn judge(rep: &mut Report, nationwide: bool) {
     }
 }
 
+/// Reads a log of the user's own; what is wrong with it comes back as `NeedsInput`.
+pub fn own_log(path: &std::path::Path, nth: u32) -> Result<FlightLog> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    flightlog::read(&bytes, &path.display().to_string(), nth).map_err(|e| NeedsInput(format!("the flight log can't be used: {e:#}.")).into())
+}
+
 fn default_out(req: &LocateRequest) -> PathBuf {
     let stem = req.audio.file_stem().map_or("recording".into(), |s| s.to_string_lossy().into_owned());
     PathBuf::from("dopplerprint-results").join(stem)
@@ -295,7 +329,7 @@ fn load_tracks(from: &Flights, a: &Area, window: (f64, f64)) -> Result<Vec<Track
         max_alt_m: Some(MAX_ALT_M),
         exclude_engines: Vec::new(),
     };
-    adsb::load_tracks(&from.store, &q)
+    from.tracks(&q)
 }
 
 fn search_params(cfg: &Config, prior: &StartPrior, a: &Area) -> SearchParams {

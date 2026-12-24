@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -30,6 +30,14 @@ const SCAN_READ: usize = 64 << 10;
 const SCAN_LIMIT: u64 = 2 << 20;
 /// Spacing of the marks: under the size of the smallest directory, so that hardly any is missed.
 const MARK_STEP: u64 = 6 << 20;
+/// Real ones are about 18 MB and at most 1 to 2 MB. A header claiming more is damaged, and is refused before reading.
+const MAX_HEATMAP: u64 = 200_000_000;
+const MAX_TRACE: u64 = 50_000_000;
+
+/// The aircraft wanted hold more than was allowed for them.
+#[derive(Debug, thiserror::Error)]
+#[error("their tracks need more than {:.2} GB", *.0 as f64 / 1e9)]
+pub struct OverBudget(pub u64);
 
 #[derive(Clone, Debug, PartialEq)]
 struct Header {
@@ -139,7 +147,7 @@ impl Layout {
         let mut l = Layout { size: r.size(), ..Layout::default() };
         let mut first = None;
         walk(r, 0, u64::MAX, &mut |h, _| {
-            l.note(h);
+            l.note(h)?;
             if h.dir().is_some() {
                 first = Some(h.off);
             }
@@ -162,7 +170,7 @@ impl Layout {
                 if h.dir().is_none() {
                     end.get_or_insert(h.off);
                 }
-                l.note(h);
+                l.note(h)?;
                 Ok(true)
             })?;
             l.traces.1 = end.unwrap_or(r.size());
@@ -172,10 +180,12 @@ impl Layout {
         Ok(l)
     }
 
-    fn note(&mut self, h: &Header) {
+    fn note(&mut self, h: &Header) -> Result<()> {
         if let Some(i) = h.half_hour() {
+            ensure!(h.size <= MAX_HEATMAP, "{} claims {} bytes", h.name, h.size);
             self.heatmaps.push((i, h.data(), h.size));
         }
+        Ok(())
     }
 
     pub fn heatmap(&self, half_hour: u32) -> Option<(u64, u64)> {
@@ -270,12 +280,13 @@ impl Wanted {
 }
 
 /// Read the traces of `ids`, handing each file's name and bytes to `save` as it arrives. Returns the ids the
-/// archive has no trace for.
+/// archive has no trace for. Stops with `OverBudget` before reading more than `budget` bytes of them.
 pub fn read_traces(
     r: &dyn RangeRead,
     l: &Layout,
     ids: &HashSet<u32>,
     threads: usize,
+    budget: u64,
     save: &(dyn Fn(&str, &[u8]) -> Result<()> + Sync),
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<Vec<String>> {
@@ -286,12 +297,17 @@ pub fn read_traces(
     let wanted = Wanted(Mutex::new(by_dir));
     let marked: HashSet<u8> = l.marks.iter().map(|m| m.1).collect();
     let all = l.stretches();
+    let taken = AtomicU64::new(0);
     let visit = |s: &Stretch| -> Result<()> {
         // A directory without a mark can start and end inside any stretch between two others.
         let unmarked = || s.next != Some(s.first) && wanted.0.lock().unwrap().keys().any(|d| !marked.contains(d));
         walk(r, s.from, s.to, &mut |h, after| {
             let Some(dir) = h.dir() else { return Ok(true) };
             if let Some(id) = h.aircraft().filter(|id| wanted.take(dir, id)) {
+                ensure!(h.size <= MAX_TRACE, "{} claims {} bytes", h.name, h.size);
+                if taken.fetch_add(h.size, Ordering::Relaxed) + h.size > budget {
+                    return Err(OverBudget(budget).into());
+                }
                 let n = h.size as usize;
                 let mut bytes = after[..after.len().min(n)].to_vec();
                 if bytes.len() < n {
@@ -386,7 +402,10 @@ mod tests {
             got.lock().unwrap().insert(n.to_string(), b.to_vec());
             Ok(())
         };
-        let missing = read_traces(&ar, &l, &ids, 4, &save, &mut |_, _| {}).unwrap();
+        let total = pick.iter().map(|f| f.1.len() as u64).sum::<u64>();
+        let e = read_traces(&ar, &l, &ids, 4, total - 1, &|_, _| Ok(()), &mut |_, _| {}).unwrap_err();
+        assert!(e.is::<OverBudget>(), "{e:#}");
+        let missing = read_traces(&ar, &l, &ids, 4, total, &save, &mut |_, _| {}).unwrap();
         assert_eq!(missing, ["ffff01"]);
         let want: HashMap<_, _> = pick.iter().map(|f| (name(&f.0), f.1.clone())).collect();
         assert!(*got.lock().unwrap() == want, "heatmap first: {heatmap_first}");
@@ -402,6 +421,15 @@ mod tests {
     fn an_archive_without_snapshots_is_refused() {
         let only: Vec<_> = entries(true).into_iter().filter(|f| f.0.contains("traces")).take(50).collect();
         assert!(Layout::read(&tar(&only)).unwrap_err().to_string().contains("no replay snapshots"));
+    }
+
+    #[test]
+    fn an_impossible_size_is_refused_before_reading() {
+        let h = |name: &str, size| Header { off: 0, name: name.into(), size };
+        let mut l = Layout::default();
+        l.note(&h("./heatmap/03.bin.ttf", 18_000_000)).unwrap();
+        assert!(l.note(&h("./heatmap/04.bin.ttf", 1 << 33)).is_err());
+        assert_eq!(l.heatmaps.len(), 1);
     }
 
     #[test]

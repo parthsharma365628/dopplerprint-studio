@@ -85,25 +85,32 @@ function details(r) {
   return h("details", {}, h("summary", {}, "Search details"), h("dl", {},
     row("Recording started", r.clock?.start_utc), row("Searched around", r.area && `${r.area.label}, ${metresText(r.area.radius_km * 1000)} radius`),
     row("Passes heard", `${r.events_found}, ${r.events_used} used`), row("Flights compared", String(r.tracks_considered)), row("Spots tested", r.cells_scored?.toLocaleString()),
-    row("Flight data", r.flights && `${r.flights.provider}, ${r.flights.source === "area" ? "only flights near the place" : "every flight that day"}`),
+    row("Engine", r.engine && (r.engine === "geodoppler" ? "Geodoppler method" : "Standard")),
+    row("Flight data", r.flights && `${r.flights.provider}, ${r.flights.source === "area" ? "only flights near the place" : "every flight that day"}${r.flights.no_track ? `. ${r.flights.no_track} aircraft that may have been near have no track in it, so they can't be found` : ""}`),
+    row("Your flight logs", r.flight_logs?.length ? r.flight_logs.join(", ") : null),
     row("Ground height", sentence(r.terrain)), row("Air", sentence(r.air)), row("Time taken", r.runtime_s ? secondsText(r.runtime_s) : null)));
 }
 
 /** The other searches made of the same recording, newest first. `apart(a, b)` is the distance in metres between two [lng, lat]. */
 export function others(job, jobs, apart) {
+  const engine = (j) => j.form.engine || "standard";
   const mine = job.source || job.id, spot = (j) => (j.outcome?.status === "found" && j.outcome.summary?.best ? [j.outcome.summary.best.lon, j.outcome.summary.best.lat] : null);
   const rest = jobs.filter((j) => j.id !== job.id && (j.source || j.id) === mine).sort((a, b) => b.attempt - a.attempt), here = spot(job);
   if (!rest.length) return null;
   const far = here ? rest.filter((j) => spot(j) && apart(here, spot(j)) > 1000) : [];
+  const second = here && !far.length && rest.find((j) => spot(j) && engine(j) !== engine(job));
   return h("section", { id: "others" }, h("h2", {}, "Other searches of this recording"),
     far.length > 0 && h("p", { className: "note" }, "These searches put the recording in different places. At most one of them can be right."),
+    second && h("p", { id: "second" }, `The ${METHOD[engine(second)]} engine found a spot ${metresText(apart(here, spot(second)))} from this one. Two separate methods that agree are better evidence than one, but both rest on the same start time and flight log.`),
     h("ul", { className: "list" }, rest.map((j) => {
       const s = j.outcome?.status || j.state, at = spot(j);
       return h("li", {}, h("a", { href: `#job-${j.id}` }, h("strong", {}, `Search ${j.attempt}`),
-        h("span", {}, [j.form.start && `Start ${j.form.start.replace("T", " ")}`, j.form.near && `near ${j.form.near}`].filter(Boolean).join(", ") || "No start time or place given"),
+        h("span", {}, [j.form.start && `Start ${j.form.start.replace("T", " ")}`, j.form.near && `near ${j.form.near}`, j.form.engine === "geodoppler" && "geodoppler engine"].filter(Boolean).join(", ") || "No start time or place given"),
         h("em", { className: `tag ${s}` }, STATUS[s] || s, at && here ? `, ${metresText(apart(here, at))} from this answer` : "")));
     })));
 }
+
+const METHOD = { standard: "standard", geodoppler: "geodoppler" };
 
 const FROM = {
   tuned: "These curves were found with settings you changed.",
@@ -143,6 +150,11 @@ export function resultPanel(cur, on) {
   if (job?.outcome?.status === "error") out.push(h("section", {}, h("h2", {}, "The curves"),
     h("p", {}, "You can still look at the pitch curves in this recording."),
     h("p", {}, h("a", { className: "button", href: `#trace-${job.id}` }, "See and fix the curves"))));
+  const next = r?.engine === "geodoppler" ? "standard" : "geodoppler";
+  if (at) out.push(h("section", { id: "check" }, h("h2", {}, "Get a second opinion"),
+    job && job.form?.near && on.engine && [h("p", {}, "This program has two engines that match sound to flights in different ways. If both pick the same spot, that is better evidence than one alone."),
+      h("p", {}, h("button", { type: "button", id: "swap", onclick: () => on.engine(next) }, `Search again with the ${METHOD[next]} engine`))],
+    on.compare?.()));
   if (r) out.push(details(r));
   if (job) {
     const f = job.files || {}, stem = job.file_name.replace(/\.[^.]+$/, "") || "result";

@@ -6,6 +6,7 @@ pub mod clean;
 pub mod coverage;
 pub mod dedup;
 pub mod finalize;
+pub mod flightlog;
 pub mod geojson;
 pub mod heatmap;
 pub mod index;

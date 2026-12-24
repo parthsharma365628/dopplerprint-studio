@@ -4,6 +4,7 @@
 mod locate_fixture;
 
 use dp_core::adsb::manifest::civil_date;
+use dp_core::app::engine::Engine;
 use dp_core::app::{self, LocateRequest, QuietUi, Status};
 use dp_core::eval::distance_m;
 use locate_fixture::{Fixture, Setup, local_edt};
@@ -53,6 +54,72 @@ fn locates_synthetic_flyover_offline() {
     assert!(rep.air.contains("averaged 0–") && rep.air.contains("Open-Meteo"), "{}", rep.air);
     let loc = rep.location.as_ref().unwrap();
     assert!(distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1) < 400.0);
+}
+
+/// A log of the user's own stands in for a flight the public data doesn't have.
+#[test]
+fn searches_the_users_own_flight_log() {
+    let fx = Fixture::build();
+    let q = dp_core::adsb::TrackQuery { t_start: fx.start - 600.0, t_end: fx.start + 900.0, bbox: None, max_alt_m: None, exclude_engines: vec![] };
+    let store = fx.cache.join("adsb/store");
+    let flown = dp_core::adsb::load_tracks(&store, &q).unwrap().into_iter().filter(|t| t.icao24 == 0xa03a42);
+    let mut csv = "time,latitude,longitude,altitude_m,registration\n".to_string();
+    for p in flown.flat_map(|t| t.points) {
+        let g = dp_core::geo::ecef_to_geodetic(p.pos);
+        csv += &format!("{:.3},{:.7},{:.7},{:.2},MINE\n", p.t, g.lat_deg, g.lon_deg, g.h_ell_m - dp_core::dem::geoid_undulation(g.lat_deg, g.lon_deg));
+    }
+    let log = fx.tmp.path().join("mine.csv");
+    std::fs::write(&log, csv).unwrap();
+    let req = LocateRequest {
+        audio: fx.audio.clone(),
+        start: Some(local_edt(fx.start + 20.0)),
+        near: Some(fx.near()),
+        flight_logs: vec![log.clone()],
+        engine: Engine::Geodoppler,
+        cache: Some(fx.cache.clone()),
+        config: Some(fx.config.clone()),
+        out: Some(fx.tmp.path().join("log")),
+        offline: true,
+        ..LocateRequest::default()
+    };
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    assert_eq!((rep.status, rep.flight_logs.as_slice()), (Status::Found, &["MINE".to_string()][..]), "{:?}", rep.message);
+    assert_eq!(rep.aircraft[0].registration.as_deref(), Some("MINE"), "the log replaces the public copy");
+    let loc = rep.location.as_ref().unwrap();
+    assert!(distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1) < 400.0);
+    std::fs::write(&log, "a,b\n1,2\n").unwrap();
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    assert!(rep.status == Status::NeedsInput && rep.message.unwrap().contains("must name the columns"));
+}
+
+/// The second engine finds the same spot, and withholds an answer when it is told the wrong time.
+#[test]
+fn locates_with_the_geodoppler_engine() {
+    let fx = Fixture::build();
+    let run = |start: f64, near: Option<String>| {
+        let req = LocateRequest {
+            audio: fx.audio.clone(),
+            start: Some(local_edt(start)),
+            near,
+            engine: Engine::Geodoppler,
+            cache: Some(fx.cache.clone()),
+            config: Some(fx.config.clone()),
+            out: Some(fx.tmp.path().join("geo")),
+            offline: true,
+            ..LocateRequest::default()
+        };
+        app::locate(&req, &QuietUi).unwrap()
+    };
+    let rep = run(fx.start + 20.0, Some(fx.near()));
+    eprintln!("{}", app::text::render(&rep));
+    assert_eq!((rep.status, rep.engine), (Status::Found, Engine::Geodoppler), "{:?}", rep.message);
+    let loc = rep.location.as_ref().unwrap();
+    let err = distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1);
+    assert!(err < 400.0, "error {err:.0} m");
+    assert!(rep.posterior.is_none(), "the 90% area is calibrated for the standard engine only");
+    assert_eq!(rep.aircraft[0].icao24, "a03a42");
+    assert_ne!(run(fx.start + 900.0, Some(fx.near())).status, Status::Found);
+    assert_eq!(run(fx.start, None).status, Status::NeedsInput);
 }
 
 /// Whether a cell of the 90% region covers `(lat, lon)`.

@@ -23,6 +23,8 @@ export const getJob = (id) => call(job(id));
 export const remove = (id) => call(job(id), { method: "DELETE" });
 const post = (path, body) => call(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 export const rerun = (id, form) => post(`${job(id)}/rerun`, form);
+/** Keeps a flight log for searches: {id, name, holds: {aircraft, from, to, positions}}. */
+export const sendLog = (file) => call("/api/logs", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
 /** How passes are found in a recording, step by step. */
 export const trace = (id, settings) => post(`${job(id)}/trace`, { settings });
 /** The pass a hand-drawn curve gives. */

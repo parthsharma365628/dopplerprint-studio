@@ -15,6 +15,8 @@ const ID_MASK: u32 = 0x01ff_ffff;
 const INFO: i32 = 1 << 30;
 const GROUND: i16 = -123;
 const UNKNOWN_ALT: i16 = -124;
+/// A half hour unpacks to about 40 MB; anything past this is not a replay file.
+const MAX_UNPACKED: u64 = 400_000_000;
 const ALT_STEP_M: f64 = 25.0 * 0.3048;
 pub const SPAN_S: f64 = 1800.0;
 pub const PER_DAY: u32 = 48;
@@ -24,12 +26,13 @@ pub type Bbox = (f64, f64, f64, f64);
 
 /// Add every airborne aircraft inside `bbox` and below `max_alt_m` during any of `spans` (UNIX s) to `out`.
 pub fn aircraft_in(gz: &[u8], bbox: Bbox, spans: &[(f64, f64)], max_alt_m: f64, out: &mut HashSet<u32>) -> Result<()> {
-    let mut buf = Vec::with_capacity(gz.len() * 2);
+    let mut buf = Vec::new();
     if gz.starts_with(&[0x1f, 0x8b]) {
-        flate2::read::MultiGzDecoder::new(gz).read_to_end(&mut buf)?;
+        unpack(gz, MAX_UNPACKED, &mut buf)?;
     } else {
         buf.extend_from_slice(gz);
     }
+    ensure!(buf.len().is_multiple_of(16), "a replay file ends in the middle of a position");
     let e6 = |v: f64| (v * 1e6) as i32;
     let (s, w, n, e) = (e6(bbox.0), e6(bbox.1), e6(bbox.2), e6(bbox.3));
     let mut wanted = false;
@@ -52,6 +55,12 @@ pub fn aircraft_in(gz: &[u8], bbox: Bbox, spans: &[(f64, f64)], max_alt_m: f64, 
         }
     }
     ensure!(slices > 0, "not a readsb replay file");
+    Ok(())
+}
+
+fn unpack(gz: &[u8], most: u64, out: &mut Vec<u8>) -> Result<()> {
+    let n = flate2::read::MultiGzDecoder::new(gz).take(most + 1).read_to_end(out)?;
+    ensure!(n as u64 <= most, "a replay file unpacks to more than {} MB", most / 1_000_000);
     Ok(())
 }
 
@@ -108,7 +117,17 @@ mod tests {
         let mut got = HashSet::new();
         aircraft_in(&raw, (40.0, -84.0, 41.0, -83.0), &[(t - 5.0, t + 20.0)], 9000.0, &mut got).unwrap();
         assert_eq!(got, HashSet::from([1, 0x5 | 1 << 24]));
+        assert!(aircraft_in(&raw[..raw.len() - 5], (40.0, -84.0, 41.0, -83.0), &[], 9000.0, &mut got).is_err(), "cut short");
         assert!(aircraft_in(b"nonsense", (0.0, 0.0, 1.0, 1.0), &[], 1.0, &mut got).is_err());
+    }
+
+    #[test]
+    fn a_file_that_unpacks_too_far_is_refused() {
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut gz, &[0; 5000]).unwrap();
+        let gz = gz.finish().unwrap();
+        assert!(unpack(&gz, 4999, &mut Vec::new()).is_err());
+        assert!(unpack(&gz, 5000, &mut Vec::new()).is_ok());
     }
 
     #[test]
