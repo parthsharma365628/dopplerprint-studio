@@ -43,7 +43,7 @@ older field in the last column.
 | `reasons` | `[{code, message}]`, why there is no answer | `message` |
 | `checks` | `[{name: "chance", passed, value, threshold, message}]` | `decoy.scores` against the best score |
 | `flights` | `{provider, source: "area" or "day", dates, downloaded, no_track}`, where the flights came from; `downloaded` is in bytes, `no_track` counts aircraft nearby that the archive has no track of | Unknown |
-| `flight_logs` | Names of aircraft added with `--flight-log`; absent without any | None |
+| `flight_logs` | Names of aircraft added with `--flight-log` or "Your own flight log"; absent without any | None |
 | `engine` | `standard` or `geodoppler`, the search that ran. Scores of the two can't be compared, and `geodoppler` has no `posterior` | `standard` |
 
 `alternatives` are other spots, never the best one.
