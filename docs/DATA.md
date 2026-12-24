@@ -32,7 +32,8 @@ useful order. To get one area:
 If the main adsb.lol server (`prod`) published no archive for a day, its second one (`staging`) is used.
 
 Measured on 20 December 2026 against the whole day: 1,440 of 1,441 flights in 8 places were there (the missing one was
-listed at 10 m, on the ground), and SEARCHES. Details:
+listed at 10 m, on the ground), and 10 whole searches gave
+identical results. Details:
 [research/flight_sources_2026-12-25.md](research/flight_sources_2026-12-25.md).
 
 ## Pipeline (`adsb::ingest`, `adsb::finalize`)
