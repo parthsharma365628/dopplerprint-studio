@@ -7,6 +7,10 @@ use crate::adsb::manifest::{civil_date, days_from_civil};
 pub const DEFAULT_TOLERANCE_S: f64 = 120.0;
 const EXAMPLE: &str = "--start \"2026-05-14 10:02 -07:00\"";
 
+/// Hours east of UTC.
+const US_ZONES: [(&str, f64); 8] =
+    [("EST", -5.0), ("EDT", -4.0), ("CST", -6.0), ("CDT", -5.0), ("MST", -7.0), ("MDT", -6.0), ("PST", -8.0), ("PDT", -7.0)];
+
 /// Bounds on the UNIX time of the first audio sample.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct StartPrior {
@@ -88,18 +92,24 @@ pub fn parse_duration(s: &str) -> Option<f64> {
     (v.is_finite() && v >= 0.0).then_some(v * scale)
 }
 
-/// A date-time with an explicit UTC offset (or `Z`/`UTC`), or bare UNIX seconds.
+/// A date-time with an explicit UTC offset (or `Z`/`UTC`/a US zone such as `PDT`), or bare UNIX time in seconds or
+/// milliseconds.
 pub fn parse_instant(s: &str) -> Result<f64, InstantError> {
     let s = s.trim();
     if let Ok(v) = s.parse::<f64>() {
-        return if v > 1e8 { Ok(v) } else { Err(InstantError::Unreadable) };
+        return match v {
+            1e8..=1e10 => Ok(v),
+            1e11..=1e13 => Ok(v / 1000.0),
+            _ => Err(InstantError::Unreadable),
+        };
     }
     let date_len = s.find(['T', 't', ' ']).ok_or(InstantError::Unreadable)?;
     let (date, rest) = (&s[..date_len], s[date_len + 1..].trim_start());
     let time_len = rest.find(|c: char| !(c.is_ascii_digit() || c == ':' || c == '.')).unwrap_or(rest.len());
     let (time, zone) = rest.split_at(time_len);
     let days = parse_date(date).ok_or(InstantError::Unreadable)?;
-    let secs = parse_time(time).ok_or(InstantError::Unreadable)?;
+    let (half, zone) = split_half_day(zone);
+    let secs = parse_time(time, half).ok_or(InstantError::Unreadable)?;
     let offset = parse_zone(zone)?;
     Ok(days as f64 * 86_400.0 + secs - offset)
 }
@@ -107,20 +117,43 @@ pub fn parse_instant(s: &str) -> Result<f64, InstantError> {
 fn parse_date(s: &str) -> Option<i64> {
     let p: Vec<i64> = s.split(['-', '/']).map(|x| x.parse().ok()).collect::<Option<_>>()?;
     let [y, m, d] = p.as_slice() else { return None };
-    ((1970..=2100).contains(y) && (1..=12).contains(m) && (1..=31).contains(d)).then(|| days_from_civil(*y, *m, *d))
+    if !((1970..=2100).contains(y) && (1..=12).contains(m) && (1..=31).contains(d)) {
+        return None;
+    }
+    // 31 February would otherwise quietly become a day in March.
+    let days = days_from_civil(*y, *m, *d);
+    (civil_date(days as f64 * 86_400.0) == format!("{y:04}-{m:02}-{d:02}")).then_some(days)
 }
 
-fn parse_time(s: &str) -> Option<f64> {
+/// Splits a leading `am`/`pm` off the zone: hours to add to the time, which then counts from 12.
+fn split_half_day(zone: &str) -> (Option<f64>, &str) {
+    let z = zone.trim_start();
+    let half = match z.get(..2).map(str::to_ascii_lowercase).as_deref() {
+        Some("am") => 0.0,
+        Some("pm") => 12.0,
+        _ => return (None, zone),
+    };
+    (Some(half), &z[2..])
+}
+
+fn parse_time(s: &str, half_day: Option<f64>) -> Option<f64> {
     let p: Vec<f64> = s.split(':').map(|x| x.parse().ok()).collect::<Option<_>>()?;
     let (h, m, sec) = match p.as_slice() {
+        [h] if half_day.is_some() => (*h, 0.0, 0.0),
         [h, m] => (*h, *m, 0.0),
         [h, m, s] => (*h, *m, *s),
         _ => return None,
     };
+    let h = match half_day {
+        Some(add) if (1.0..=12.0).contains(&h) => h % 12.0 + add,
+        Some(_) => return None,
+        None => h,
+    };
     (h < 24.0 && m < 60.0 && sec < 61.0 && h.fract() == 0.0 && m.fract() == 0.0).then_some(h * 3600.0 + m * 60.0 + sec)
 }
 
-/// Offset east of UTC in seconds. Accepts `Z`, `UTC`, `GMT`, `±HH:MM`, `±HHMM`, `±H`, and `UTC±H[:MM]`.
+/// Offset east of UTC in seconds. Accepts `Z`, `UTC`, `GMT`, `±HH:MM`, `±HHMM`, `±H`, `UTC±H[:MM]`, and the US
+/// abbreviations (only the US is covered, so `CST` is not China).
 fn parse_zone(z: &str) -> Result<f64, InstantError> {
     let z = z.trim();
     if z.is_empty() {
@@ -130,6 +163,9 @@ fn parse_zone(z: &str) -> Result<f64, InstantError> {
     let rest = upper.strip_prefix("UTC").or_else(|| upper.strip_prefix("GMT")).unwrap_or(&upper).trim();
     if rest.is_empty() || rest == "Z" {
         return Ok(0.0);
+    }
+    if let Some((_, h)) = US_ZONES.iter().find(|(name, _)| *name == upper) {
+        return Ok(h * 3600.0);
     }
     let (sign, digits) = match rest.chars().next() {
         Some('+') => (1.0, &rest[1..]),
@@ -176,17 +212,22 @@ mod tests {
     fn instants_with_offsets() {
         for s in ["2026-05-14T17:02:00Z", "2026-05-14 17:02 Z", "2026-05-14 17:02 UTC", "2026-05-14T10:02:00-07:00",
             "2026-05-14 10:02 -07:00", "2026-05-14 10:02 -0700", "2026-05-14 10:02-7", "2026-05-14 10:02 UTC-7",
-            "2026-05-14 22:32 +05:30", "2026/05/14 17:02:00 GMT", "1778778120"]
+            "2026-05-14 22:32 +05:30", "2026/05/14 17:02:00 GMT", "1778778120",
+            "1778778120000", "2026-05-14 10:02 PDT", "2026-05-14 1:02 pm EDT", "2026-05-14 01:02PM -04:00", "2026-05-14 9:02 am pst"]
         {
             assert_eq!(parse_instant(s), Ok(T), "{s}");
         }
         assert_eq!(parse_instant("2026-05-14T17:02:30.5Z"), Ok(T + 30.5));
+        assert_eq!(parse_instant("2026-05-14 12:02 am Z"), Ok(T - 17.0 * 3600.0));
+        assert_eq!(parse_instant("2026-05-14 5pm Z"), Ok(T - 120.0));
+        assert_eq!(parse_instant("2028-02-29 00:00Z").map(fmt_utc), Ok("2028-02-29 00:00:00 UTC".into()));
     }
 
     #[test]
     fn instants_rejected() {
         assert_eq!(parse_instant("2026-05-14 10:02"), Err(InstantError::NoZone));
-        for s in ["yesterday", "2026-13-01 10:00Z", "2026-05-14 25:00Z", "2026-05-14 10:02 PST", "12"] {
+        for s in ["yesterday", "2026-13-01 10:00Z", "2026-05-14 25:00Z", "2026-05-14 10:02 XYZ", "12", "2026-02-31 10:00Z",
+            "2026-06-31 10:00Z", "2027-02-29 10:00Z", "2026-05-14 13:02 pm Z", "2026-05-14 0:02 am Z", "2026-05-14 5 Z", "99999999999999999"] {
             assert_eq!(parse_instant(s), Err(InstantError::Unreadable), "{s}");
         }
     }

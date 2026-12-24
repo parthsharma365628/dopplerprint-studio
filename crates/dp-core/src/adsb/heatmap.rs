@@ -34,7 +34,7 @@ pub fn aircraft_in(gz: &[u8], bbox: Bbox, spans: &[(f64, f64)], max_alt_m: f64, 
     let (s, w, n, e) = (e6(bbox.0), e6(bbox.1), e6(bbox.2), e6(bbox.3));
     let mut wanted = false;
     let mut slices = 0;
-    for r in buf.chunks_exact(16) {
+    for r in buf.as_chunks::<16>().0 {
         let word = |i: usize| u32::from_le_bytes([r[i], r[i + 1], r[i + 2], r[i + 3]]);
         let (id, lat, lon) = (word(0), word(4) as i32, word(8) as i32);
         if id == MARK {

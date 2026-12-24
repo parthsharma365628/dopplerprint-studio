@@ -186,12 +186,16 @@ impl Ui for PageUi<'_> {
         self.allow_download
     }
 
+    fn may_download(&self) -> bool {
+        self.allow_download
+    }
+
     // Each call is saved to job.json, so only whole-percent changes are forwarded.
     fn progress(&self, label: &str, done: u64, total: u64) {
         if let Some(pct) = (done * 100).checked_div(total)
             && pct != self.pct.replace(pct)
         {
-            self.send("download", &format!("Downloading flight data, {label}: {pct}% of {:.2} GB", total as f64 / 1e9));
+            self.send("download", &format!("Downloading {label}: {pct}% of {}", app::size_text(total)));
         }
     }
 }

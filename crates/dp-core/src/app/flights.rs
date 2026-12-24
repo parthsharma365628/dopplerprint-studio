@@ -434,20 +434,20 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
         Ok(ids)
     };
     // Each is ~18 MB, so a few at a time is plenty.
-    let ids: BTreeSet<u32> = parallel(&heat, 4, nearby, &mut share(bytes, format!("{date} who flew nearby")))?.into_iter().flatten().collect();
+    let ids: BTreeSet<u32> = parallel(&heat, 4, nearby, &mut share(bytes, format!("flight data, {date}, who flew nearby")))?.into_iter().flatten().collect();
     let new: HashSet<u32> = ids.iter().copied().filter(|&id| !pool.has(id)).collect();
     ui.info(&format!("  {date}: {} aircraft nearby, {} to fetch", ids.len(), new.len()));
 
     let mut absent = 0;
     if !new.is_empty() {
         if layout.marks.is_empty() {
-            layout.add_marks(remote, http::MAX_PARALLEL, &mut share(40_000_000, format!("{date} finding their tracks")))?;
+            layout.add_marks(remote, http::MAX_PARALLEL, &mut share(40_000_000, format!("flight data, {date}, finding their tracks")))?;
             write_whole(&pool.dir.join("layout.json"), &serde_json::to_vec(&layout)?)?;
         }
         let dir = pool.traces();
         let save = |name: &str, bytes: &[u8]| write_whole(&dir.join(name), bytes);
         let est = 2_000_000 * new.len() as u64;
-        absent = read_traces(remote, &layout, &new, http::MAX_PARALLEL, &save, &mut share(est, format!("{date} fetching tracks")))?.len();
+        absent = read_traces(remote, &layout, &new, http::MAX_PARALLEL, &save, &mut share(est, format!("flight data, {date}, their tracks")))?.len();
     }
     if absent * 10 > ids.len().max(10) {
         bail!("{absent} of the {} aircraft nearby have no track in the archive", ids.len());

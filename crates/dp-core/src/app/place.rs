@@ -39,6 +39,9 @@ pub fn parse_near(s: &str) -> Result<Near, NeedsInput> {
     if s.is_empty() {
         return Err(missing_near());
     }
+    if let Some((lat, lon)) = parse_degrees(s) {
+        return point(lat, lon, None);
+    }
     let nums: Option<Vec<f64>> = s.split(',').map(|x| x.trim().parse::<f64>().ok()).collect();
     let Some(n) = nums else { return Ok(Near::Place(s.to_string())) };
     match n.as_slice() {
@@ -52,6 +55,64 @@ pub fn parse_near(s: &str) -> Result<Near, NeedsInput> {
             Ok(Near::BBox([*w, *so, *e, *no]))
         }
         _ => Err(NeedsInput(format!("Can't read --near \"{s}\"; use {EXAMPLE}, lat,lon,radius_km or west,south,east,north."))),
+    }
+}
+
+/// Coordinates as phones and maps write them: `37.68 -121.77`, `37.68° N, 121.77° W`, `37°41'24"N 121°48'W`,
+/// `N 37 41.4 W 121 48.2`. `None` for anything else, so place names pass through.
+fn parse_degrees(s: &str) -> Option<(f64, f64)> {
+    let mut text = String::new();
+    for c in s.chars() {
+        match c {
+            '°' | 'º' | '\'' | '’' | '′' | '"' | '”' | '″' | ',' => text.push(' '),
+            '−' => text.push('-'),
+            c if "NSEWnsew".contains(c) => text.extend([' ', c.to_ascii_uppercase(), ' ']),
+            c => text.push(c),
+        }
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let is_letter = |w: &&str| matches!(*w, "N" | "S" | "E" | "W");
+    if words.iter().any(|w| !is_letter(w) && !w.parse::<f64>().is_ok_and(f64::is_finite)) {
+        return None;
+    }
+    if !words.iter().any(is_letter) {
+        // With commas it is lat,lon,radius or a box.
+        let [lat, lon] = words.as_slice() else { return None };
+        return if s.contains(',') { None } else { lat.parse().ok().zip(lon.parse().ok()) };
+    }
+    // Letters before the numbers read like letters after them, back to front.
+    let leading = is_letter(words.first()?);
+    let (mut lat, mut lon) = (None, None);
+    let mut rest = words.as_slice();
+    while !rest.is_empty() {
+        let (nums, letter);
+        if leading {
+            let n = rest[1..].iter().position(is_letter).map_or(rest.len(), |i| i + 1);
+            (letter, nums, rest) = (rest[0], &rest[1..n], &rest[n..]);
+        } else {
+            let n = rest.iter().position(is_letter)?;
+            (letter, nums, rest) = (rest[n], &rest[..n], &rest[n + 1..]);
+        }
+        let v = degrees(nums)?;
+        // "-121.77 W" already carries its sign.
+        let v = if matches!(letter, "S" | "W") { -v.abs() } else { v };
+        let slot = if matches!(letter, "N" | "S") { &mut lat } else { &mut lon };
+        if slot.replace(v).is_some() {
+            return None;
+        }
+    }
+    lat.zip(lon)
+}
+
+/// Degrees, degrees and minutes, or degrees, minutes and seconds.
+fn degrees(words: &[&str]) -> Option<f64> {
+    let v: Vec<f64> = words.iter().map(|w| w.parse().ok()).collect::<Option<_>>()?;
+    let sixtieths = v.iter().skip(1).all(|x| (0.0..60.0).contains(x));
+    match v.as_slice() {
+        [d] => Some(*d),
+        [d, m] if *d >= 0.0 && sixtieths => Some(d + m / 60.0),
+        [d, m, s] if *d >= 0.0 && sixtieths => Some(d + m / 60.0 + s / 3600.0),
+        _ => None,
     }
 }
 
@@ -86,7 +147,10 @@ pub fn area(near: &Near, label: Option<&str>, radius_override_km: Option<f64>) -
             "{label} is outside the area dopplerprint covers so far (the contiguous US)."
         )));
     }
-    if !(r > 0.0 && r <= MAX_RADIUS_KM) {
+    if r.is_nan() || r <= 0.0 {
+        return Err(NeedsInput(format!("The search radius has to be more than 0 km, not {r}.")));
+    }
+    if r > MAX_RADIUS_KM {
         return Err(NeedsInput(format!(
             "A {r:.0} km search radius is too wide; narrow --near to within {MAX_RADIUS_KM:.0} km, or leave --near out to search the whole country."
         )));
@@ -103,6 +167,14 @@ mod tests {
         assert_eq!(parse_near("37.68,-121.77").unwrap(), Near::Point { lat: 37.68, lon: -121.77, radius_km: None });
         assert_eq!(parse_near(" 37.68, -121.77, 5 ").unwrap(), Near::Point { lat: 37.68, lon: -121.77, radius_km: Some(5.0) });
         assert_eq!(parse_near("-121.9,37.6,-121.6,37.8").unwrap(), Near::BBox([-121.9, 37.6, -121.6, 37.8]));
+        for s in ["37.5 -121.75", "37.5° N, 121.75° W", "37°30'N 121°45'W", "37°30'00\"N, 121°45'0\"W", "N 37 30.0 W 121 45.0",
+            "121.75W 37.5N", "37.5n -121.75w"]
+        {
+            assert_eq!(parse_near(s).unwrap(), Near::Point { lat: 37.5, lon: -121.75, radius_km: None }, "{s}");
+        }
+        for s in ["Newark", "West Wendover, NV", "S", "1600 Pennsylvania Ave NW, Washington", "Sweet Home 97386", "37.5 N", "News"] {
+            assert_eq!(parse_near(s).unwrap(), Near::Place(s.into()), "{s}");
+        }
         assert_eq!(parse_near("Livermore, CA").unwrap(), Near::Place("Livermore, CA".into()));
     }
 
@@ -128,6 +200,9 @@ mod tests {
         assert!((b.lat - 37.7).abs() < 1e-9 && (b.radius_km - 17.5).abs() < 1.5, "{b:?}");
         let wide = area(&p, None, Some(400.0)).unwrap_err().0;
         assert!(wide.contains("whole country"), "{wide}");
+        for r in [0.0, -3.0, f64::NAN] {
+            assert!(area(&p, None, Some(r)).unwrap_err().0.contains("more than 0 km"));
+        }
         let paris = area(&parse_near("48.85,2.35").unwrap(), Some("Paris"), None).unwrap_err().0;
         assert!(paris.contains("contiguous US"), "{paris}");
     }
