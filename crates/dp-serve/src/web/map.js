@@ -131,15 +131,21 @@ export class ChartMap extends EventTarget {
       const at = this.scene.origin;
       if (!at || !this.map.getTerrain() || !this.map.getSource("relief")) return;
       // The spot's own height, or 0 once the map has drawn all it has for the part that holds it. Until then 0 means "not drawn yet".
-      const known = this.map.queryTerrainElevation(at) || (this.drawn && !this.torn && this.map.getBounds().contains(at) && this.map.isSourceLoaded("relief"));
+      const known = this.map.queryTerrainElevation(at) || (this.drawn && !this.torn.size && this.map.getBounds().contains(at) && this.map.isSourceLoaded("relief"));
       if (!known) { if (tries > 0) this.landing = setTimeout(land, 500, tries - 1); return; }
       this.landed = true; this.scene.set({}); this.dispatchEvent(new Event("land"));
     };
     // Looking stops after 20 s, for example while the map is kept moving, so look once more whenever it comes to rest.
+    // Tiles that failed to arrive. The map never asks for them again by itself, so ask a few times, further and further apart.
+    this.torn = new Map(); this.asks = 0;
+    const mendLater = () => {
+      if (this.mending || this.asks > 6) return;
+      this.mending = setTimeout(() => { this.mending = null; if (this.torn.size && this.map.getSource("relief")) this.map.refreshTiles("relief", [...this.torn.values()]); }, 1000 * 2 ** this.asks++);
+    };
     this.map.on("idle", () => { this.drawn = true; if (!this.landed) { clearTimeout(this.landing); land(0); } });
-    this.map.on("error", (e) => { if (e.sourceId === "relief") this.torn = true; });
+    this.map.on("error", (e) => { const c = e.sourceId === "relief" && e.tile?.tileID.canonical; if (c) { this.torn.set(c.key, c); mendLater(); } });
     this.seek = () => { this.drawn = false; clearTimeout(this.landing); this.landing = setTimeout(land, 250, 40); };
-    this.map.on("sourcedata", (e) => { if (e.sourceId === "relief" && e.tile) this.seek(); });
+    this.map.on("sourcedata", (e) => { if (e.sourceId !== "relief" || !e.tile) return; if (e.tile.state === "loaded") this.torn.delete(e.tile.tileID.canonical.key); this.seek(); });
     // Taking hold of the map ends an automatic camera.
     for (const e of ["dragstart", "zoomstart", "rotatestart", "pitchstart"]) this.map.on(e, (x) => { if (x.originalEvent && this.camera !== "free") this.view("free", true); });
     this.camera = "free";
@@ -233,7 +239,7 @@ export class ChartMap extends EventTarget {
 
   /** The flights as the 3D view needs them. With `sea`, `ground` is sea level and not the real ground. `live` is the part of a matched flight that is in the recording: it gets a wall. */
   paths(origin, ground, flights, live, sea) {
-    this.landed = this.torn = false; this.seek(); // heights known for the last place say nothing about this one
+    this.landed = false; this.torn.clear(); this.asks = 0; this.seek(); // heights known for the last place say nothing about this one
     this.scene.load({ origin, sea, paths: flights.flatMap(({ flight, hit }) => {
       const T = flight.times, sample = (from, to) => {
         const pts = [], a = Math.max(T[0], from), b = Math.min(T.at(-1), to), n = Math.max(1, Math.min(600, Math.ceil((b - a) / 2)));
