@@ -32,6 +32,7 @@ pub fn aircraft_in(gz: &[u8], bbox: Bbox, spans: &[(f64, f64)], max_alt_m: f64, 
     } else {
         buf.extend_from_slice(gz);
     }
+    ensure!(buf.len().is_multiple_of(16), "a replay file ends in the middle of a position");
     let e6 = |v: f64| (v * 1e6) as i32;
     let (s, w, n, e) = (e6(bbox.0), e6(bbox.1), e6(bbox.2), e6(bbox.3));
     let mut wanted = false;
@@ -116,6 +117,7 @@ mod tests {
         let mut got = HashSet::new();
         aircraft_in(&raw, (40.0, -84.0, 41.0, -83.0), &[(t - 5.0, t + 20.0)], 9000.0, &mut got).unwrap();
         assert_eq!(got, HashSet::from([1, 0x5 | 1 << 24]));
+        assert!(aircraft_in(&raw[..raw.len() - 5], (40.0, -84.0, 41.0, -83.0), &[], 9000.0, &mut got).is_err(), "cut short");
         assert!(aircraft_in(b"nonsense", (0.0, 0.0, 1.0, 1.0), &[], 1.0, &mut got).is_err());
     }
 

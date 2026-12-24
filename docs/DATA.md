@@ -29,7 +29,13 @@ useful order. To get one area:
 5. Ingest them as usual into `<cache>/adsb/area/store`. `raw/<date>/spans.json` records which box and times are
    complete; a later search inside them downloads nothing, and one nearby fetches only new aircraft.
 
-If the main adsb.lol server (`prod`) published no archive for a day, its second one (`staging`) is used.
+If the main adsb.lol server (`prod`) published no whole archive for a day, its second one (`staging`) is used. An archive
+is whole when its last part ends as a tar does. One that is damaged inside makes `--flights auto` offer the whole day.
+
+Searches at the same time share the area cache through `adsb/area/lock`. Traces stop at `--max-cache-gb`. A fetch is
+not trusted again when its store or some of its traces are gone, and a trace that can't be read is fetched again. An archive
+published anew (other sizes or ETag) starts its day over. `spans.json` also names aircraft that flew nearby but have no
+trace in the archive; results count them as `flights.no_track`, because they can't be found.
 
 Measured on 20 December 2026 against the whole day: 1,440 of 1,441 flights in 8 places were there (the missing one was
 listed at 10 m, on the ground), and 20 whole searches gave

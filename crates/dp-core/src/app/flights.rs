@@ -15,7 +15,7 @@ use super::NeedsInput;
 use super::cache::{Cache, gb};
 use super::fetch::{Day, FetchOptions, dates_between, ensure_days, ensure_typedb, release};
 use super::http;
-use super::inputs::resolve_area;
+use super::inputs::{resolve_area, terrain};
 use super::place::Area;
 use super::ui::Ui;
 use super::when::parse_start;
@@ -24,6 +24,8 @@ use crate::adsb::heatmap::{self, Bbox};
 use crate::adsb::partial::{Layout, OverBudget, RangeRead, parallel, read_traces};
 use crate::adsb::{IngestOptions, TrackQuery, ingest_day, load_tracks};
 use crate::adsb::trace::parse_trace;
+use crate::dem::geoid_undulation;
+use crate::geo::Geodetic;
 use crate::track::Track;
 
 /// Cruising jets never matter acoustically; lower jets are kept and flagged.
@@ -69,7 +71,7 @@ pub struct Info {
     /// `Day` or `Area`.
     pub source: Source,
     pub dates: Vec<String>,
-    /// Bytes downloaded for this search; 0 when everything was in the cache.
+    /// Bytes of flight data downloaded for this search; 0 when everything was in the cache.
     pub downloaded: u64,
     /// Aircraft that flew nearby at the time but whose track the archive lacks, so they can't be found.
     pub no_track: usize,
@@ -139,7 +141,7 @@ pub fn ensure(cache: &Cache, w: &Wanted, o: &FetchOptions, ui: &dyn Ui) -> Resul
     let near = match (source, near) {
         (Source::Area, None) => {
             return Err(NeedsInput(
-                "Fetching only the flights nearby needs to know where: add --near, or use --flights auto to search the whole country.".into(),
+                "Fetching only the flights nearby needs to know where: give a place to search near (--near), or use --flights auto to search the whole country.".into(),
             )
             .into());
         }
@@ -175,14 +177,13 @@ pub fn ensure(cache: &Cache, w: &Wanted, o: &FetchOptions, ui: &dyn Ui) -> Resul
             Err(e) => return Err(e),
         }
     }
-    let before = cache.size_bytes();
-    ensure_days(cache, &dates, o, ui)?;
-    // Only the processed store remains, so this is what was kept rather than the exact download.
-    Ok(days(cache.size_bytes().saturating_sub(before)))
+    Ok(days(ensure_days(cache, &dates, o, ui)?))
 }
 
 pub struct Nearby {
     pub area: Area,
+    /// Ground at the centre of the area, where heights for it are in the cache; else sea level.
+    pub ground: Geodetic,
     pub info: Info,
     pub tracks: Vec<Track>,
 }
@@ -198,7 +199,12 @@ pub fn nearby(req: &LocateRequest, hours: f64, ui: &dyn Ui) -> Result<(Nearby, (
     let o = FetchOptions { offline: req.offline, yes: req.yes, keep_raw: req.keep_raw, max_cache_gb: req.max_cache_gb };
     let f = ensure(&cache, &w, &o, ui)?;
     let q = TrackQuery { t_start: window.0, t_end: window.1, bbox: Some(b), max_alt_m: Some(MAX_ALT_M), exclude_engines: Vec::new() };
-    Ok((Nearby { area, info: f.info.clone(), tracks: f.tracks(&q)? }, window))
+    let sea = geoid_undulation(area.lat, area.lon);
+    // A list of flights is not worth 60 MB of ground heights.
+    let (dem, _) = terrain(&LocateRequest { offline: true, ..req.clone() }, &cache, &area, ui)?;
+    let h_ell_m = dem.and_then(|d| d.height_ellipsoid_latlon(area.lat, area.lon)).unwrap_or(sea);
+    let ground = Geodetic { lat_deg: area.lat, lon_deg: area.lon, h_ell_m };
+    Ok((Nearby { area, ground, info: f.info.clone(), tracks: f.tracks(&q)? }, window))
 }
 
 /// Keeps other searches from changing the area store while this one reads it, or from using it while this one
@@ -281,13 +287,16 @@ impl Pool {
             .map(|s| (s.t0, s.t1))
             .collect();
         fits.sort_by(|x, y| x.0.total_cmp(&y.0));
+        if !fits.iter().any(|f| f.0 <= w.0 + E && f.1 >= w.0 - E) {
+            return false;
+        }
         let mut upto = w.0;
         for (a, z) in fits {
             if a <= upto + E {
                 upto = upto.max(z);
             }
         }
-        upto >= w.1 - E && !self.spans.is_empty()
+        upto >= w.1 - E
     }
 
     /// Aircraft without a track in the fetches that `b` and `w` touch. A fetch is wider than `w`, so not all were as near.
@@ -601,6 +610,7 @@ mod tests {
         assert!(!p.covers(B, (10.0, 310.0)));
         assert!(!p.covers(wide, (100.0, 250.0)));
         assert!(!pool(&[]).covers(B, (0.0, 0.0)));
+        assert!(p.covers(B, (50.0, 50.0)) && !p.covers(B, (950.0, 950.0)), "a moment");
     }
 
     #[test]

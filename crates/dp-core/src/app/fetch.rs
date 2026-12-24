@@ -125,11 +125,11 @@ fn listed(date: &str, tag: String) -> Result<Option<Day>> {
     Ok(Some(Day { date: date.into(), tag, parts }))
 }
 
-/// Download and ingest every date in `dates` that the cache doesn't hold yet.
-pub fn ensure_days(cache: &Cache, dates: &[String], o: &FetchOptions, ui: &dyn Ui) -> Result<()> {
+/// Download and ingest every date in `dates` that the cache doesn't hold yet. Returns the bytes downloaded.
+pub fn ensure_days(cache: &Cache, dates: &[String], o: &FetchOptions, ui: &dyn Ui) -> Result<u64> {
     let missing: Vec<&String> = dates.iter().filter(|d| !cache.has_day(d)).collect();
     if missing.is_empty() {
-        return Ok(());
+        return Ok(0);
     }
     let list = missing.iter().map(|d| d.as_str()).collect::<Vec<_>>().join(" and ");
     if o.offline {
@@ -170,7 +170,7 @@ pub fn ensure_days(cache: &Cache, dates: &[String], o: &FetchOptions, ui: &dyn U
     for d in &days {
         fetch_day(cache, d, o.keep_raw, ui)?;
     }
-    Ok(())
+    Ok(total)
 }
 
 fn fetch_day(cache: &Cache, d: &Day, keep_raw: bool, ui: &dyn Ui) -> Result<()> {
