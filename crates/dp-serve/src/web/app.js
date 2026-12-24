@@ -421,14 +421,20 @@ tracer.addEventListener("search", async ({ detail }) => {
 async function recordings(mine) {
   empty(); timeline.load({}); player.load(null, 0); map.set({ showCoverage: false, picking: false });
   if (!engine) { panel(h("h1", {}, "My recordings"), h("p", {}, "Recordings you locate are kept on your own computer. This page has no engine behind it, so there is nothing to list."), h("h2", {}, "Examples"), examples()); return; }
-  const { jobs, total } = await api.jobs();
+  let { jobs, total } = await api.jobs();
   if (mine !== route) return;
   if (!jobs.length) {
     panel(h("h1", {}, "My recordings"), h("p", {}, "Nothing here yet. Recordings you locate are listed here, newest first, and stay on this computer."), h("p", {}, h("a", { className: "button primary", href: "#new" }, "Locate a recording")));
     return;
   }
   let pins = [], settle = 0, first = true;
-  panel(h("h1", {}, "My recordings"), library(jobs, {
+  const draw = () => panel(h("h1", {}, "My recordings"), library(jobs, {
+    more: async () => {
+      const words = $("find")?.value, next = await api.jobs(jobs.at(-1).id).catch((e) => toast(e.message));
+      if (!next || mine !== route) return;
+      jobs = [...jobs, ...next.jobs]; total = next.jobs.length ? next.total : jobs.length; draw();
+      if (words) { $("find").value = words; $("find").dispatchEvent(new Event("input")); }
+    },
     remove: confirmRemove,
     show: (list) => {
       pins.forEach((id) => map.unpin(id)); pins = [];
@@ -440,6 +446,7 @@ async function recordings(mine) {
     },
     point: (j) => { for (const [id, m] of map.pins) m.getElement().classList.toggle("on", !!j && id === `job-${j.id}`); },
   }, total));
+  draw();
 }
 
 // ---- tools ----
