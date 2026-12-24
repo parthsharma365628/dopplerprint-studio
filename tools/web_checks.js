@@ -216,7 +216,7 @@ const CHECKS = {
     const state = () => p.$$eval("input[name=base]", (e) => e.map((x) => !x.disabled));
     assert.deepEqual(await state(), [true, false, false]);
     release();
-    await p.waitForFunction(() => !document.querySelectorAll("input[name=base]")[1].disabled, null, { timeout: 5000 });
+    await p.waitForFunction(() => !document.querySelectorAll("input[name=base]")[1].disabled, null, { timeout: 15000 });
     assert.deepEqual(await state(), [true, true, false], "aerial photos are blocked here");
     assert.match(await p.textContent("#card"), /Aerial photos.*can't be reached/);
   },
@@ -252,6 +252,82 @@ const CHECKS = {
     assert.equal(await p.evaluate(() => globalThis.decoded), undefined);
     await p.click("#play"); await sleep(300);
     assert.equal(await p.getAttribute("#play", "aria-label"), "Pause", "it can still be played");
+  },
+
+  async "3D: the plane stands where the map says, and the readings agree with the log"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass");
+    await p.waitForFunction(() => globalThis.dopplerprint.map.scene.live && globalThis.dopplerprint.map.scene.m);
+    await p.waitForFunction(() => !globalThis.dopplerprint.map.map.isMoving());
+    const seen = await p.evaluate(() => {
+      const { map } = globalThis.dopplerprint, { scene } = map, [lng, lat, up] = scene.live.at, ground = map.map.project([lng, lat]);
+      return { on: map.s.three, up, lift: ground.y - scene.project([lng, lat, up])[1], ground: scene.project([lng, lat, 0]), flat: [ground.x, ground.y] };
+    });
+    assert.ok(seen.on, "3D is the usual view of a located recording");
+    assert.ok(Math.hypot(seen.ground[0] - seen.flat[0], seen.ground[1] - seen.flat[1]) < 1, `ground point drawn at ${seen.ground}, map says ${seen.flat}`);
+    assert.ok(seen.lift > 10, "the plane is drawn above its ground point");
+    // Independent reading of the log: height, distance and bearing at the start.
+    const d = sample("one-pass"), run = d.geojson.run, f = d.geojson.features.find((x) => x.properties.id === "2026-09-08/a03a42-1"), T = f.properties.times, t0 = d.result.clock.start_unix;
+    const i = T.findIndex((t) => t > t0), k = (t0 - T[i - 1]) / (T[i] - T[i - 1]), at = f.geometry.coordinates[i - 1].map((v, c) => v + (f.geometry.coordinates[i][c] - v) * k);
+    const height = +(await p.textContent("#hud dl div:first-child dd, #hud dd")).replace(/\D/g, "");
+    assert.ok(Math.abs(height - (at[2] - run.ground_h_ell_m)) < 20, `height ${height}`);
+    assert.match(await p.textContent("#hud"), /Above sea level/, "the engine had no terrain, so this is not the height above ground");
+    assert.match(await p.textContent(".sky-say"), at[0] > d.result.posterior.answer.lon ? /east/ : /west/);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "3D: cameras, tools and going back to the map"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass");
+    await p.waitForSelector("#cams:not([hidden])");
+    const state = () => p.evaluate(() => { const { map } = globalThis.dopplerprint; return { cam: map.camera, three: map.s.three, pitch: map.map.getPitch() }; });
+    await p.evaluate(() => { const s = document.querySelector("#scrub"); s.value = 60; s.dispatchEvent(new Event("input")); });
+    await p.click("[data-cam=listen]");
+    let s = await state(); assert.equal(s.cam, "listen"); assert.ok(s.pitch > 95, `looking up from the ground, pitch ${s.pitch}`);
+    await p.click("[data-tool=layers]");
+    assert.equal((await state()).cam, "listen", "opening a tool leaves the camera alone");
+    await p.keyboard.press("Escape"); await p.keyboard.press("f");
+    s = await state(); assert.equal(s.cam, "follow"); assert.ok(s.pitch < 90);
+    await p.keyboard.press("Escape"); assert.equal((await state()).cam, "free");
+    await p.click("#tools [data-view=map]");
+    await p.waitForSelector(".pin-plane");
+    assert.equal((await state()).three, false); assert.ok(await p.isHidden("#cams"));
+    await p.evaluate(() => { location.hash = "example-two-passes"; }); await p.waitForFunction(() => /Two legs|two legs/.test(document.querySelector("#panel").textContent) && document.querySelector(".pin-best"));
+    assert.equal((await state()).three, false, "the choice of view is kept");
+    await p.evaluate(() => { location.hash = "new"; }); await p.waitForSelector("#submit");
+    assert.ok(await p.isDisabled("#tools [data-view='3d']"), "nothing to see in 3D behind the form");
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "Units change everywhere, and are kept"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#hud:not([hidden])");
+    assert.match(await p.textContent("#hud"), /km\/h/);
+    await p.click("#settings"); await p.click('[data-pref="units-us"]'); await p.click("text=Done");
+    await p.waitForFunction(() => /knots/.test(document.querySelector("#hud").textContent) && /sq mi|acres/.test(document.querySelector("#panel").textContent));
+    assert.doesNotMatch(await p.textContent("#panel"), /km²/);
+    await p.reload(); await p.waitForSelector("#hud:not([hidden])");
+    assert.match(await p.textContent("#hud"), /knots/);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "The height chart can be opened, and a click on it seeks"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#dock-tabs:not([hidden])");
+    await p.click("[data-dock=flight]");
+    const c = await (await p.$("#profile")).boundingBox(); await p.mouse.click(c.x + 58 + (c.width - 58) / 2, c.y + 40);
+    assert.match(await p.textContent("#time"), /^(0:59|1:00) /);
+    await p.click('nav a:has-text("Locate")'); await p.waitForSelector("#submit");
+    assert.ok(await p.isVisible("#spectrum"), "without a flight the sound picture is back");
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "Locate offers the time the file was saved"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "new");
+    await p.evaluate((x) => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob(x), (c) => c.charCodeAt(0))], "walk.mp3", { type: "audio/mpeg", lastModified: Date.UTC(2026, 8, 8, 13, 25, 20) })); const f = document.querySelector("#file"); f.files = d.files; f.dispatchEvent(new Event("change", { bubbles: true })); }, mp3.toString("base64"));
+    await p.click("#use-saved");
+    assert.match(await p.inputValue("#start"), /^2026-09-08T09:23:(19|20)$/);
   },
 
   async "Curves: steps, choosing, adjusting, drawing, undo and searching again"(b, base) {

@@ -9,7 +9,10 @@ import { LocateForm } from "./form.js";
 import { resultPanel, answer, guess } from "./result.js";
 import { howPage } from "./how.js";
 import { TraceView } from "./trace.js";
-import { STATUS, STAGES, metresText, sentence } from "./explain.js";
+import { Hud } from "./hud.js";
+import { Profile } from "./profile.js";
+import { prefs, applyTheme } from "./prefs.js";
+import { STATUS, STAGES, metresText, heightText, sentence } from "./explain.js";
 
 const SAMPLES = [
   { id: "two-passes", title: "Two legs of one flight", note: "The plane curves around the spot, so only one place fits.", audio: "two-passes" },
@@ -19,8 +22,12 @@ const SAMPLES = [
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const phone = matchMedia("(max-width: 820px)");
 
+applyTheme();
 const map = new ChartMap($("map"));
+globalThis.dopplerprint = { map }; // for the browser checks
 const timeline = new Timeline($("spectrum"), $("scrub"));
+const profile = new Profile($("profile"));
+const hud = new Hud($("hud"));
 const player = new Player();
 const form = new LocateForm();
 const tracer = new TraceView($("trace"));
@@ -30,7 +37,7 @@ let route = 0;          // bumps on every navigation; stale async work compares 
 let tool = null, test = null, measured = [], window_ = 25, pass = -1;
 
 // ---- playback ----
-timeline.addEventListener("seek", (e) => player.seek(e.detail));
+for (const x of [timeline, profile]) x.addEventListener("seek", (e) => player.seek(e.detail));
 /** Ordinary playback: the home page's silent, fast loop is only for show. */
 const normal = () => { player.loop = false; setSpeed(1); player.setSilent(false); };
 $("play").onclick = () => { if (player.loop && !player.playing) normal(); player.toggle(); };
@@ -41,7 +48,7 @@ const setSpeed = (x) => { player.setSpeed(x); $("speed").value = String(x); };
 
 player.addEventListener("state", () => {
   $("play-icon").setAttribute("d", player.playing ? "M6 4h4v16H6zM14 4h4v16h-4z" : "M7 4v16l13-8z");
-  $("play").setAttribute("aria-label", player.playing ? "Pause" : "Play"); $("play").disabled = !player.dur; $("zoom").hidden = !timeline.events.length;
+  $("play").setAttribute("aria-label", player.playing ? "Pause" : "Play"); $("play").disabled = !player.dur; $("zoom").hidden = !timeline.events.length || !$("profile").hidden;
   $("mute").hidden = !player.has; $("mute").textContent = player.silent ? "Sound off" : "Sound on"; $("mute").setAttribute("aria-pressed", player.silent);
 });
 let drawn = 0;
@@ -49,7 +56,7 @@ player.addEventListener("tick", () => {
   $("time").textContent = `${clock(player.t)} / ${clock(player.dur)}`;
   if (player.playing && performance.now() - drawn < 30) return;
   drawn = performance.now();
-  timeline.at(player.t); tracer.at(player.t);
+  timeline.at(player.t); profile.at(player.t); tracer.at(player.t);
   flyNow();
 });
 
@@ -62,10 +69,27 @@ function flightAt(t) {
 
 function flyNow() {
   const at = test || cur?.mic;
-  if (!at || !cur?.start) { $("live").textContent = ""; return; }
+  if (!at || !cur?.start) { $("live").textContent = ""; hud.show(null); $("callout").hidden = true; return; }
   const t = cur.start + player.t, flight = flightAt(player.t);
   const s = map.fly(flight, t, at, cur.ground);
   $("live").textContent = !s ? "" : `Plane ${metresText(s.range)} away${s.delay === null ? "" : `, heard ${s.delay.toFixed(1)} s late`}${s.shift ? `, pitch ${Math.abs((s.shift - 1) * 100).toFixed(0)}% ${s.shift >= 1 ? "high" : "low"}` : ""}.`;
+  hud.show(s);
+  const reg = flight && cur.result.aircraft?.find((a) => a.icao24 && a.icao24 === flight.p.icao24)?.registration;
+  $("callout").textContent = s ? `${reg || flight.p.icao24?.toUpperCase() || "Plane"}, ${heightText(s.height)} ${s.sea ? "above the sea" : "up"}` : "";
+}
+map.addEventListener("land", () => { if (cur?.mic) { chart(); flyNow(); } });
+/** Keeps the plane's name beside it in the 3D view. */
+map.scene.onframe = () => {
+  const l = map.scene.live, p = l && map.s.three && map.scene.project(l.at), c = $("callout");
+  c.hidden = !p || tool !== null && phone.matches;
+  if (p) c.style.setProperty("transform", `translate(${Math.min(p[0] + 26, (phone.matches ? $("map").clientWidth : $("hud").offsetLeft) - c.offsetWidth - 8).toFixed(1)}px, ${(p[1] - 34).toFixed(1)}px)`);
+};
+/** Height and distance for the whole recording, and the plane's arc across the sky, from the answer or a tried spot. */
+function chart() {
+  const at = test || cur?.mic, dur = cur?.result?.duration_s || 0;
+  if (!at || !cur.start || !cur.flights.length) { profile.load([], player.dur); return; }
+  const rows = Array.from({ length: 401 }, (_, i) => { const t = dur * i / 400, f = flightAt(t), T = cur.start + t, p = f?.at(T); return p ? { t, ...map.height(p, p[2] - cur.ground), range: f.range(T, at, cur.ground), look: f.look(T, at, cur.ground) } : { t }; });
+  profile.load(rows, dur); hud.arc(rows.map((r) => r.look || null));
 }
 
 // ---- showing one result ----
@@ -83,7 +107,11 @@ async function show(data) {
   if (data.truth) cur.distance = (p) => distance(p, [data.truth.lon, data.truth.lat]);
   map.set({ showCoverage: false, picking: false, heat: true });
   map.put("tracks", tracks.map((f) => ({ ...f, properties: { hit: hit(f), id: f.properties.id } })));
-  if (at) { heat(); map.put("region", regions()); }
+  if (at) {
+    heat(); map.put("region", regions());
+    map.paths(at, cur.ground, tracks.map((f) => ({ flight: new Flight(f), hit: hit(f) })).filter((x) => x.flight.usable), [cur.start, cur.start + r.duration_s], /^flat ground at the local geoid/.test(r.terrain || ""));
+  }
+  viewable(at && cur.flights.length > 0);
   if (r?.area) map.area([r.area.lon, r.area.lat], r.area.radius_km * 1000);
   if (data.truth) map.pin("truth", "truth", [data.truth.lon, data.truth.lat], { label: "True microphone" });
   (at ? r.posterior?.modes?.slice(1) || [] : []).filter((m) => m.probability > 0.03).forEach((m, i) =>
@@ -97,14 +125,53 @@ async function show(data) {
   const dur = r?.duration_s || spec?.t1 || 0;
   timeline.load({ spec, events, duration: dur });
   player.load(data.blob || null, dur);
+  chart(); dock();
 }
 const regions = () => (cur.geojson?.features || []).filter((f) => f.properties.kind === "region" && f.properties.region !== "ellipse");
 function heat() { map.put("heat", cur?.geojson ? heatCells(cur.geojson, window_, pass) : []); }
+
+/** Nothing on the map: before a result, and behind the form. */
+function empty() { map.clear(); cur = null; $("legend").hidden = true; closeTool(); viewable(false); profile.load([], 0); hud.show(null); $("callout").hidden = true; dock(); }
+
+// ---- map or 3D, camera, and the chart in the dock ----
+let canFly = false;     // whether there is a flight to look at in 3D
+function viewable(on) { canFly = !!on; view(); }
+function view() {
+  const three = canFly && prefs.get("view") === "3d" && map.scene.ok !== false;
+  map.three(three);
+  document.querySelectorAll("#tools [data-view]").forEach((b) => { b.setAttribute("aria-pressed", (b.dataset.view === "3d") === three); b.disabled = !canFly; });
+  $("cams").hidden = !three;
+}
+$("tools").addEventListener("click", (e) => {
+  const v = e.target.closest("button[data-view]")?.dataset.view;
+  if (!v || !canFly) return;
+  prefs.set("view", v); view(); flyNow(); frame();
+});
+$("cams").addEventListener("click", (e) => {
+  const name = e.target.closest("button")?.dataset.cam;
+  if (!name) return;
+  if (name === "circle") frame();
+  map.view(name);
+});
+map.addEventListener("camera", ({ detail: { name, back } }) => {
+  document.querySelectorAll("#cams button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.cam === name));
+  document.body.classList.toggle("listening", name === "listen");
+  if (back && name === "free" && cur) frame();
+});
+/** The pitch picture or the height chart. The chart needs a matched flight. */
+function dock() {
+  const flight = !!cur?.flights?.length, name = flight ? prefs.get("dock") : "sound";
+  $("dock-tabs").hidden = !flight; $("spectrum").hidden = name !== "sound"; $("profile").hidden = name === "sound"; $("zoom").hidden = name !== "sound" || !timeline.events.length;
+  document.querySelectorAll("#dock-tabs button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.dock === name));
+  timeline.draw(); profile.draw();
+}
+$("dock-tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { prefs.set("dock", b.dataset.dock); dock(); } });
 
 /** Keeps the map's subject clear of the panel. */
 function frame() {
   if (!cur) return;
   const pts = [], a = cur.result?.area;
+  if (map.camera !== "circle") map.view("free");
   if (cur.mic) {
     pts.push(cur.mic, ...(cur.result.posterior?.modes || []).filter((m) => m.probability > 0.03).map((m) => [m.lon, m.lat]));
     if (cur.truth) pts.push([cur.truth.lon, cur.truth.lat]);
@@ -113,7 +180,7 @@ function frame() {
     const d = a.radius_km / 111;
     pts.push([a.lon - d * 1.3, a.lat - d], [a.lon + d * 1.3, a.lat + d]);
   }
-  if (pts.length) map.fit(pts, phone.matches ? 40 : { top: 80, bottom: 40, left: 50, right: 50 });
+  if (pts.length) map.fit(pts, phone.matches ? 40 : { top: map.s.three ? 150 : 80, bottom: 50, left: 60, right: 270 });
 }
 
 function considered(open) {
@@ -159,6 +226,7 @@ async function home(mine) {
   await show(data);
   if (mine !== route || still.matches) return;
   player.setSilent(true); player.loop = true; setSpeed(4); player.seek(150); player.play();
+  if (map.s.three) setTimeout(() => { if (mine === route && map.camera === "free") map.view("circle"); }, 1000);
 }
 
 async function example(id, mine) {
@@ -171,8 +239,7 @@ async function example(id, mine) {
 }
 
 function newForm(mine, job) {
-  map.clear(); cur = null; $("legend").hidden = true; closeTool();
-  timeline.load({}); player.load(null, 0);
+  empty(); timeline.load({}); player.load(null, 0);
   map.set({ showCoverage: true, picking: false });
   panel(form.el, !engine && h("p", { className: "note" }, "This page has no engine behind it, so it can show your recording but not locate it. Build it from the project's repository, run ", h("code", {}, "dopplerprint serve --open"), " and use the page that opens."));
   form.mounted();
@@ -193,6 +260,7 @@ async function preview(blob, mine = route) {
     const spec = blob.size > DECODE_MAX ? null : await fromFile(blob, (k) => { if (!stale()) $("live").textContent = `Drawing the sound, ${Math.round(k * 100)}%`; });
     if (stale()) return;
     timeline.load({ spec, duration: spec?.t1 || 0 }); player.load(blob, spec?.t1 || 0);
+    if (form.file === blob && form.el.isConnected) form.saved(spec?.t1 || 0);
     $("live").textContent = spec ? "Lines that step down from left to right are aircraft going by." : "Too long to preview here. It can still be located.";
   } catch {
     if (!stale()) $("live").textContent = "This browser can't preview that format. The engine may still read it.";
@@ -243,7 +311,7 @@ async function openJob(id, mine) {
     if (mine !== route) return;
     if (job.state === "done") { finish(job, mine); return; }
     if (!drawnArea) {
-      drawnArea = true; map.clear(); cur = null; $("legend").hidden = true; timeline.load({}); player.load(null, 0); map.set({ showCoverage: false });
+      drawnArea = true; empty(); timeline.load({}); player.load(null, 0); map.set({ showCoverage: false });
       form.el.isConnected || panel(); api.audioBlob(job.audio_url).then((b) => mine === route && !cur && preview(b, mine)).catch(() => {});
       const c = /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)/.exec(job.form.near || "");
       if (c) { const km = job.form.radius_km || 10; map.area([+c[2], +c[1]], km * 1000); map.fit([[+c[2] - km / 85, +c[1] - km / 111], [+c[2] + km / 85, +c[1] + km / 111]], 50, 13); }
@@ -270,7 +338,7 @@ async function finish(job, mine) {
 
 /** The curve viewer, for a finished recording or a bundled example. */
 async function curves(id, mine) {
-  map.clear(); cur = null; closeTool(); $("legend").hidden = true; timeline.load({}); player.load(null, 0);
+  empty(); timeline.load({}); player.load(null, 0);
   const sample = /^example-(.+)$/.exec(id)?.[1], s = SAMPLES.find((x) => x.id === sample);
   if (sample && !s) { location.hash = "home"; return; }
   let sound, open;
@@ -318,10 +386,10 @@ async function recordings(mine) {
 // ---- tools ----
 function closeTool() {
   tool = null; $("card").hidden = true; test = null; map.unpin("test"); timeline.extra = null; map.measure([]);
-  document.querySelectorAll("#tools [data-tool]").forEach((b) => b.dataset.tool !== "tilt" && b.setAttribute("aria-pressed", false));
+  document.querySelectorAll("#tools [data-tool]").forEach((b) => b.dataset.tool !== "recentre" && b.setAttribute("aria-pressed", false));
 }
 /** Closes the open tool and redraws what it had drawn over. */
-const dropTool = () => { closeTool(); timeline.draw(); flyNow(); };
+const dropTool = () => { closeTool(); timeline.draw(); chart(); flyNow(); };
 const card = (...kids) => { $("card").replaceChildren(...kids.flat(Infinity).filter(Boolean)); $("card").hidden = false; };
 const check = (key, label, title) => h("label", { className: "check" }, h("input", { type: "checkbox", checked: map.s[key], onchange: (e) => map.set({ [key]: e.target.checked }) }), h("span", {}, label, h("small", {}, title)));
 
@@ -333,6 +401,8 @@ const TOOLS = {
         !map.s.online ? h("p", { className: "hint" }, "Offline: only the chart around the examples is available.")
           : (!map.s.terrain || !map.s.imagery) && h("p", { className: "hint" }, `${[!map.s.terrain && "Terrain", !map.s.imagery && "Aerial photos"].filter(Boolean).join(" and ")} can't be reached right now.`)),
       check("heat", "Likelihood", "How well each spot explains the sound"), check("region", "90% region", "Should hold the true spot 9 times in 10"), check("tracks", "Flights", "Blue is matched, grey is everything else nearby"),
+      map.s.three && [check("hills", "Raise likelihood", "Likelier spots stand taller"),
+        h("label", {}, "Heights", h("select", { id: "stretch", onchange: (e) => { prefs.set("stretch", +e.target.value); map.set({ stretch: +e.target.value }); } }, [[1, "true to scale"], [2, "twice as tall"], [4, "four times as tall"]].map(([v, t]) => new Option(t, v, false, v === map.s.stretch))))],
       cur?.geojson && h("label", {}, "Show spots within ", h("output", { id: "win" }, `${window_} points of the best`), h("input", { type: "range", id: "window", min: 5, max: 80, step: 5, value: window_, oninput: (e) => { window_ = +e.target.value; $("win").textContent = `${window_} points of the best`; heat(); } })),
       cur?.geojson && n > 1 && h("label", {}, "Evidence from", h("select", { id: "pass", onchange: (e) => { pass = +e.target.value; heat(); } }, new Option("all passes together", -1), cur.events.map((e, i) => (e.matched ? new Option(`pass ${i + 1} only`, i, false, i === pass) : null)).filter(Boolean))));
   },
@@ -346,7 +416,7 @@ const TOOLS = {
         return f && [predict(f, x.curve.ridge, cur.start, p, cur.ground), predict(f, x.curve.ridge, cur.start, cur.mic, cur.ground)];
       }).filter((r) => r && r[0] && r[1]);
       timeline.extra = rows.length ? rows.flatMap((r) => [...r[0].curve]) : null;
-      timeline.draw();
+      timeline.draw(); chart();
       const mean = (k) => rows.reduce((a, r) => a + r[k].miss, 0) / rows.length;
       out.textContent = rows.length ? `${metresText(distance(p, cur.mic))} from the answer. The pitch here would miss the recording by ${mean(0).toFixed(1)} Hz on average. At the answer it misses by ${mean(1).toFixed(1)} Hz.` : "No matched pass reaches this spot.";
       if (!player.playing) flyNow();
@@ -375,7 +445,6 @@ $("tools").addEventListener("click", (e) => {
   const b = e.target.closest("button"), t = b?.dataset.tool;
   if (!t) return;
   if (t === "recentre") { frame(); return; }
-  if (t === "tilt") { const on = !map.s.tilt; b.setAttribute("aria-pressed", on); map.tilt(on); return; }
   const was = tool;
   dropTool();
   if (was === t) return;
@@ -392,6 +461,23 @@ map.addEventListener("cell", ({ detail: d }) => {
   $("tip").style.setProperty("left", `${d.at.x + 14}px`); $("tip").style.setProperty("top", `${d.at.y + 14}px`);
 });
 
+// ---- settings ----
+const KEYS = [["Space", "play or pause"], ["← →", "five seconds back or on"], ["V", "map or 3D"], ["F", "follow the plane"], ["M", "look from the microphone"], ["C", "circle the spot"], ["Esc", "close a tool or leave a camera"]];
+$("settings").onclick = () => {
+  const pick = (key, label, rows) => h("fieldset", {}, h("legend", {}, label), h("div", { className: "seg" }, rows.map(([v, t]) => h("button", { type: "button", "data-pref": `${key}-${v}`, "aria-pressed": String(prefs.get(key) === v),
+    onclick: (e) => { prefs.set(key, v); for (const b of e.target.parentNode.children) b.setAttribute("aria-pressed", b === e.target); } }, t))));
+  const d = h("dialog", { className: "settings", onclose: () => d.remove(), onclick: (e) => { if (e.target === d) d.close(); } }, h("h2", {}, "Settings"),
+    pick("units", "Units", [["metric", "Metres and km/h"], ["us", "Feet, miles and knots"]]),
+    pick("theme", "Colours", [["auto", "Like my system"], ["light", "Day"], ["dark", "Night"]]),
+    h("section", {}, h("h2", {}, "Keyboard"), h("dl", {}, KEYS.map(([k, t]) => [h("dt", {}, h("kbd", {}, k)), h("dd", {}, t)]))),
+    h("p", { className: "row" }, h("button", { type: "button", onclick: () => d.close() }, "Done")));
+  document.body.append(d); d.showModal();
+};
+prefs.addEventListener("change", ({ detail: k }) => {
+  if (k === "theme") { applyTheme(); timeline.draw(); profile.draw(); tracer.draw(); }
+  if (k === "units") { profile.draw(); flyNow(); if (tool === "layers") TOOLS.layers(); if (cur?.result && ["example", "job"].includes(document.body.dataset.view)) go(); }
+});
+
 // ---- whole-page behaviour ----
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("over"); });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("over"); });
@@ -401,14 +487,30 @@ addEventListener("drop", (e) => {
   if (!f) return;
   if (!form.el.isConnected) { form.reuse = null; location.hash = "new"; setTimeout(() => form.choose(f), 50); } else form.choose(f);
 });
-addEventListener("keydown", (e) => { if (e.key === " " && !e.target.closest("button,a,input,select,textarea,summary")) { e.preventDefault(); $("play").click(); } if (e.key === "Escape") { if (!$("how").hidden) location.hash = "home"; else if (tracer.pen) tracer.drawing(false); else dropTool(); } });
+addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+  const typing = e.target.closest("input,select,textarea");
+  if (e.key === "Escape") {
+    if (!$("how").hidden) location.hash = "home"; else if (tracer.pen) tracer.drawing(false); else if (tool) dropTool(); else if (map.camera !== "free") map.view("free"); else dropTool();
+  }
+  if (typing || e.target.closest(".maplibregl-canvas-container,.chart")) { if (e.key !== " " || typing) return; }
+  if (e.key === " " && !e.target.closest("button,a,summary")) { e.preventDefault(); $("play").click(); }
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && player.dur) { e.preventDefault(); player.seek(player.t + (e.key === "ArrowLeft" ? -5 : 5)); }
+  const cam = { f: "follow", m: "listen", c: "circle" }[e.key];
+  if (e.key === "v" && canFly) $("tools").querySelector(`[data-view=${map.s.three ? "map" : "3d"}]`).click();
+  if (cam && map.s.three) $("cams").querySelector(`[data-cam=${map.camera === cam ? "free" : cam}]`).click();
+});
 
 async function go() {
   const mine = ++route, name = location.hash.slice(1) || "home", [view, ...rest] = name.split("-"), id = rest.join("-");
   player.pause(); normal(); $("live").textContent = "";
   document.querySelectorAll("nav a").forEach((a) => { if (a.hash === `#${name}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   $("how").hidden = view !== "how"; $("trace").hidden = view !== "trace"; tracer.close(); document.body.dataset.view = view;
-  if (view === "how") { $("how").replaceChildren(...howPage({ close: () => { location.hash = "home"; } })); $("how").scrollTop = 0; return; }
+  if (view === "how") { $("how").replaceChildren(...howPage({ close: () => { location.hash = "home"; } })); $("how").scrollTop = 0;
+    panel(h("h2", {}, "On this page"), h("ul", { className: "list" }, [...$("how").querySelectorAll("h1,h2")].map((x) => h("li", {}, h("button", { type: "button", onclick: () => x.scrollIntoView({ behavior: still.matches ? "auto" : "smooth" }) }, h("strong", {}, x.textContent))))),
+      h("p", {}, h("a", { className: "button primary", href: "#new" }, "Locate a recording")));
+    return;
+  }
   try {
     if (view === "new") newForm(mine);
     else if (view === "recordings") await recordings(mine);

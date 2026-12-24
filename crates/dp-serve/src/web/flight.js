@@ -50,6 +50,26 @@ export class Flight {
     return Math.hypot(e, n, p[2] - ground - 1.5);
   }
 
+  /** How it is flying at t: speeds in m/s, angles in degrees. Differences over a few seconds, since logged positions are coarse. */
+  motion(t) {
+    const T = this.times, w = 3, a = this.at(Math.max(T[0], t - w)), b = this.at(Math.min(T.at(-1), t + w)), m = this.at(t);
+    if (!m) return null;
+    const dt = Math.min(T.at(-1), t + w) - Math.max(T[0], t - w) || 1, [e, n] = metres(a, b[0], b[1]), speed = Math.hypot(e, n) / dt;
+    const [e1, n1] = metres(a, m[0], m[1]), [e2, n2] = metres(m, b[0], b[1]), moving = Math.hypot(e1, n1) > 1 && Math.hypot(e2, n2) > 1;
+    const turn = moving ? (Math.atan2(e2, n2) - Math.atan2(e1, n1) + 3 * Math.PI) % (2 * Math.PI) - Math.PI : 0;
+    // Bank angle of a level turn at this speed; nothing in the log says it directly.
+    const bank = Math.atan(speed * (turn / (dt / 2)) / 9.81) / RAD, climb = (b[2] - a[2]) / dt;
+    return { speed, climb, heading: (Math.atan2(e, n) / RAD + 360) % 360, bank: Math.max(-50, Math.min(50, bank)), pitch: Math.atan2(climb, speed || 1) / RAD };
+  }
+
+  /** Where to look from the microphone: compass bearing and height above the horizon, in degrees. */
+  look(t, mic, ground) {
+    const p = this.at(t);
+    if (!p) return null;
+    const [e, n] = metres(mic, p[0], p[1]);
+    return { bearing: (Math.atan2(e, n) / RAD + 360) % 360, up: Math.atan2(p[2] - ground - 1.5, Math.hypot(e, n)) / RAD };
+  }
+
   /** When the sound heard at t left the aircraft: t − range/c, solved by fixed point (converges for v < c). */
   emitted(t, mic, ground) {
     let te = t;
