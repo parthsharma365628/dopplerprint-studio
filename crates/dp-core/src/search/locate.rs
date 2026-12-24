@@ -1,7 +1,7 @@
 //! One-call search for a recording: whitened scoring plane + in-memory catalogue + coarse-to-fine search.
 
 use super::hypothesis::EventSpec;
-use super::pipeline::{Region, SearchInput, SearchParams, SearchResult, search};
+use super::pipeline::{Region, SearchInput, SearchParams, SearchResult, search_watched};
 use super::score::ScoringPlane;
 use super::{MemCatalog, Scorer};
 use crate::audio::{Audio, SpecParams};
@@ -72,11 +72,26 @@ pub fn locate(
     spec: &SpecParams,
     p: &SearchParams,
 ) -> anyhow::Result<SearchResult> {
+    Ok(locate_watched(audio, events, tracks, region, dem, spec, p, &mut |_, _| true)?.expect("nothing stops it"))
+}
+
+/// `locate`, telling `seen` how it goes; see `pipeline::search_watched`.
+#[allow(clippy::too_many_arguments)]
+pub fn locate_watched(
+    audio: &Audio,
+    events: &[EventSpec],
+    tracks: Vec<Track>,
+    region: Region,
+    dem: Option<&Dem>,
+    spec: &SpecParams,
+    p: &SearchParams,
+    seen: &mut dyn FnMut(usize, usize) -> bool,
+) -> anyhow::Result<Option<SearchResult>> {
     let plane = ScoringPlane::build(audio, spec, &p.score);
     let scorer = Scorer::new(&plane, p.backend)?;
     let catalog = MemCatalog::new(tracks);
     let inp = SearchInput { scorer: &scorer, events, catalog: &catalog, region, duration_s: audio.duration_s(), dem };
     let mut p = p.clone();
     p.assoc.silence.measure_recording(audio, spec);
-    Ok(search(&inp, &p))
+    Ok(search_watched(&inp, &p, seen))
 }

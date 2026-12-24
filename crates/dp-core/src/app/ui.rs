@@ -13,6 +13,12 @@ pub trait Ui {
     /// Ask a yes/no question; `false` when nobody can answer.
     fn confirm(&self, question: &str) -> bool;
     fn progress(&self, label: &str, done: u64, total: u64);
+    /// How far a long step is: its stage, the rough overall `fraction` done, and a status line. Comes about once a second.
+    fn working(&self, _stage: &str, _fraction: f64, _msg: &str) {}
+    /// Whether the person asked for the search to stop. Asked about once a second or more.
+    fn stopped(&self) -> bool {
+        false
+    }
     /// Whether small extra files, such as ground heights, may be downloaded without asking.
     fn may_download(&self) -> bool {
         true
@@ -29,18 +35,36 @@ pub struct ConsoleUi {
     pub interactive: bool,
     pub quiet: bool,
     last_pct: Cell<u64>,
+    /// Whether an unfinished progress line is on screen.
+    open: Cell<bool>,
 }
 
 impl ConsoleUi {
     pub fn new(interactive: bool, quiet: bool) -> Self {
-        Self { interactive: interactive && std::io::stdin().is_terminal(), quiet, last_pct: Cell::new(u64::MAX) }
+        Self { interactive: interactive && std::io::stdin().is_terminal(), quiet, last_pct: Cell::new(u64::MAX), open: Cell::new(false) }
+    }
+
+    /// Clears an unfinished progress line, before something else is printed.
+    pub fn close(&self) {
+        if self.open.replace(false) {
+            eprint!("\r{:74}\r", "");
+        }
     }
 }
 
 impl Ui for ConsoleUi {
     fn info(&self, msg: &str) {
         if !self.quiet {
+            self.close();
             eprintln!("{msg}");
+        }
+    }
+
+    fn working(&self, _: &str, _: f64, msg: &str) {
+        if !self.quiet && std::io::stderr().is_terminal() {
+            self.open.set(true);
+            eprint!("\r  {msg:<70}");
+            let _ = std::io::stderr().flush();
         }
     }
 
