@@ -55,7 +55,7 @@ player.addEventListener("state", () => {
   $("play-icon").setAttribute("d", player.playing ? "M6 4h4v16H6zM14 4h4v16h-4z" : "M7 4v16l13-8z");
   $("play").setAttribute("aria-label", player.playing ? "Pause" : "Play"); $("play").disabled = !player.dur; $("zoom").hidden = !timeline.events.length || !$("profile").hidden;
   $("mute").hidden = !player.has; $("mute").textContent = player.silent ? "Sound off" : "Sound on"; $("mute").setAttribute("aria-pressed", player.silent);
-  $("only").hidden = !player.has || !player.tone; $("only").setAttribute("aria-pressed", player.only);
+  $("only").hidden = !player.has || !player.tone; $("only").setAttribute("aria-pressed", player.only); $("only").disabled = !!filming;
 });
 let drawn = 0;
 player.addEventListener("tick", () => {
@@ -298,6 +298,7 @@ form.addEventListener("part", ({ detail: on }) => {
   if (on) { timeline.part = [timeline.dur * 0.2, timeline.dur * 0.8]; form.part(timeline.part); if (phone.matches) $("dock").scrollIntoView({ block: "end" }); }
   timeline.draw();
 });
+form.addEventListener("partedge", ({ detail: i }) => { if (timeline.part) timeline.move(i, player.t); });
 timeline.addEventListener("part", ({ detail: p }) => { if (form.el.isConnected) form.part(p); });
 form.addEventListener("pickarea", () => { map.set({ picking: true }); toast("Click the map where the recording was made"); if (phone.matches) $("stage").scrollIntoView(); });
 form.addEventListener("area", ({ detail: { center, km } }) => {
@@ -494,7 +495,7 @@ const TOOLS = {
   },
 };
 let filming = null;     // stops the film being made and saves it
-async function stopFilm() { const stop = filming; filming = null; if (!stop) return; await stop(); toast("Film saved"); if (tool === "save") TOOLS.save(); }
+async function stopFilm() { const stop = filming; filming = null; $("only").disabled = false; if (!stop) return; await stop(); toast("Film saved"); if (tool === "save") TOOLS.save(); }
 player.addEventListener("state", () => { if (filming && !player.playing) stopFilm(); });
 /** What a saved picture says under the map. */
 const words = () => ({
@@ -560,9 +561,9 @@ addEventListener("keydown", (e) => {
   if (typing || e.target.closest(".maplibregl-canvas-container,.chart")) { if (e.key !== " " || typing) return; }
   if (e.key === " " && !e.target.closest("button,a,summary")) { e.preventDefault(); $("play").click(); }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && player.dur) { e.preventDefault(); player.seek(player.t + (e.key === "ArrowLeft" ? -5 : 5)); }
-  const cam = { f: "follow", m: "listen", c: "circle" }[e.key];
-  if (e.key === "d" && !phone.matches) $("wide").click();
-  if (e.key === "v" && canFly) $("tools").querySelector(`[data-view=${map.s.three ? "map" : "3d"}]`).click();
+  const key = e.key.toLowerCase(), cam = { f: "follow", m: "listen", c: "circle" }[key];
+  if (key === "d" && !phone.matches) $("wide").click();
+  if (key === "v" && canFly) $("tools").querySelector(`[data-view=${map.s.three ? "map" : "3d"}]`).click();
   if (cam && map.s.three) $("cams").querySelector(`[data-cam=${map.camera === cam ? "free" : cam}]`).click();
 });
 

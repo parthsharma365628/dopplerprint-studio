@@ -33,7 +33,7 @@ export class Timeline extends EventTarget {
     canvas.addEventListener("pointerdown", (e) => { if (!this.dur) return; canvas.setPointerCapture(e.pointerId); this.edge = edge(e); if (this.edge !== null) return; this.drag = true; this.seek(at(e)); });
     canvas.addEventListener("pointermove", (e) => { if (this.edge != null) this.move(this.edge, at(e)); else if (this.drag) this.seek(at(e));
       canvas.style.setProperty("cursor", this.edge != null || edge(e) !== null ? "ew-resize" : ""); this.hover = [e.offsetX, e.offsetY]; this.draw(); });
-    canvas.addEventListener("pointerup", () => { this.drag = false; this.edge = null; });
+    for (const end of ["pointerup", "pointercancel"]) canvas.addEventListener(end, () => { this.drag = false; this.edge = null; });
     canvas.addEventListener("pointerleave", () => { this.hover = null; this.draw(); });
     slider.addEventListener("input", () => this.seek(+slider.value));
   }
