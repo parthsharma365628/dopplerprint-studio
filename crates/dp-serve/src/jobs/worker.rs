@@ -1,7 +1,7 @@
 //! The one worker thread: runs queued jobs through the backend, one at a time.
 
 use super::{Job, Queue, State, Store, now};
-use crate::backend::{LocateBackend, LocateOptions, LocateOutcome, LocateRequest, Progress};
+use crate::backend::{LocateBackend, LocateOptions, LocateOutcome, LocateRequest, Link, Progress};
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ pub fn spawn_worker(store: Arc<Store>, queue: Arc<Queue>, backend: Arc<dyn Locat
             loop {
                 let id = queue.pop_blocking();
                 if let Some(job) = store.load(&id)
-                    && let Err(e) = run_job(&store, backend.as_ref(), job)
+                    && let Err(e) = run_job(&store, &queue, backend.as_ref(), job)
                 {
                     eprintln!("job {id}: {e:#}");
                 }
@@ -23,7 +23,7 @@ pub fn spawn_worker(store: Arc<Store>, queue: Arc<Queue>, backend: Arc<dyn Locat
         .expect("spawning worker thread");
 }
 
-fn run_job(store: &Store, backend: &dyn LocateBackend, mut job: Job) -> anyhow::Result<()> {
+fn run_job(store: &Store, queue: &Queue, backend: &dyn LocateBackend, mut job: Job) -> anyhow::Result<()> {
     let dir = store.dir(&job.id);
     job.state = State::Running;
     job.updated = now();
@@ -46,8 +46,11 @@ fn run_job(store: &Store, backend: &dyn LocateBackend, mut job: Job) -> anyhow::
             eprintln!("job {}: saving progress: {e:#}", j.id);
         }
     };
-    let outcome = match catch_unwind(AssertUnwindSafe(|| backend.locate(req, &on_progress))) {
+    let id = cell.borrow().id.clone();
+    let link = Link { progress: &on_progress, stopped: &|| queue.stopped(&id) };
+    let outcome = match catch_unwind(AssertUnwindSafe(|| backend.locate(req, &link))) {
         Ok(Ok(o)) => o,
+        Ok(Err(_)) if queue.stopped(&id) => LocateOutcome::error("You stopped this search. The recording is still here, so you can change the details and search again."),
         Ok(Err(e)) => LocateOutcome::error(format!("{e:#}")),
         Err(_) => LocateOutcome::error("The analysis crashed unexpectedly. Please report this recording."),
     };
