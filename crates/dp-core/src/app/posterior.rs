@@ -21,8 +21,11 @@ pub struct Posterior {
     /// Nominal coverage of `area_km2` (0.9) and the HPD mass reported for it.
     pub nominal: f64,
     pub hpd_mass: f64,
-    /// False when no calibration stratum covers this many passes: the region is then the raw 90% HPD.
+    /// False when no calibration case covers this many passes: the region is then the raw 90% HPD, or a set mass that
+    /// nothing has checked.
     pub calibrated: bool,
+    /// How many located recordings that calibration rests on.
+    pub cases: usize,
     /// Where q̂ came from: "real", "sim" or "real+sim" recordings.
     pub source: String,
     pub area_km2: f64,
@@ -31,7 +34,7 @@ pub struct Posterior {
     pub answer: Answer,
     /// Heaviest first; `[0]` holds the best spot.
     pub modes: Vec<ModeReport>,
-    /// False when every pass is one aircraft that did not turn: one straight pass cannot tell which side of its track the
+    /// False when every pass is one aircraft that did not turn, or that turned but whose mirror is still in the region: one straight pass cannot tell which side of its track the
     /// microphone was on, so the mirror's share is model error, not evidence.
     pub side_resolved: bool,
 }
@@ -116,12 +119,13 @@ pub fn posterior(ranked: &[Candidate], region: &Region, coarse_step_m: u32, n_ev
     let p = Posterior {
         nominal: NOMINAL,
         hpd_mass,
-        calibrated: q.is_some(),
+        calibrated: q.is_some() && stratum.is_some_and(|s| s.n > 0),
+        cases: stratum.map_or(0, |s| s.n),
         source: stratum.map_or_else(String::new, |s| s.source.clone()),
         area_km2: post.area_above(level),
         answer,
         modes: reports,
-        side_resolved: turned || flights.len() > 1,
+        side_resolved: flights.len() > 1 || turned && mirror.is_none_or(|k| m.modes[k].region_km2 == 0.0),
     };
     Some((p, Inside(inside), rows))
 }
