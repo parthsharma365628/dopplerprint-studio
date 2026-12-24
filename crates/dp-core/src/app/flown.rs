@@ -4,6 +4,7 @@
 use crate::events::Event;
 use crate::geo::{Vec3, east_north, ecef_to_geodetic};
 use crate::output::features::CurveRow;
+use crate::physics::cpa::approaches;
 use crate::physics::{Atmosphere, Emission, emission};
 use crate::track::Track;
 
@@ -13,11 +14,16 @@ pub(super) const CURVE_POINTS: usize = 160;
 /// A flight that turned this much while heard went by on more than one line, which a straight pass never does.
 pub const TURNED_DEG: f64 = 60.0;
 
+/// Slower than this (m/s) over the ground, as when hovering, a heading means nothing.
+const MIN_HEADING_MPS: f64 = 5.0;
+
 /// One pass as the matched flight flew it.
 #[derive(Clone, Debug)]
 pub struct Flown {
     /// Audio seconds at which the sound from the nearest heard point of the path arrived.
     pub t_closest_s: f64,
+    /// Median engine note (Hz, at `ridge_harmonic`) once the path's Doppler is taken out.
+    pub note_hz: f64,
     /// How far (degrees) the flight's heading ranged while it was heard.
     pub turned_deg: f64,
     pub curve: CurveRow,
@@ -39,9 +45,13 @@ pub fn flown(e: &Event, track: &Track, obs: Vec3, atm: &Atmosphere, start_unix: 
     let fit: Vec<[f64; 2]> = on.iter().map(|(p, e)| [p[0], note * e.factor]).collect();
     let miss = on.iter().zip(&fit).map(|((p, _), q)| (p[1] - q[1]).powi(2)).sum::<f64>() / on.len() as f64;
     let (p, near) = on.iter().min_by(|a, b| a.1.range_m.total_cmp(&b.1.range_m))?;
-    let speed_mps = near.vel.norm();
-    let curve = CurveRow { harmonic: e.ridge_harmonic.max(1), ridge: heard.clone(), fit, speed_mps, distance_m: near.range_m, rmse_hz: miss.sqrt(), follows_flight: true };
-    Some(Flown { t_closest_s: p[0], turned_deg: turned_deg(on.iter().map(|(_, e)| *e), obs), curve })
+    // The nearest drawn point can be a step away from the true closest approach.
+    let gap = 2.0 * step as f64 * e.ridge.t.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
+    let cpa = approaches(track, obs, atm, near.range_m, (near.tau - gap, near.tau + gap)).into_iter().min_by(|a, b| a.slant_m.total_cmp(&b.slant_m));
+    let (t_closest_s, distance_m, speed_mps) =
+        cpa.map_or((p[0], near.range_m, near.vel.norm()), |c| (c.t_arrive - start_unix, c.slant_m, track.state_at(c.t_emit).map_or(near.vel.norm(), |s| s.vel.norm())));
+    let curve = CurveRow { harmonic: e.ridge_harmonic.max(1), ridge: heard.clone(), fit, speed_mps, distance_m, rmse_hz: miss.sqrt(), follows_flight: true };
+    Some(Flown { t_closest_s, note_hz: note, turned_deg: turned_deg(on.iter().map(|(_, e)| *e), obs), curve })
 }
 
 /// Range of the unwrapped ground heading.
@@ -52,10 +62,31 @@ fn turned_deg<'a>(path: impl Iterator<Item = &'a Emission>, obs: Vec3) -> f64 {
     };
     let (mut last, mut lo, mut hi) = (None, 0.0_f64, 0.0_f64);
     for e in path {
-        let h = e.vel.dot(east).atan2(e.vel.dot(north)).to_degrees();
+        let (ve, vn) = (e.vel.dot(east), e.vel.dot(north));
+        if ve.hypot(vn).partial_cmp(&MIN_HEADING_MPS) != Some(std::cmp::Ordering::Greater) {
+            continue;
+        }
+        let h = ve.atan2(vn).to_degrees();
         let h = last.map_or(h, |l: f64| l + (h - l + 180.0).rem_euclid(360.0) - 180.0);
         (lo, hi) = if last.is_none() { (h, h) } else { (lo.min(h), hi.max(h)) };
         last = Some(h);
     }
     hi - lo
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geo::{Geodetic, geodetic_to_ecef};
+
+    #[test]
+    fn a_hover_is_not_a_turn() {
+        let obs = geodetic_to_ecef(Geodetic { lat_deg: 40.0, lon_deg: -83.0, h_ell_m: 200.0 });
+        let (east, north) = east_north(40.0, -83.0);
+        let going = |v: Vec3| Emission { tau: 0.0, pos: obs, vel: v, range_m: 0.0, factor: 1.0 };
+        let deg = |v: &[Vec3]| turned_deg(v.iter().map(|v| going(*v)).collect::<Vec<_>>().iter(), obs);
+        let still = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+        assert!(deg(&[north * -50.0, still, north * -50.0]) < 1e-6, "a stop has no heading");
+        assert!((deg(&[north * 50.0, east * 50.0, north * -50.0]) - 180.0).abs() < 1e-6);
+    }
 }

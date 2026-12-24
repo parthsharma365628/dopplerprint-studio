@@ -122,6 +122,9 @@ pub(super) fn number(mut events: Vec<Event>) -> Vec<Event> {
 /// Floor every multiple of `base` (and a few frames beyond its ends) at 0 in the emission image.
 /// Returns the touched frame range.
 fn suppress(e: &mut [f32], start: usize, base: &[f32], spec: &LogSpectrogram, harmonics: u32) -> (usize, usize) {
+    if base.is_empty() {
+        return (start.min(spec.n_t - 1), start.min(spec.n_t - 1));
+    }
     let n_f = spec.n_f;
     let a = start.saturating_sub(SUPPRESS_MARGIN_FRAMES);
     let b = (start + base.len() - 1 + SUPPRESS_MARGIN_FRAMES).min(spec.n_t - 1);

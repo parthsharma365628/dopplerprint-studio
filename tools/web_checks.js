@@ -151,6 +151,25 @@ const CHECKS = {
     }
   },
 
+  async "A running search says how long is left, warns when it is long, and can be stopped"(b, base) {
+    let asked = 0;
+    const events = [{ stage: "long", fraction: 0.5, message: "This search may take about 9 minutes in all (an estimate)" },
+      { stage: "search", fraction: 0.55, message: "Searching: 25% done, about 40 seconds left" }];
+    const p = await open(b, base, {
+      [`GET /api/jobs/${ID}`]: () => (asked ? job("error", { files: {}, outcome: { status: "error", message: "You stopped this search.", needs: [], summary: {} } }) : job("found", { state: "running", outcome: null, files: {}, events })),
+      [`DELETE /api/jobs/${ID}`]: async () => { await sleep(1500); asked++; return { status: 202, json: { stopping: ID } }; },
+    });
+    await go(p, base, `job-${ID}`);
+    await p.waitForSelector("text=about 40 seconds left");
+    assert.match(await p.textContent("#panel"), /may take about 9 minutes/);
+    await p.click('button:has-text("Stop this search")');
+    await p.waitForSelector('button:disabled:has-text("Stopping")');
+    await p.waitForSelector("text=You stopped this search");
+    assert.equal(asked, 1);
+    assert.deepEqual(p.problems, []);
+    await p.close();
+  },
+
   async "BUG-06 a slow preview doesn't replace a finished result"(b, base) {
     const d = sample("one-pass"); let done = false;
     const p = await open(b, base, { [`GET /api/jobs/${ID}`]: () => (done ? job("found") : job("found", { state: "running", outcome: null, files: {} })), ...files(d) });

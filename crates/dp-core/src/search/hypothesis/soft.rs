@@ -126,7 +126,7 @@ impl SoftGates {
         if e.is_exact() {
             return 0.0;
         }
-        let r = e.t_cpa_halfwidth_s.clamp(self.clock_band_ref_s, self.clock_band_max_s) / self.clock_band_ref_s;
+        let r = e.t_cpa_halfwidth_s.min(self.clock_band_max_s).max(self.clock_band_ref_s) / self.clock_band_ref_s;
         self.sigma_clock_ref_s * r.powf(self.clock_band_exp)
     }
 
@@ -183,7 +183,8 @@ fn excess(e: &EventSpec, c: &Cpa, prior: (f64, f64), slack_m: f64, tau_s: f64) -
     [
         log_excess(c.slant_m, ((e.d_range.0 - slack_m).max(0.0), e.d_range.1 + slack_m)),
         log_excess(c.ground_speed, e.v_range),
-        (prior.0 - tau_s - clock).max(clock - prior.1 - tau_s).max(0.0),
+        // `max` skips NaN, which would make an unknown clock free.
+        if clock.is_nan() { f64::INFINITY } else { (prior.0 - tau_s - clock).max(clock - prior.1 - tau_s).max(0.0) },
     ]
 }
 
@@ -191,9 +192,12 @@ fn half_log_width((lo, hi): (f64, f64)) -> f64 {
     if lo > 0.0 { 0.5 * (hi / lo).ln() } else { 0.0 }
 }
 
-/// How far (in log units) `x` lies outside `[lo, hi]`; 0 inside. A non-positive `lo` admits everything below.
+/// How far (in log units) `x` lies outside `[lo, hi]`; 0 inside. A non-positive `lo` admits everything below, and
+/// NaN is outside every range.
 fn log_excess(x: f64, (lo, hi): (f64, f64)) -> f64 {
-    if x > hi {
+    if x.is_nan() || lo.is_nan() || hi.is_nan() {
+        f64::INFINITY
+    } else if x > hi {
         (x / hi).ln()
     } else if x < lo && lo > 0.0 {
         if x <= 0.0 { f64::INFINITY } else { (lo / x).ln() }

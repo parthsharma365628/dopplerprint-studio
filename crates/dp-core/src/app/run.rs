@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 
 use super::cache::Cache;
 use super::decoy::{self, Outcome, Verdict};
@@ -18,6 +18,7 @@ use super::report::{Check, Clock, Code, MIN_EVENT_Z, PassesFrom, Report, Status,
 use super::results::{self, ResultInput};
 use super::tracing::Heard;
 use super::ui::Ui;
+use super::watch::{Stopped, Watch};
 use super::weather::{describe_used, model_atmosphere};
 use super::when::{fmt_utc, StartPrior};
 use super::{LocateRequest, NeedsInput};
@@ -132,7 +133,8 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         area.radius_km,
         area.label
     ));
-    let (res, used) = search_dropping_weakest(&audio, events.clone(), &tracks, &area, dem.as_ref(), &cfg, &p)?;
+    let mut watch = Watch::new(ui, "search", "Searching", (0.5, 0.7), 1).warn(decoy::REGIONAL, shorter(&prior, &area));
+    let (res, used) = search_dropping_weakest(&audio, events.clone(), &tracks, &area, dem.as_ref(), &cfg, &p, &mut watch)?;
     rep.cells_scored = res.cells_scored;
     rep.events_used = used.len();
     if res.abstains() {
@@ -157,9 +159,10 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         .zip(&best.track_ids)
         .map(|(e, id)| flown(e, tracks.iter().find(|t| &t.id == id)?, obs, &p.atmosphere, best.clock))
         .collect();
-    let turned = flown.iter().flatten().any(|f| f.turned_deg >= TURNED_DEG);
     // The straight fit describes a straight pass better than a path sampled at one spot does.
     let flown: Vec<_> = flown.into_iter().zip(&used).map(|(f, e)| f.filter(|_| e.turns())).collect();
+    // Only a turn that was matched along the flight's path says anything about the region or the side.
+    let turned = flown.iter().flatten().any(|f| f.turned_deg >= TURNED_DEG);
     let calibrated = posterior::posterior(&res.ranked, &search_region(&area), p.coarse_step_m, used.len(), turned);
     rep.posterior = calibrated.as_ref().map(|c| c.0.clone());
     rep.air = describe_used(&air, best, &tracks, dem.as_ref());
@@ -190,7 +193,8 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     }
     if rep.status == Status::Found {
         let shifts = decoy::shifts(&prior, rep.duration_s, window, &|w| flights.covers(w), decoy::REGIONAL_SHIFTS);
-        ui.step("decoys", 0.8, "Checking the match beats chance: same search against flights from other times...");
+        ui.step("decoys", 0.7, "Checking the match beats chance: same search against flights from other times...");
+        let mut watch = Watch::new(ui, "decoys", "Checking other times", (0.7, 0.97), decoy::REGIONAL);
         let mut search_decoy = |d: f64| -> Result<Outcome> {
             let decoy_tracks = load_tracks(&flights, &area, (window.0 + d, window.1 + d))?;
             if (decoy_tracks.len() as f64) < decoy::MIN_TRAFFIC * tracks.len() as f64 {
@@ -198,7 +202,8 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             }
             let mut pd = p.clone();
             pd.assoc.t_start_prior = (prior.lo + d, prior.hi + d);
-            let (r, _) = search_dropping_weakest(&audio, events.clone(), &decoy_tracks, &area, dem.as_ref(), &cfg, &pd)?;
+            let (r, _) = search_dropping_weakest(&audio, events.clone(), &decoy_tracks, &area, dem.as_ref(), &cfg, &pd, &mut watch)?;
+            watch.round += 1;
             Ok(Outcome::Searched(r.ranked.first().map(|c| c.score)))
         };
         rep.decoy = decoy::check(best.score, &shifts, decoy::REGIONAL, true, &mut search_decoy)?;
@@ -300,7 +305,17 @@ fn search_region(a: &Area) -> Region {
     Region { lat_deg: a.lat, lon_deg: a.lon, radius_m: a.radius_km * 1000.0 }
 }
 
+/// What would make a long search shorter.
+fn shorter(prior: &StartPrior, area: &Area) -> String {
+    match () {
+        () if prior.hi - prior.lo > 240.0 => "The start time is only known loosely; giving it to within a minute or two makes this much faster.".into(),
+        () if area.radius_km > 8.0 => "A smaller search radius makes this faster.".into(),
+        () => "A shorter part of the recording around one flyby makes this faster.".into(),
+    }
+}
+
 /// A hypothesis must explain every event, so one spurious event blocks the search: drop the weakest and retry.
+#[allow(clippy::too_many_arguments)]
 fn search_dropping_weakest(
     audio: &Audio,
     mut events: Vec<Event>,
@@ -309,11 +324,14 @@ fn search_dropping_weakest(
     dem: Option<&Dem>,
     cfg: &Config,
     p: &SearchParams,
+    watch: &mut Watch<'_>,
 ) -> anyhow::Result<(SearchResult, Vec<Event>)> {
     let region = search_region(a);
     loop {
         let specs: Vec<EventSpec> = events.iter().map(EventSpec::from_event).collect();
-        let res = search::locate(audio, &specs, tracks.to_vec(), region, dem, &cfg.spec, p)?;
+        let Some(res) = search::locate_watched(audio, &specs, tracks.to_vec(), region, dem, &cfg.spec, p, &mut |done, of| watch.seen(done, of))? else {
+            bail!(Stopped);
+        };
         if !res.ranked.is_empty() || events.len() <= 1 {
             return Ok((res, events));
         }

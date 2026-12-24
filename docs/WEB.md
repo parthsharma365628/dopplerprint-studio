@@ -82,7 +82,7 @@ chance check, so the site shows the count beside the result and in the editor.
 | `POST /api/jobs/{id}/rerun` | A new job on the same audio | Change details and run again |
 | `POST /api/jobs/{id}/trace` | Every step from sound to curves, under `{settings}` (null for the usual ones) | See and fix the curves |
 | `POST /api/jobs/{id}/fit` | The curve that `{settings, points: [[s, Hz]], snap}` gives | Moving or drawing a curve |
-| `DELETE /api/jobs/{id}` | Removes the recording and results; 409 while it is being analysed | Delete |
+| `DELETE /api/jobs/{id}` | Removes the recording and results. While it is being analysed: stops the search and keeps the recording (202) | Delete, Stop this search |
 | `GET /api/jobs/{id}/audio` | The uploaded file | Player |
 | `GET /api/jobs/{id}/files/{json,geojson,gpkg,html,spectrogram}` | Result files | Result, map, downloads |
 

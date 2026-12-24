@@ -20,10 +20,11 @@ const MAX_POINTS: usize = 90;
 const SIGMA_LOG2: f64 = 0.0087;
 /// Largest cost of one point, in half-squares of `SIGMA_LOG2`; an unheard stretch of path costs the same.
 const CAP: f64 = 7.0;
-/// A start time is dropped when its mean cost per point exceeds this.
+/// A start time is dropped when its mean cost per point exceeds this. An uncovered point costs `CAP`, so the path must
+/// cover at least half of the tone, and more the worse it fits.
 const MAX_MEAN: f64 = 3.5;
-/// The path must cover this share of the tone.
-const MIN_COVER: f64 = 0.6;
+/// Room (s) around the times a stretch of path is reckoned to be heard, for wind and curvature.
+const HEARD_PAD_S: f64 = 5.0;
 /// Start times kept per flight, and how far apart (s) they must be.
 const KEEP: usize = 2;
 const APART_S: f64 = 6.0;
@@ -69,13 +70,15 @@ pub fn matches(tone: &[[f64; 2]], track: &Track, obs: Vec3, atm: &Atmosphere, pr
     let n_k = ((hi - lo) / STEP_S).ceil() as usize + 1;
     let n_g = n_k + ((last[0] - first[0]) / STEP_S).ceil() as usize + 1;
     let times: Vec<f64> = (0..n_g).map(|j| lo + first[0] + j as f64 * STEP_S).collect();
-    let g: Vec<f64> = emission::emissions(track, obs, &times, atm)
-        .map(|e| e.filter(|e| e.range_m <= reach_m).map_or(f64::NAN, |e| e.factor.log2()))
-        .collect();
+    let g = doppler(track, obs, atm, &times, reach_m);
+    // Audible samples before each index, to pass over start times that leave too much of the tone unexplained.
+    let audible: Vec<usize> = std::iter::once(0).chain(g.iter().scan(0, |n, x| { *n += usize::from(x.is_finite()); Some(*n) })).collect();
+    let span = n_g - n_k + 1;
     let thin = tone.len().div_ceil(MAX_POINTS);
     let pts: Vec<(usize, f64)> = tone.iter().step_by(thin).map(|p| (((p[0] - first[0]) / STEP_S).round() as usize, p[1])).collect();
     let mut left = Vec::with_capacity(pts.len());
     let mut costs: Vec<(f64, usize)> = (0..n_k)
+        .filter(|&k| audible[(k + span).min(n_g)] > audible[k])
         .filter_map(|k| {
             let cost = cost_at(&g[k..], &pts, &mut left)?;
             (cost <= MAX_MEAN).then_some((cost, k))
@@ -104,6 +107,33 @@ pub fn matches(tone: &[[f64; 2]], track: &Track, obs: Vec3, atm: &Atmosphere, pr
         .collect()
 }
 
+/// log2 of the Doppler factor at each time, NaN where the flight is beyond `reach_m`. Only the times at which it can be
+/// within reach are solved for, so an hour of possible start times costs little more than the minutes it is heard.
+fn doppler(track: &Track, obs: Vec3, atm: &Atmosphere, times: &[f64], reach_m: f64) -> Vec<f64> {
+    let mut g = vec![f64::NAN; times.len()];
+    let mut near = vec![false; times.len()];
+    let arrival = |r: f64, t: f64| t + r / atm.c;
+    for w in track.points.windows(2) {
+        let (ra, rb) = ((w[0].pos - obs).norm(), (w[1].pos - obs).norm());
+        // A curved stretch strays from its end points by less than it could fly in that time.
+        let stray = w[0].vel.norm().max(w[1].vel.norm()) * (w[1].t - w[0].t);
+        if ra.min(rb) > reach_m + stray {
+            continue;
+        }
+        let (a, b) = (arrival(ra, w[0].t), arrival(rb, w[1].t));
+        let (i, j) = (times.partition_point(|t| *t < a.min(b) - HEARD_PAD_S), times.partition_point(|t| *t <= a.max(b) + HEARD_PAD_S));
+        near[i..j].fill(true);
+    }
+    let at: Vec<usize> = near.iter().enumerate().filter_map(|(i, n)| n.then_some(i)).collect();
+    let heard: Vec<f64> = at.iter().map(|&i| times[i]).collect();
+    for (&i, e) in at.iter().zip(emission::emissions(track, obs, &heard, atm)) {
+        if let Some(e) = e.filter(|e| e.range_m <= reach_m) {
+            g[i] = e.factor.log2();
+        }
+    }
+    g
+}
+
 /// The engine note (log2 Hz) each heard point implies.
 fn residuals(g: &[f64], pts: &[(usize, f64)], left: &mut Vec<f64>) {
     left.clear();
@@ -112,7 +142,7 @@ fn residuals(g: &[f64], pts: &[(usize, f64)], left: &mut Vec<f64>) {
 
 fn cost_at(g: &[f64], pts: &[(usize, f64)], left: &mut Vec<f64>) -> Option<f64> {
     residuals(g, pts, left);
-    if (left.len() as f64) < MIN_COVER * pts.len() as f64 || left.is_empty() {
+    if (left.len() as f64) < (1.0 - MAX_MEAN / CAP) * pts.len() as f64 || left.is_empty() {
         return None;
     }
     let mid = left.len() / 2;
@@ -180,6 +210,31 @@ mod tests {
         let (e, _) = east_north(LAT, LON);
         let points = (0..200).map(|i| TrackPoint { t: 1000.0 + 2.0 * i as f64, pos: at(100.0 * i as f64 - 9000.0, 800.0, 400.0), vel: e * 50.0 }).collect();
         assert!(cost(&Track { points, ..circling() }, obs) > right + 0.5);
+    }
+
+    #[test]
+    fn only_audible_times_are_solved_and_none_is_missed() {
+        let (e, _) = east_north(LAT, LON);
+        // Sparse log points, 20 s and 1.6 km apart, passing 300 m away after minutes out of reach.
+        let points = (0..120).map(|i| TrackPoint { t: 20.0 * i as f64, pos: at(1600.0 * i as f64 - 96_000.0, 300.0, 400.0), vel: e * 80.0 }).collect();
+        let (tr, obs, atm) = (Track { points, ..circling() }, at(0.0, 0.0, 0.0), Atmosphere::default());
+        let times: Vec<f64> = (0..2400).map(f64::from).collect();
+        let all: Vec<f64> = emission::emissions(&tr, obs, &times, &atm)
+            .map(|e| e.filter(|e| e.range_m <= 6000.0).map_or(f64::NAN, |e| e.factor.log2()))
+            .collect();
+        let g = doppler(&tr, obs, &atm, &times, 6000.0);
+        assert!(all.iter().filter(|x| x.is_finite()).count() > 100);
+        assert!(all.iter().zip(&g).all(|(a, b)| (a.is_nan() && b.is_nan()) || (a - b).abs() < 1e-9));
+    }
+
+    #[test]
+    fn half_a_tone_is_enough_when_it_fits() {
+        let (tr, obs, atm) = (circling(), at(1500.0, 300.0, 0.0), Atmosphere::default());
+        let tone = heard(&tr, obs, 0.0);
+        let from = |t: f64| Track { points: tr.points.iter().copied().filter(|p| p.t >= t).collect(), ..circling() };
+        // The log starts late: it covers 55 % of the tone, then 45 %.
+        assert!(!matches(&tone, &from(1164.0), obs, &atm, (1095.0, 1105.0), 9000.0).is_empty());
+        assert!(matches(&tone, &from(1180.0), obs, &atm, (1095.0, 1105.0), 9000.0).is_empty());
     }
 
     #[test]
