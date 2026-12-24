@@ -36,6 +36,8 @@ const EXTRA_S: f64 = 120.0;
 const EXTRA_ALT_M: f64 = 600.0;
 /// Rough cost of finding and reading the traces of one area, for the question put to the user.
 const TRACES_BYTES: u64 = 250_000_000;
+/// The same for one half hour of who flew where.
+const HEATMAP_BYTES: u64 = 18_000_000;
 
 /// Where flights come from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -449,22 +451,8 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
         ))
         .into());
     }
-    ui.info(&format!("Looking up the adsb.lol archive for {list}..."));
-    let mut plan = Vec::new();
-    for d in missing {
-        let day = release(d)?;
-        let remote = Remote::open(&day)?;
-        let pool = Pool::open(cache, d);
-        let todo = pool.lacks(near.bbox, spans, d);
-        let layout = match pool.layout(&remote.version) {
-            Some(l) => l,
-            None => Layout::read(&remote).context(Unusable).with_context(|| format!("reading the {d} archive"))?,
-        };
-        plan.push((d, remote, pool, layout, todo));
-    }
-    let heat: u64 = plan.iter().map(|(d, _, _, l, todo)| heat_bytes(l, d, todo)).sum();
-    let need = heat + TRACES_BYTES * plan.len() as u64;
-    let whole: u64 = plan.iter().map(|p| p.1.size).sum();
+    // Good enough to ask with. The exact sizes take hundreds of requests to learn.
+    let need: u64 = missing.iter().map(|d| roughly(&Pool::open(cache, d).lacks(near.bbox, spans, d), d)).sum();
     let (used, limit) = (cache.size_bytes(), (o.max_cache_gb * 1e9) as u64);
     if used + need > limit {
         return Err(NeedsInput(format!(
@@ -476,14 +464,16 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
         ))
         .into());
     }
-    let about = format!("about {:.1} GB, instead of {:.1} GB for everything", gb(need), gb(whole));
+    ui.info(&format!("Looking up the adsb.lol archive for {list}..."));
+    let plan = missing.into_iter().map(|d| Ok((d, Remote::open(&release(d)?)?))).collect::<Result<Vec<_>>>()?;
+    let about = format!("about {:.1} GB, instead of {:.1} GB for everything", gb(need), gb(plan.iter().map(|p| p.1.size).sum()));
     if !o.yes && !ui.confirm(&format!("Download the flights nearby for {list} from adsb.lol: {about}?")) {
         return Err(NeedsInput(format!("Need the flights nearby for {list} from adsb.lol ({about}); rerun with --yes to download them.")).into());
     }
     let _held = hold(cache, true, &|| ui.info("Waiting for another search to finish downloading flights..."))?;
     ensure_typedb(cache, ui)?;
     let mut total = 0;
-    for (d, remote, _, layout, _) in plan {
+    for (d, remote) in plan {
         // The other search may have fetched some of it.
         let mut pool = Pool::open(cache, d);
         pool.renew(&remote.version)?;
@@ -491,7 +481,10 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
         if todo.is_empty() {
             continue;
         }
-        let layout = pool.layout(&remote.version).unwrap_or(layout);
+        let layout = match pool.layout(&remote.version) {
+            Some(l) => l,
+            None => Layout::read(&remote).context(Unusable).with_context(|| format!("reading the {d} archive"))?,
+        };
         // What is left once the store, about half the size of the tracks, has grown too.
         let budget = (limit.saturating_sub(cache.size_bytes()) as f64 / 1.5) as u64;
         fetch_pool(cache, d, &remote, (pool, layout), &Near { spans: &todo, ..*near }, budget, ui).map_err(|e| {
@@ -528,9 +521,9 @@ fn padded(spans: &[(f64, f64)]) -> Vec<(f64, f64)> {
     spans.iter().map(|w| (w.0 - EXTRA_S, w.1 + EXTRA_S)).collect()
 }
 
-fn heat_bytes(l: &Layout, date: &str, spans: &[(f64, f64)]) -> u64 {
-    let hours = heatmap::half_hours(day0(date), &padded(spans));
-    hours.iter().filter_map(|h| l.heatmap(*h)).map(|h| h.1).sum()
+/// Bytes to download for `spans`, about.
+fn roughly(spans: &[(f64, f64)], date: &str) -> u64 {
+    HEATMAP_BYTES * heatmap::half_hours(day0(date), &padded(spans)).len() as u64 + TRACES_BYTES
 }
 
 fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout): (Pool, Layout), near: &Near, budget: u64, ui: &dyn Ui) -> Result<()> {
@@ -709,6 +702,18 @@ mod tests {
         assert_eq!(d, 1_788_825_600.0);
         assert_eq!(clipped(&[(d - 50.0, d + 10.0), (d + 5.0, d + 20.0), (d + 90.0, d + 95.0)], "2026-09-08"), [(d, d + 20.0), (d + 90.0, d + 95.0)]);
         assert!(clipped(&[(d - 50.0, d - 10.0)], "2026-09-08").is_empty());
+    }
+
+    #[test]
+    fn the_cache_limit_is_checked_before_anything_is_asked_of_the_archive() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = Cache { root: tmp.path().into() };
+        let o = FetchOptions { offline: false, yes: true, keep_raw: false, max_cache_gb: 0.2 };
+        // No such day, so asking the archive would fail in another way.
+        let near = Near { bbox: B, max_alt_m: 9000.0, spans: &[(0.0, 60.0)] };
+        let e = fetch_area(&cache, &["1970-01-01".into()], &near, &o, &super::super::ui::QuietUi).unwrap_err();
+        assert!(e.downcast_ref::<NeedsInput>().unwrap().0.contains("needs up to 0.3 GB"), "{e:#}");
+        assert_eq!(roughly(&[(3600.0, 3660.0), (9000.0, 9060.0)], "1970-01-01"), 4 * HEATMAP_BYTES + TRACES_BYTES);
     }
 
     #[test]
