@@ -60,12 +60,22 @@ Engine work owns `crates/dp-core/src/app/{decoy,nationwide,report,run,text}.rs` 
 Web work owns `crates/dp-serve`, `crates/dp-cli/src/cmd/serve_backend.rs`, `crates/dp-core/src/output`,
 `crates/dp-core/src/app/results.rs` and `assets/viewer.html`. Agree on changes to `result.json` first.
 
-## Bug ledger
+## Read first: BUGS.md and NEW-FEATURES.md
+
+At the start of every session, any agent (especially Claude) must read
+[BUGS.md](BUGS.md) and then [NEW-FEATURES.md](NEW-FEATURES.md) before other
+work, and report its verdicts. Bugs before features, always.
 
 [BUGS.md](BUGS.md) is the shared bug ledger between the reviewing agent and the
-fixing agent. Read it before starting work. Fix open bugs in priority order:
-claim one by setting its status to `IN PROGRESS`, fix it in a small commit with
-tests, then mark it `RESOLVED` in BUGS.md with the fix commit hash and the
-test/check that proves it. Never delete entries or rewrite the reviewer's
-evidence — append timestamped updates. The reviewer marks entries `VERIFIED`
-or `REOPENED` after re-checking them against the newest commit.
+fixing agent. Fix open bugs in priority order: claim one by setting its status
+to `IN PROGRESS`, fix it in a small commit with tests, then mark it `RESOLVED`
+in BUGS.md with the fix commit hash and the test/check that proves it. Never
+delete entries or rewrite the reviewer's evidence — append timestamped
+updates. The reviewer marks entries `VERIFIED` or `REOPENED` after re-checking
+them against the newest commit.
+
+[NEW-FEATURES.md](NEW-FEATURES.md) holds ranked feature proposals for
+evaluation. Follow its protocol: mark each `ACCEPTED`, `REJECTED`, or
+`DEFERRED` with reasons before building anything, implement accepted ideas one
+per small commit with tests, then mark `DONE` with commit and test evidence.
+Features are optional unless truly necessary; never let them delay bug fixes.
