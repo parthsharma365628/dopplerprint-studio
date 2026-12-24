@@ -395,3 +395,296 @@ say which recordings were used for tuning.
   60 s tolerance; MP3 sizes match 24 kbps x duration from the generator.
 - All web JS parses (`node --check`); flight-geometry probe (bearing, range,
   Doppler shift signs) behaved correctly.
+
+---
+
+## Reviewer update 2026-12-25 01:35 IST (Muse) — main `c42ed69`, PR #6 head `98e003b`
+
+Method: read-only review of main at `c42ed69` (PR #5 turning flights merged
+2026-12-24 19:41 UTC) and open PR #6 branch `claude/project-thread-tnasay` at
+`98e003b`. `node --check` passed on fetched web JS; logic probes run for clock/
+calibration/cover arithmetic, wander DP, units/relief/flight maths. No cargo,
+browser, WebGL or e2e run by the reviewer (private repo, no clone).
+**Rate limit:** the GitHub connector returned HTTP 429 mid-review, so the
+BUG-20261223-01..14 / VERIFY-20261223-01..06 entries could NOT be re-verified
+against current main code this round. Their statuses are unchanged — RESOLVED
+entries are not yet VERIFIED, DISPUTED entries (03, 12) are not yet adjudicated.
+That recheck is still owed; absence of evidence is not evidence against the fixes.
+Head could not be rechecked after the 429; Claude may have pushed since `98e003b`.
+
+### BUG-20261224-01 — reviewer note 2026-12-25 01:35 IST
+Status stays RESOLVED. Mechanism structurally verified in code (`plan_cell`
+enumerates all approaches, `search/pipeline.rs:268-299`; tone joining
+`events/turning.rs`; path matching `search/path.rs:61-105`). Caveat: the cited
+test `locates_a_turning_flight` (`tests/app_locate.rs:60-82`) asserts error
+< 60 m and area < 2.0 km², weaker than the ~20 m / 0.2 km² claimed above, and
+does not assert the true spot is inside the 90% region. Tighten the test or
+soften the claim (see BUG-20261225-24).
+
+## New bugs found 2026-12-25 01:35 IST
+
+### BUG-20261225-01 (P1) — Mixed turning + straight job: clock sweep excludes the true clock
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at main `c42ed69`
+- Where: `crates/dp-core/src/search/hypothesis.rs:84,275,289`, `search/job.rs:105-106,141`
+- Trigger: one followed (turning) tone with exact admit clock 0 plus one straight
+  event whose admit clock is 8 s off (allowed: admits may differ by
+  `clock_tol_s + tau_s`). Hypothesis clock = unweighted mean (4); any wander
+  target caps the whole job sweep to ±3 s (`FOLLOWED_SWEEP_S`), i.e. [1, 7].
+- Wrong result: true clock 0 (and 8) unreachable; both events scored at a wrong
+  clock, true cell can lose/be dropped, reported clock biased to the mean.
+- Evidence: probe admits {0, 8} -> sweep [1,7] excludes both.
+
+### BUG-20261225-02 (P2) — Silence penalty only sees the nearest pass
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at main `c42ed69`
+- Where: `search/hypothesis.rs:301-319`, `search/pipeline.rs:274-275`
+- Trigger: looping flight whose nearest approach arrives outside the recording
+  while a later approach arrives during it, unassigned, within `silence_range_m`.
+- Wrong result: `silence()` filters `owner[i]==i` (nearest slot only), so penalty
+  is 0 instead of the silence penalty; wrong cells that "should have heard" the
+  flight are not penalised, weakening abstention/ranking (AGENTS.md).
+
+### BUG-20261225-03 (P2) — One followed tone blocks the same flight explaining any other event
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at main `c42ed69`
+- Where: `search/hypothesis.rs:282-289`, `events/turning.rs:15`
+- Trigger: discovery splits a turning tone at a >4 s gap into two turning events,
+  or a turning tone plus a later straight pass of the same flight.
+- Wrong result: `whole()` forbids same-owner pairings if either admit is
+  path-followed, with no time-overlap check; the true hypothesis is never
+  enumerated, one event goes unexplained or takes a wrong flight.
+
+### BUG-20261225-04 (P2) — Turning calibration row can shrink the 90% region, reports itself calibrated
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at main `c42ed69`
+- Where: `app/run.rs:152-155`, `app/posterior.rs:74-75,119-120,124`, `search/calibration.toml:37-45`
+- Trigger: any used event's matched flight heading range >= 60 degrees (computed
+  before filtering to turning events, so even straight-scored events trigger it).
+- Wrong result: hand-set turning row (n=0, source="sim", q90=0.675) replaces the
+  event-count stratum wholesale and is narrower than the 2-pass (1.0) and
+  >=3-pass (0.7516) rows; multi-event recordings get a smaller 90% region resting
+  on no calibration cases, while report says calibrated:true, source:"sim".
+  `side_resolved` also asserted from heading alone. Contradicts AGENTS.md
+  measure-claims rule. Fix: never narrow below event-count row; report n=0 honestly.
+
+### BUG-20261225-05 (P2) — Path prefilter can drop the true pairing before scoring, no straight fallback
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at main `c42ed69`
+- Where: `search/path.rs:24-29,61-93,115`, `search/pipeline.rs:25-28,292-296`
+- Trigger: true flight covers 59% of tone points within 10 km (log starts late /
+  long tone heard beyond 10 km), or a spurious flight fits >0.75/point better, or
+  8 pairings rank ahead of the true one (KEEP=2/flight, MAX_PATHS=8, PATH_MARGIN=0.75).
+- Wrong result: true pairing rejected before spectrogram scoring (probe: 59%
+  perfect cover would cost 2.87 < MAX_MEAN 3.5 yet returns None; 60% passes).
+  `followed = Some(vec![])` leaves no straight-fit fallback at that cell.
+  Same gate-dropping class as BUG-20261224-01.
+
+### BUG-20261225-06 (P2) — Wide start-time prior makes path matching explode per cell
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at main `c42ed69`
+- Where: `search/path.rs:65-83`, `search/pipeline.rs:284-291`
+- Trigger: loose start-time tolerance with a turning tone.
+- Wrong result: start times scanned every 1 s over whole prior, <=90 points each,
+  per cell x flight: ±60 s ~10.9k, ±600 s ~108k, ±3600 s ~648k point-costs per
+  flight-cell, no guard/warning. Timeout-class search; one wander job also forces
+  the 4096-cell batch onto CPU.
+
+### BUG-20261225-07 (P3) — Assemble coarse clock grid can miss the global peak in mixed jobs
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at main `c42ed69`
+- Where: `search/job.rs:207-211`
+- Evidence: probe totals [10,0,0,0,9,0,20,0,9] -> coarse best k=0, refinement
+  k in [0,3], global peak k=6 never evaluated. "Long tone score is smooth"
+  comment does not cover straight events in the same job.
+
+### BUG-20261225-08 (P3) — Heading trigger fooled by zero velocity; flown metadata sampled
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at main `c42ed69`
+- Where: `app/flown.rs:28,41-44,48-61`, `app/results.rs:103`, `events/turning.rs:133`
+- Wrong result: heading = atan2 with no speed floor; zero velocity gives 0
+  degrees, so one stationary emission in a ~180-degree segment manufactures
+  turned_deg >= 60 (flips calibration + side_resolved, see -04). t_closest/
+  distance/speed from <=160 sampled points (off by up to half a step);
+  f0_hz still from lead straight fit; joined events keep lead pass_p/harmonics.
+
+### BUG-20261225-09 (P3) — NaN / malformed-input handling fails toward reporting
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at main `c42ed69`
+- Where: `search/hypothesis/soft.rs:129,148,151-155`, `search/path.rs:98-121`,
+  `search/job.rs:176,198-215`, `search/locate.rs:59-61`, `events/turning.rs:48-56`,
+  `events/candidate.rs:24-26`, `events/discover.rs:127-129`,
+  `search/calibration.rs:102-104`, `search/wander.rs:32-35,51`
+- Wrong result: NaN admit cost / NaN f0_range can mark a pairing followed; NaN
+  total wins a cell and is never replaced; `abstains()` is false for NaN best
+  score, i.e. NaN fails toward reporting a location (against AGENTS.md).
+  Panics: empty fund_hz/base, custom calibration nominal longer than q_hat,
+  clamp ref>max, wander sigma=0 pricing a steady note as a jump.
+  No NaN source proven in normal discovery output; hardening at boundaries.
+
+### BUG-20261225-10 (P3) — `approaches` window not enforced on returned CPA time
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at main `c42ed69`
+- Where: `physics/cpa.rs:24-33`
+- Wrong result: segments straddling t0/t1 included, returned best time never
+  checked against [t0,t1] despite doc comment; boundary approaches dropped
+  (path test keeps 3 of 4). Mostly filtered later; small impact.
+
+### BUG-20261225-11 (P2, PR #6) — "Above ground" heights stale after navigating to a new place
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b` (branch `claude/project-thread-tnasay`)
+- Where: `crates/dp-serve/src/web/map.js:132,182,215-219,265-269`, `scene.js:194,199`,
+  `hud.js:34`, `profile.js:48`
+- Trigger: open one located recording with terrain, then another in a different area.
+- Wrong result: `landed` never resets on origin change; sea-level height labelled
+  "Above ground"; scene path offset by previous origin's base elevation.
+
+### BUG-20261225-12 (P2, PR #6) — Relief mending flattens legitimate minority terrain
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
+- Where: `crates/dp-serve/src/web/relief.js:24-28`
+- Evidence: probe 256x256 ocean tile, 20x10 block at 800 m, one +32767 pixel ->
+  block erased (range 0-0); without wild pixel tile untouched. Mirror: canyon in
+  plateau filled. HUD/profile heights inherit the error.
+
+### BUG-20261225-13 (P2, PR #6) — Grabbing map in Follow/Listen camera refits whole flight
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
+- Where: `map.js:136`, `app.js:164-168,179-193`
+- Wrong result: first drag/scroll-zoom while following/listening triggers
+  frame()/fitBounds, fighting the gesture instead of handing over control.
+
+### BUG-20261225-14 (P2, PR #6) — "Circle the spot" cancels its own framing
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
+- Where: `app.js:158-163,489`, `map.js:280-284`
+- Wrong result: animated fitBounds then RAF jumpTo every frame; jumpTo stops the
+  animation, circling starts from wherever the camera was. Same for Recentre.
+
+### BUG-20261225-15 (P2, PR #6) — WebGL2/shader fallback can leave blank 3D, flat overlays hidden
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
+- Where: `app.js:148`, `scene.js:149-161`, `map.js:79,92-94,250-252`
+- Wrong result: 3D allowed while scene.ok undefined; shader failure sets ok=true
+  then throws in render/build every frame; flat tracks/plane hidden, only HUD.
+  Contradicts docs/WEB.md "Without WebGL 2 the site stays on the flat map."
+
+### BUG-20261225-16 (P2, PR #6) — Changing units reloads result, loses playback/camera/tool, stops film
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
+- Where: `app.js:108,474,518,548`
+- Wrong result: units change calls go(): position reset, camera reframed, tool/
+  try-spot dropped; running film stops and downloads.
+
+### BUG-20261225-17 (P2, PR #6) — Film export crashes/sticks if no listed MediaRecorder type supported
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
+- Where: `picture.js:44,52,58`, `app.js:472-474`
+- Wrong result: type undefined -> recorder with browser default, stop closure
+  crashes on type.split, promise never resolves, no file/toast, filming state stuck.
+
+### BUG-20261225-18 (P3, PR #6) — Relief/profile/HUD numeric edges
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
+- Where: `relief.js:19-20,30-37`, `explain.js:51-54`, `profile.js:33`, `flight.js:62`, `hud.js:35`
+- Evidence: spike test mends 1080 m cone to 619 m, erases 3x3 mesa; axis(m<=0)
+  breaks profile lane, negative heights shown verbatim; hovering helicopter
+  reads "Flying N, 000 degrees".
+
+### BUG-20261225-19 (P3, PR #6) — US units, saved-time, picture credits/footer gaps
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
+- Where: `app.js:272,501`, `form.js:33,72,77`, `map.js:139,161,165,208`,
+  `picture.js:5,22,28-29`
+- Wrong result: tooltip/form/scale stay metric; saved-time hidden if file <2 min
+  old or preview fails; picture credits omit OpenFreeMap/Overture, footer overlaps
+  below ~1200 px, hidden job-pin labels drawn, try-spot pin ~20 px off.
+
+### BUG-20261225-20 (P3, PR #6) — Keyboard shortcuts, library refit, jobs-200 payload
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
+- Where: `app.js:391-398,505,533,536-542`, `library.js:26-31,36`, `http.rs` (GET /api/jobs)
+- Wrong result: shortcuts dead when map focused, caps/repeat unhandled, Escape
+  fires while typing; search refits map per keystroke; "newest 200" shown at
+  exactly 200; 200 jobs x 5 artifact checks + full serialisation per visit,
+  limit duplicated by hand in app.js/http.rs.
+
+### BUG-20261225-21 (P3, PR #6) — Scene/prefs/theme lifecycle leaks and staleness
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
+- Where: `scene.js:166`, `map.js:113,117,125-126,131,169,181,197`, `app.js:82-87,90-94,171-173,469,474,517`,
+  `prefs.js:4-5,12`, `picture.js:24,35-42`
+- Wrong result: GL objects leak on layer re-add; landing poll can run forever;
+  Flights-off in 3D removes plane/spheres/ray; callout clamped only right;
+  film stops on any pause/navigation with indicator in closed card; terrain
+  coupled to vector-tile reachability; prefs unvalidated/no cross-tab sync;
+  system-theme change leaves canvases in old colours.
+
+### BUG-20261225-22 (P3, PR #6) — web_checks name filter passes vacuously on typo
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
+- Where: `tools/web_checks.js` runner
+- Wrong result: filter matching nothing exits 0 having run zero checks; typo'd
+  CI invocation passes. New checks also miss relief percentile/peak, navigation
+  heights, drag-out-of-camera, WebGL2 fallback, credits, keyboard, 200-limit.
+
+### BUG-20261225-23 (P3) — Old ledger entries not re-verified this round (process)
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at main `c42ed69`
+- Problem: GitHub connector HTTP 429 stopped the recheck of
+  BUG-20261223-01..14 / VERIFY-20261223-01..06 against current main.
+- Action: reviewer to re-run verification when rate limit clears (not in
+  parallel with other fetching agents); until then RESOLVED != VERIFIED and
+  DISPUTED 03/12 remain unadjudicated. Fixer: do not redo these meanwhile.
+
+### BUG-20261225-24 (P3) — Turning-flight test asserts less than BUGS.md claim
+- Status: OPEN
+- Found: 2026-12-25 01:35 IST, at main `c42ed69`
+- Where: `tests/app_locate.rs:60-82`, BUGS.md BUG-20261224-01 entry
+- Wrong result: test asserts <60 m / <2.0 km², claim says ~20 m / 0.2 km²; no
+  assertion true spot inside 90% region or heatmap edge gone. Tighten test or
+  soften claim.
+
+## Needs verification (new, 2026-12-25 01:35 IST, not counted as bugs)
+
+### VERIFY-20261225-01 — False tone joins / greedy stealing
+`events/turning.rs:62-100`: gap/pitch tolerances incl. overtone ratios, greedy
+linking; two sequential aircraft could fuse into one turning event. Plausible,
+not demonstrated. Needs a traffic-pattern recording/synthetic.
+
+### VERIFY-20261225-02 — Poor-fit straight events bypass straight gates
+`events/mod.rs:86-88`, `search/locate.rs:17-20`: rmse > 0.6% of f0 makes an event
+"turning", losing d/v/clock gates, gate_cost 0 regardless of fit. Measurements
+do not separate joined tones from poor-fit singles.
+
+### VERIFY-20261225-03 — Nationwide search still straight-only; decoy interaction
+`app/nationwide.rs:39`: turning tone's lead-piece fit decides area. Decoy/luck-%
+code (`app/decoy.rs`, `app/report.rs`) unchanged in PR #5 and unfetched this
+round (429); joined-event null credit vs decoy controls unverified here.
+
+### VERIFY-20261225-04 — PR #6 browser-only behaviour
+Camera timing (BUG-13/14), terrain landed timing (-11), picture/film taint and
+output, relief protocol serving, web_checks execution: not run (no browser).
+Safari/Firefox/phone still unchecked (carried from VERIFY-20261223-01).
+
+## Checked and correct (2026-12-25 01:35 IST, do not redo)
+
+- Only status `found` looks like an answer in PR #6 3D/HUD/library/picture;
+  no new XSS sink (static PIN innerHTML only, engine text as text nodes).
+- Wander DP equals brute-force optimum (200 random probes); join shift signs,
+  joined SNR formula, calibration arithmetic, harmonic rescaling correct.
+- Units conversions, flight motion/bank-sign/pitch/look, scene mul/eyeOf
+  probe-verified; node --check passes on all fetched JS.
+- AGENTS.md compliance in PR #5 changed code: dp-core computation, additive
+  serde-default result fields, MIT idea credit, licence prohibitions retained,
+  research note right/wrong/don't-know with wrong-time controls (except
+  BUG-20261225-04 calibration wording).
+
+---
+
+## Reviewer update 2026-12-25 01:36 IST (Muse, hourly watch)
+
+PR #6 merged to main as `b11d399` (2026-12-24 20:04 UTC) at exactly the
+reviewed head `98e003b`, so BUG-20261225-11..22 now apply to main unchanged.
+No new code commits beyond that merge at this check. Old-entry re-verification
+(BUG-20261225-23) still owed.
