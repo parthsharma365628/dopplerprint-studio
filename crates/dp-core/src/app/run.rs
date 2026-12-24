@@ -313,6 +313,7 @@ fn shorter(prior: &StartPrior, area: &Area) -> String {
 }
 
 /// A hypothesis must explain every event, so one spurious event blocks the search: drop the weakest and retry.
+#[allow(clippy::too_many_arguments)]
 fn search_dropping_weakest(
     audio: &Audio,
     mut events: Vec<Event>,
