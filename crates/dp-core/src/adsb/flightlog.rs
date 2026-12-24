@@ -16,6 +16,9 @@ const MAX_GAP_S: f64 = 60.0;
 /// Fixes closer in time than this are one.
 const MIN_STEP_S: f64 = 0.5;
 const FT: f64 = 0.3048;
+/// Moving faster and further than this between two fixes is a jump. Faster than any airliner with the wind.
+const JUMP_MPS: f64 = 450.0;
+const JUMP_M: f64 = 1000.0;
 /// Two aircraft this close all the time are one, logged twice.
 const SAME_M: f64 = 400.0;
 const SAME_FIXES: usize = 3;
@@ -53,22 +56,39 @@ pub fn read(bytes: &[u8], file: &str, nth: u32) -> Result<FlightLog> {
     fixes.retain(|f| f.lat.abs() <= 90.0 && f.lon.abs() <= 180.0 && f.alt_m.is_finite() && f.t.is_finite());
     fixes.sort_by(|a, b| a.t.total_cmp(&b.t));
     fixes.dedup_by(|b, a| b.t - a.t < MIN_STEP_S);
+    ensure!(!mixed(&fixes), "the positions in {file} jump back and forth, as if it holds more than one aircraft; give a file with only one");
     let icao24 = icao.unwrap_or(NON_ICAO_BIT | (0xff_ff00 + nth));
     let tracks: Vec<Track> = fixes
         .chunk_by(|a, b| b.t - a.t <= MAX_GAP_S)
         .filter(|c| c.len() >= 2)
         .enumerate()
-        .map(|(i, c)| track(c, icao24, i))
+        .map(|(i, c)| track(c, icao24, format!("log-{:06x}-{nth}-{i}", icao24 & 0xff_ffff)))
         .collect();
     ensure!(!tracks.is_empty(), "the positions in {file} are more than {MAX_GAP_S:.0} s apart, too few to follow the aircraft");
     Ok(FlightLog { name: name.unwrap_or(stem), icao24, tracks })
 }
 
-fn track(c: &[Fix], icao24: u32, i: usize) -> Track {
+/// The short way round, for a log that crosses the 180° meridian.
+fn wrap_lon(d: f64) -> f64 {
+    (d + 180.0).rem_euclid(360.0) - 180.0
+}
+
+/// Whether the fixes keep jumping too far for one aircraft, as they do when two are mixed; a few jumps are bad fixes.
+fn mixed(fixes: &[Fix]) -> bool {
+    let jump = |w: &[Fix]| {
+        let (m, n) = radii_of_curvature(w[0].lat);
+        let east = wrap_lon(w[1].lon - w[0].lon).to_radians() * n * w[0].lat.to_radians().cos();
+        let d = east.hypot((w[1].lat - w[0].lat).to_radians() * m);
+        d > JUMP_M && d > JUMP_MPS * (w[1].t - w[0].t)
+    };
+    fixes.windows(2).filter(|w| jump(w)).count() > (fixes.len() / 10).max(2)
+}
+
+fn track(c: &[Fix], icao24: u32, id: String) -> Track {
     let vel = |a: &Fix, b: &Fix| {
         let (m, n) = radii_of_curvature(a.lat);
         let s = 1.0 / (b.t - a.t);
-        [(b.lon - a.lon).to_radians() * n * a.lat.to_radians().cos() * s, (b.lat - a.lat).to_radians() * m * s, (b.alt_m - a.alt_m) * s]
+        [wrap_lon(b.lon - a.lon).to_radians() * n * a.lat.to_radians().cos() * s, (b.lat - a.lat).to_radians() * m * s, (b.alt_m - a.alt_m) * s]
     };
     let points = (0..c.len())
         .map(|k| {
@@ -86,7 +106,7 @@ fn track(c: &[Fix], icao24: u32, i: usize) -> Track {
             enu_to_track_point(f.t, f.lat, f.lon, f.alt_m + geoid_undulation(f.lat, f.lon), v)
         })
         .collect();
-    Track { id: format!("log-{:06x}-{i}", icao24 & 0xff_ffff), icao24, type_code: None, engine: EngineClass::Unknown, points }
+    Track { id, icao24, type_code: None, engine: EngineClass::Unknown, points }
 }
 
 type Parsed = (Option<String>, Option<u32>, Vec<Fix>);
@@ -173,16 +193,19 @@ fn table(bytes: &[u8]) -> Result<Parsed> {
     let find = |names: &[&str]| names.iter().find_map(|n| head.iter().position(|h| h == n || h.split(['(', '[', ' ']).next() == Some(n)));
     let time = find(&["timestamp", "time", "unix", "utc", "datetime", "date_time"]);
     let (lat, lon, pair) = (find(&["lat", "latitude"]), find(&["lon", "lng", "long", "longitude"]), find(&["position"]));
-    let alt = find(&["geoaltitude", "geo_altitude", "alt_geom", "altitude", "alt", "altitude_ft", "alt_ft", "altitude_m", "alt_m", "baroaltitude", "alt_baro", "elevation", "height"]);
+    let alt = find(&["geoaltitude", "geo_altitude", "alt_geom", "altitude", "alt", "altitude_ft", "alt_ft", "altitude_m", "alt_m", "baroaltitude", "baro_altitude", "alt_baro", "elevation", "height"]);
     let (Some(time), Some(alt), true) = (time, alt, pair.is_some() || (lat.is_some() && lon.is_some())) else {
         bail!("the first line must name the columns time, latitude, longitude and altitude; add _ft or _m to altitude for its unit");
     };
     let h = &head[alt];
-    let metres = h.ends_with("_m") || h.contains("(m") || h.contains("[m") || matches!(h.as_str(), "geoaltitude" | "baroaltitude" | "elevation" | "height");
-    let feet = h.ends_with("_ft") || h.contains("ft") || h.contains("feet") || pair.is_some() || h.starts_with("alt_geom") || h.starts_with("alt_baro");
+    // Flightradar24's export doesn't name the unit; any other table has to.
+    let fr24 = pair.is_some() && find(&["callsign"]).is_some() && find(&["direction"]).is_some();
+    let opensky = ["geoaltitude", "geo_altitude", "baroaltitude", "baro_altitude"];
+    let metres = h.ends_with("_m") || h.contains("(m") || h.contains("[m") || opensky.contains(&h.as_str()) || matches!(h.as_str(), "elevation" | "height");
+    let feet = h.ends_with("_ft") || h.contains("ft") || h.contains("feet") || fr24 || h.starts_with("alt_geom") || h.starts_with("alt_baro");
     ensure!(metres || feet, "\"{h}\" doesn't say whether it is in feet or metres; name the column altitude_ft or altitude_m");
     let unit = if metres { 1.0 } else { FT };
-    let ellipsoid = matches!(h.as_str(), "geoaltitude" | "alt_geom");
+    let ellipsoid = ["geoaltitude", "geo_altitude", "alt_geom"].iter().any(|n| h.starts_with(n));
     let (who, icao) = (find(&["registration", "callsign", "flight"]), find(&["icao24", "icao", "hex"]));
     let (mut name, mut address, mut fixes) = (None, None, Vec::new());
     for row in r.records() {
@@ -195,24 +218,32 @@ fn table(bytes: &[u8]) -> Result<Parsed> {
         // Epoch seconds, or milliseconds.
         let t = row.get(time).and_then(|s| s.parse::<f64>().ok().map(|t| if t > 1e11 { t / 1000.0 } else { t }).or_else(|| when(s)));
         let (Some((lat, lon)), Some(t), Some(a)) = (place, t, num(Some(alt))) else { continue };
+        // An empty cell says nothing about who this is.
         let this = icao.and_then(|i| parse_icao(row.get(i)?));
-        ensure!(address.is_none() || this == address, "the table holds more than one aircraft; give a file with only one");
-        address = this;
-        name = name.or_else(|| row.get(who?).filter(|s| !s.is_empty()).map(String::from));
+        let called = who.and_then(|i| row.get(i)).filter(|s| !s.is_empty());
+        let other = this.is_some_and(|a| address.is_some_and(|b| a != b))
+            || (address.is_none() && called.is_some_and(|a| name.as_deref().is_some_and(|b| a != b)));
+        ensure!(!other, "the table holds more than one aircraft; give a file with only one");
+        address = address.or(this);
+        name = name.or_else(|| called.map(String::from));
         let below = if ellipsoid { geoid_undulation(lat, lon) } else { 0.0 };
         fixes.push(Fix { t, lat, lon, alt_m: a * unit - below });
     }
     Ok((name, address, fixes))
 }
 
-/// Adds the log's aircraft to `tracks` and drops the public copy of the same flight, which would count as a second
-/// aircraft that nobody heard.
-pub fn merge(tracks: &mut Vec<Track>, logs: &[FlightLog], window: (f64, f64)) {
+/// Adds the logs' aircraft to `tracks` and drops the public copy of the same flight, which would count as a second
+/// aircraft that nobody heard. Says for each log whether it was in the air in `window`.
+pub fn merge(tracks: &mut Vec<Track>, logs: &[FlightLog], window: (f64, f64)) -> Vec<bool> {
+    let mut flew = Vec::with_capacity(logs.len());
     for l in logs {
         let mine: Vec<&Track> = l.tracks.iter().filter(|t| t.t_end() >= window.0 && t.t_start() <= window.1).collect();
-        tracks.retain(|t| !(mine.iter().any(|m| t.icao24 == m.icao24 || same(t, m))));
+        let copy = |t: &Track, m: &Track| t.icao24 == m.icao24 && t.t_end() >= m.t_start() && t.t_start() <= m.t_end();
+        tracks.retain(|t| !mine.iter().any(|m| copy(t, m) || same(t, m)));
+        flew.push(!mine.is_empty());
         tracks.extend(mine.into_iter().cloned());
     }
+    flew
 }
 
 fn same(a: &Track, b: &Track) -> bool {
@@ -267,14 +298,55 @@ mod tests {
     }
 
     #[test]
+    fn speed_is_right_across_the_180th_meridian() {
+        let l = read(b"time,lat,lon,alt_ft\n1788873300,0,179.999,1000\n1788873310,0,-179.999,1000\n", "a.csv", 0).unwrap();
+        let v = l.tracks[0].points[0].vel.norm();
+        assert!((v - 22.26).abs() < 0.1, "{v}");
+    }
+
+    #[test]
+    fn two_aircraft_in_one_table_are_refused() {
+        let table = |head: &str, row: &dyn Fn(usize) -> String| (0..20).fold(format!("time,lat,lon,alt_ft{head}\n"), |s, i| format!("{s}{},{}\n", T + i as f64, row(i)));
+        let zigzag = table("", &|i| format!("{},-83.2,2000", 40.5 + (i % 2) as f64 * 0.1));
+        assert!(read(zigzag.as_bytes(), "a.csv", 0).unwrap_err().to_string().contains("more than one aircraft"));
+        let named = table(",registration", &|i| format!("40.5,-83.2,2000,N{}", i % 2));
+        assert!(read(named.as_bytes(), "a.csv", 0).unwrap_err().to_string().contains("more than one aircraft"));
+        let gaps = table(",icao24", &|i| format!("{},-83.2,2000,{}", 40.5 + i as f64 * 0.0005, if i % 3 == 1 { "a00001" } else { "" }));
+        assert_eq!(read(gaps.as_bytes(), "a.csv", 0).unwrap().icao24, 0xa00001, "empty cells are not another aircraft");
+        let one_bad = table("", &|i| format!("{},-83.2,2000", if i == 9 { 41.5 } else { 40.5 }));
+        // One bad fix makes two jumps.
+        assert!(read(one_bad.as_bytes(), "a.csv", 0).is_ok());
+    }
+
+    #[test]
+    fn heights_need_a_unit_and_a_datum() {
+        let row = "\n1788873300,\"40.5,-83.2\",500\n1788873302,\"40.501,-83.2\",500\n";
+        assert!(read(format!("time,position,altitude{row}").as_bytes(), "a.csv", 0).unwrap_err().to_string().contains("feet or metres"));
+        let alt = |h: &str| at(&read(format!("time,position,{h}{row}").as_bytes(), "a.csv", 0).unwrap(), 0).3;
+        assert!((alt("altitude_m") - 500.0).abs() < 0.01);
+        let geoid = geoid_undulation(40.5, -83.2);
+        assert!((alt("geo_altitude") - (500.0 - geoid)).abs() < 0.01);
+        assert!((alt("alt_geom (ft)") - (500.0 * FT - geoid)).abs() < 0.01);
+        assert!((alt("baro_altitude") - 500.0).abs() < 0.01);
+    }
+
+    #[test]
     fn replaces_the_public_copy_of_the_same_flight() {
         let rows = |dlat: f64| (0..20).fold("time,lat,lon,alt_ft\n".to_string(), |s, i| format!("{s}{},{},-83.2,2000\n", T + i as f64 * 2.0, 40.5 + dlat + i as f64 * 0.001));
         let log = read(rows(0.0).as_bytes(), "mine.csv", 0).unwrap();
         let mut public = read(rows(0.001).as_bytes(), "a.csv", 7).unwrap().tracks;
         public.extend(read(rows(0.02).as_bytes(), "b.csv", 8).unwrap().tracks);
-        merge(&mut public, std::slice::from_ref(&log), (T, T + 10.0));
+        assert_eq!(merge(&mut public, std::slice::from_ref(&log), (T, T + 10.0)), [true]);
         assert_eq!(public.iter().map(|t| t.icao24 & 0xff).collect::<Vec<_>>(), [8, 0]);
-        merge(&mut public, &[log], (T + 900.0, T + 910.0));
+        assert_eq!(merge(&mut public, &[log], (T + 900.0, T + 910.0)), [false]);
         assert_eq!(public.len(), 2, "outside its own time a log adds nothing");
+        let part = |from: usize, nth| {
+            let row = |s, i: usize| format!("{s}{},a00001,{},-83.2,2000\n", T + i as f64 * 2.0, 40.5 + i as f64 * 0.001);
+            read((from..from + 10).fold("time,icao24,lat,lon,alt_ft\n".to_string(), row).as_bytes(), "p.csv", nth).unwrap()
+        };
+        let mut both = Vec::new();
+        merge(&mut both, &[part(0, 0), part(200, 1)], (T, T + 900.0));
+        assert_eq!(both.len(), 2, "two logs of one aircraft at different times are both kept");
+        assert_ne!(both[0].id, both[1].id);
     }
 }
