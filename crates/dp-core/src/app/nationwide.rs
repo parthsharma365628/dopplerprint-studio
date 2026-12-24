@@ -8,6 +8,7 @@ use anyhow::Result;
 use super::NeedsInput;
 use super::cache::Cache;
 use super::decoy;
+use super::fetch::dates_between;
 use super::place::Area;
 use super::when::StartPrior;
 use crate::audio::{Audio, log_spectrogram};
@@ -62,7 +63,7 @@ pub fn find_area(
         return Err(NeedsInput(ambiguous_message(&res, &why_ambiguous(&res, events.len()))).into());
     };
     // A nationwide match is the best of thousands of flights; the regional decoy only replays one area.
-    let shifts = decoy::shifts(prior, audio.duration_s(), window, cache, decoy::NATIONWIDE);
+    let shifts = decoy::shifts(prior, audio.duration_s(), window, &|w| dates_between(w.0, w.1).iter().all(|d| cache.has_day(d)), decoy::NATIONWIDE);
     let check = decoy::check(b.score, &shifts, decoy::NATIONWIDE, false, &mut |d| Ok(decoy::Outcome::Searched(run(d)?.best.map(|c| c.score))))?;
     // A decoy is one more distinct rival, so it must be beaten by the same margin as a rival region.
     if let Some(d) = check.filter(|d| !d.passed_by(AMBIGUITY_MARGIN)) {

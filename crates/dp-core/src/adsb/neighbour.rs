@@ -1,6 +1,7 @@
 //! Neighbour geom−baro offsets for aircraft that never report geometric altitude (mostly TIS-B / MLAT).
 //! Geometric-reporting aircraft give samples per (hour, 1° cell, 2000 ft baro band); each aircraft counts
-//! once per bin (its own mean), and a bin needs `MIN_AIRCRAFT` of them. Applied to `Baro` rows at finalize.
+//! once per bin (its own mean). A bin with fewer than `MIN_AIRCRAFT` of them borrows from the 8 cells around it.
+//! Applied to `Baro` rows at finalize. Errors against aircraft that do report it: docs/DATA.md.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -65,13 +66,13 @@ impl OffsetAgg {
     }
 
     pub fn into_grid(self) -> OffsetGrid {
-        let grid = self.bins.into_iter().filter(|(_, v)| v.1 >= MIN_AIRCRAFT).map(|(k, (s, n))| (k, s / f64::from(n))).collect();
-        OffsetGrid { grid, applied: AtomicU64::new(0) }
+        OffsetGrid { grid: self.bins, applied: AtomicU64::new(0) }
     }
 }
 
 pub struct OffsetGrid {
-    grid: HashMap<OffKey, f64>,
+    /// Sum of offsets and number of aircraft.
+    grid: HashMap<OffKey, (f64, u32)>,
     pub applied: AtomicU64,
 }
 
@@ -85,7 +86,14 @@ impl OffsetGrid {
     }
 
     pub fn offset(&self, t: f64, lat: f64, lon: f64, baro_m: f64, day0: f64) -> Option<f64> {
-        self.grid.get(&off_key(t, lat, lon, baro_m, day0)).copied()
+        let k = off_key(t, lat, lon, baro_m, day0);
+        if let Some((s, n)) = self.grid.get(&k).filter(|v| v.1 >= MIN_AIRCRAFT) {
+            return Some(s / f64::from(*n));
+        }
+        // Same height band only: the offset changes more with height than with distance.
+        let around = (-1..=1).flat_map(|i| (-1..=1).map(move |j| OffKey { lat: k.lat + i, lon: k.lon + j, ..k }));
+        let (s, n) = around.filter_map(|q| self.grid.get(&q)).fold((0.0, 0), |a, v| (a.0 + v.0, a.1 + v.1));
+        (n > 0).then(|| s / f64::from(n))
     }
 
     /// Shift `Baro` rows of a points batch onto the neighbour offset and relabel them.
@@ -151,4 +159,24 @@ fn replace<const N: usize>(b: RecordBatch, cols: [(&str, ArrayRef); N]) -> anyho
         arrays[schema.index_of(name)?] = arr;
     }
     Ok(RecordBatch::try_new(schema, arrays)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thin_bins_borrow_from_the_cells_around_them_at_the_same_height() {
+        let at = |lat: f64, baro: f64| off_key(100.0, lat, -83.5, baro, 0.0);
+        let mut a = OffsetAgg::default();
+        a.add(&[(at(40.5, 300.0), 40.0), (at(41.5, 300.0), 60.0), (at(40.5, 5000.0), 200.0)]);
+        a.add(&[(at(41.5, 300.0), 80.0)]);
+        let g = a.into_grid();
+        let off = |lat, baro| g.offset(100.0, lat, -83.5, baro, 0.0);
+        assert_eq!(off(41.5, 300.0), Some(70.0));
+        assert_eq!(off(40.5, 300.0), Some(60.0));
+        assert_eq!(off(39.5, 300.0), Some(40.0));
+        assert_eq!(off(38.5, 300.0), None);
+        assert_eq!(off(40.5, 1000.0), None);
+    }
 }

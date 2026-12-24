@@ -16,9 +16,12 @@ pub fn user_agent() -> String {
 mod imp {
     use std::io::{Read, Write};
     use std::path::Path;
+    use std::sync::OnceLock;
     use std::time::Duration;
 
     use anyhow::{Context, Result, bail, ensure};
+    use ureq::ResponseExt;
+    use ureq::tls::{PemItem, RootCerts, TlsConfig, parse_pem};
 
     use super::Progress;
 
@@ -27,13 +30,60 @@ mod imp {
         NotFound,
     }
 
-    fn agent() -> ureq::Agent {
-        ureq::Agent::config_builder()
-            .user_agent(super::user_agent())
-            .timeout_connect(Some(Duration::from_secs(20)))
-            .timeout_per_read(Some(Duration::from_secs(60)))
-            .build()
-            .into()
+    /// One pool of connections for the whole process.
+    fn agent() -> &'static ureq::Agent {
+        static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+        AGENT.get_or_init(|| {
+            let mut tls = TlsConfig::builder();
+            if let Some(roots) = extra_roots() {
+                tls = tls.root_certs(roots);
+            }
+            ureq::Agent::config_builder()
+                .user_agent(super::user_agent())
+                .timeout_connect(Some(Duration::from_secs(20)))
+                .timeout_per_read(Some(Duration::from_secs(60)))
+                .max_idle_connections(2 * super::MAX_PARALLEL)
+                .max_idle_connections_per_host(super::MAX_PARALLEL)
+                .tls_config(tls.build())
+                .build()
+                .into()
+        })
+    }
+
+    /// `$SSL_CERT_FILE`, as curl and OpenSSL read it: networks that inspect HTTPS need their own certificate.
+    fn extra_roots() -> Option<RootCerts> {
+        let pem = std::fs::read(std::env::var_os("SSL_CERT_FILE").filter(|v| !v.is_empty())?).ok()?;
+        let certs: Vec<_> = parse_pem(&pem)
+            .filter_map(|i| match i {
+                Ok(PemItem::Certificate(c)) => Some(c),
+                _ => None,
+            })
+            .collect();
+        (!certs.is_empty()).then(|| RootCerts::new_with_certs(&certs))
+    }
+
+    /// Where `url` ends up after redirects, and its size; `None` for 404.
+    pub fn resolve(url: &str) -> Result<Option<(String, u64)>> {
+        let mut resp = match agent().get(url).header("Range", "bytes=0-0").call() {
+            Ok(r) => r,
+            Err(ureq::Error::StatusCode(404)) => return Ok(None),
+            Err(e) => return Err(e).with_context(|| format!("GET {url}")),
+        };
+        let total = resp.headers().get("content-range").and_then(|v| v.to_str().ok()?.rsplit_once('/')?.1.parse().ok());
+        let total = total.with_context(|| format!("{url}: the server doesn't serve parts of files"))?;
+        let at = resp.get_uri().to_string();
+        resp.body_mut().read_to_vec()?;
+        Ok(Some((at, total)))
+    }
+
+    /// Exactly `n` bytes of `url` from `off`.
+    pub fn range(url: &str, off: u64, n: usize) -> Result<Vec<u8>> {
+        let last = off + n as u64 - 1;
+        let mut resp = agent().get(url).header("Range", format!("bytes={off}-{last}")).call()?;
+        ensure!(resp.status().as_u16() == 206, "the server ignored a request for part of a file");
+        let body = resp.body_mut().with_config().limit(n as u64 + 1).read_to_vec()?;
+        ensure!(body.len() == n, "got {} of {n} bytes", body.len());
+        Ok(body)
     }
 
     pub fn get_json(url: &str, query: &[(&str, &str)]) -> Result<Fetched> {
@@ -106,12 +156,23 @@ mod imp {
         bail!(OFF)
     }
 
+    pub fn resolve(_: &str) -> Result<Option<(String, u64)>> {
+        bail!(OFF)
+    }
+
+    pub fn range(_: &str, _: u64, _: usize) -> Result<Vec<u8>> {
+        bail!(OFF)
+    }
+
     pub fn download(_: &str, _: &Path, _: Option<u64>, _: Progress<'_>) -> Result<()> {
         bail!(OFF)
     }
 }
 
-pub use imp::Fetched;
+pub use imp::{Fetched, range, resolve};
+
+/// Most requests made at once.
+pub const MAX_PARALLEL: usize = 16;
 
 /// Cap for a download whose size isn't listed in advance.
 #[cfg(feature = "net")]
