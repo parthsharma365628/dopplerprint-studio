@@ -503,7 +503,7 @@ soften the claim (see BUG-20261225-24).
   (path test keeps 3 of 4). Mostly filtered later; small impact.
 
 ### BUG-20261225-11 (P2, PR #6) — "Above ground" heights stale after navigating to a new place
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b` (branch `claude/project-thread-tnasay`)
 - Where: `crates/dp-serve/src/web/map.js:132,182,215-219,265-269`, `scene.js:194,199`,
   `hud.js:34`, `profile.js:48`
@@ -512,7 +512,7 @@ soften the claim (see BUG-20261225-24).
   "Above ground"; scene path offset by previous origin's base elevation.
 
 ### BUG-20261225-12 (P2, PR #6) — Relief mending flattens legitimate minority terrain
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `crates/dp-serve/src/web/relief.js:24-28`
 - Evidence: probe 256x256 ocean tile, 20x10 block at 800 m, one +32767 pixel ->
@@ -520,21 +520,21 @@ soften the claim (see BUG-20261225-24).
   plateau filled. HUD/profile heights inherit the error.
 
 ### BUG-20261225-13 (P2, PR #6) — Grabbing map in Follow/Listen camera refits whole flight
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `map.js:136`, `app.js:164-168,179-193`
 - Wrong result: first drag/scroll-zoom while following/listening triggers
   frame()/fitBounds, fighting the gesture instead of handing over control.
 
 ### BUG-20261225-14 (P2, PR #6) — "Circle the spot" cancels its own framing
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:158-163,489`, `map.js:280-284`
 - Wrong result: animated fitBounds then RAF jumpTo every frame; jumpTo stops the
   animation, circling starts from wherever the camera was. Same for Recentre.
 
 ### BUG-20261225-15 (P2, PR #6) — WebGL2/shader fallback can leave blank 3D, flat overlays hidden
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:148`, `scene.js:149-161`, `map.js:79,92-94,250-252`
 - Wrong result: 3D allowed while scene.ok undefined; shader failure sets ok=true
@@ -542,21 +542,21 @@ soften the claim (see BUG-20261225-24).
   Contradicts docs/WEB.md "Without WebGL 2 the site stays on the flat map."
 
 ### BUG-20261225-16 (P2, PR #6) — Changing units reloads result, loses playback/camera/tool, stops film
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:108,474,518,548`
 - Wrong result: units change calls go(): position reset, camera reframed, tool/
   try-spot dropped; running film stops and downloads.
 
 ### BUG-20261225-17 (P2, PR #6) — Film export crashes/sticks if no listed MediaRecorder type supported
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `picture.js:44,52,58`, `app.js:472-474`
 - Wrong result: type undefined -> recorder with browser default, stop closure
   crashes on type.split, promise never resolves, no file/toast, filming state stuck.
 
 ### BUG-20261225-18 (P3, PR #6) — Relief/profile/HUD numeric edges
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `relief.js:19-20,30-37`, `explain.js:51-54`, `profile.js:33`, `flight.js:62`, `hud.js:35`
 - Evidence: spike test mends 1080 m cone to 619 m, erases 3x3 mesa; axis(m<=0)
@@ -564,7 +564,7 @@ soften the claim (see BUG-20261225-24).
   reads "Flying N, 000 degrees".
 
 ### BUG-20261225-19 (P3, PR #6) — US units, saved-time, picture credits/footer gaps
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:272,501`, `form.js:33,72,77`, `map.js:139,161,165,208`,
   `picture.js:5,22,28-29`
@@ -573,7 +573,7 @@ soften the claim (see BUG-20261225-24).
   below ~1200 px, hidden job-pin labels drawn, try-spot pin ~20 px off.
 
 ### BUG-20261225-20 (P3, PR #6) — Keyboard shortcuts, library refit, jobs-200 payload
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:391-398,505,533,536-542`, `library.js:26-31,36`, `http.rs` (GET /api/jobs)
 - Wrong result: shortcuts dead when map focused, caps/repeat unhandled, Escape
@@ -582,7 +582,7 @@ soften the claim (see BUG-20261225-24).
   limit duplicated by hand in app.js/http.rs.
 
 ### BUG-20261225-21 (P3, PR #6) — Scene/prefs/theme lifecycle leaks and staleness
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `scene.js:166`, `map.js:113,117,125-126,131,169,181,197`, `app.js:82-87,90-94,171-173,469,474,517`,
   `prefs.js:4-5,12`, `picture.js:24,35-42`
@@ -593,7 +593,7 @@ soften the claim (see BUG-20261225-24).
   system-theme change leaves canvases in old colours.
 
 ### BUG-20261225-22 (P3, PR #6) — web_checks name filter passes vacuously on typo
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `tools/web_checks.js` runner
 - Wrong result: filter matching nothing exits 0 having run zero checks; typo'd
