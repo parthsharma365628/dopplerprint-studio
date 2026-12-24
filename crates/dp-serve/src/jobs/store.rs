@@ -16,6 +16,9 @@ pub struct JobForm {
     /// "auto", "area" or "day"; see `LocateOptions::flights`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flights: Option<String>,
+    /// "standard" or "geodoppler"; see `LocateOptions::engine`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
     /// Changed detection settings and hand-picked passes, passed to the backend as they are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<serde_json::Value>,

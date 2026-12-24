@@ -3,6 +3,7 @@
 
 pub mod cache;
 pub mod decoy;
+pub mod engine;
 pub mod fetch;
 pub mod filetime;
 pub mod flights;
@@ -50,6 +51,7 @@ pub struct LocateRequest {
     pub radius_km: Option<f64>,
     /// Where flights come from when the cache doesn't have them.
     pub flights: flights::Source,
+    pub engine: engine::Engine,
     pub cache: Option<PathBuf>,
     /// Result directory (default ./dopplerprint-results/<audio stem>).
     pub out: Option<PathBuf>,
@@ -82,6 +84,7 @@ impl Default for LocateRequest {
             near: None,
             radius_km: None,
             flights: flights::Source::Auto,
+            engine: Default::default(),
             cache: None,
             out: None,
             dem: None,

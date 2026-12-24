@@ -146,6 +146,7 @@ fn bad_uploads_are_rejected_and_leave_nothing_behind() {
     assert_eq!(upload(&h, "x.wav", form.clone(), &big).status, 413);
     assert_eq!(upload(&h, "x.wav", json!({ "start": START, "tolerance_s": -5 }), WAV).status, 400);
     assert_eq!(upload(&h, "x.wav", json!({ "start": START, "flights": "elsewhere" }), WAV).status, 400);
+    assert_eq!(upload(&h, "x.wav", json!({ "start": START, "engine": "other" }), WAV).status, 400);
     assert_eq!(request(&h, "POST", "/api/jobs", &[("X-Locate", "not json")], WAV).status, 400);
     assert_eq!(job_dirs(tmp.path()), 0);
     h.stop();

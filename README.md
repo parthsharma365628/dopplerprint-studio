@@ -88,5 +88,6 @@ it to find or track people.
 
 [MIT](LICENSE). The method comes from
 [colsto's video](https://www.youtube.com/watch?v=UytYrhYLOKI). Flight data is from [adsb.lol](https://adsb.lol)
-under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). Other data credits are in the
+under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). The second engine follows
+[geodoppler](https://github.com/dreamiurg/geodoppler) by Dmytro Gaivoronsky (MIT). Other data credits are in the
 [upstream README](docs/UPSTREAM_README.md#credits-and-data).

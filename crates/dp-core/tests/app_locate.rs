@@ -4,6 +4,7 @@
 mod locate_fixture;
 
 use dp_core::adsb::manifest::civil_date;
+use dp_core::app::engine::Engine;
 use dp_core::app::{self, LocateRequest, QuietUi, Status};
 use dp_core::eval::distance_m;
 use locate_fixture::{Fixture, Setup, local_edt};
@@ -53,6 +54,36 @@ fn locates_synthetic_flyover_offline() {
     assert!(rep.air.contains("averaged 0–") && rep.air.contains("Open-Meteo"), "{}", rep.air);
     let loc = rep.location.as_ref().unwrap();
     assert!(distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1) < 400.0);
+}
+
+/// The second engine finds the same spot, and withholds an answer when it is told the wrong time.
+#[test]
+fn locates_with_the_geodoppler_engine() {
+    let fx = Fixture::build();
+    let run = |start: f64, near: Option<String>| {
+        let req = LocateRequest {
+            audio: fx.audio.clone(),
+            start: Some(local_edt(start)),
+            near,
+            engine: Engine::Geodoppler,
+            cache: Some(fx.cache.clone()),
+            config: Some(fx.config.clone()),
+            out: Some(fx.tmp.path().join("geo")),
+            offline: true,
+            ..LocateRequest::default()
+        };
+        app::locate(&req, &QuietUi).unwrap()
+    };
+    let rep = run(fx.start + 20.0, Some(fx.near()));
+    eprintln!("{}", app::text::render(&rep));
+    assert_eq!((rep.status, rep.engine), (Status::Found, Engine::Geodoppler), "{:?}", rep.message);
+    let loc = rep.location.as_ref().unwrap();
+    let err = distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1);
+    assert!(err < 400.0, "error {err:.0} m");
+    assert!(rep.posterior.is_none(), "the 90% area is calibrated for the standard engine only");
+    assert_eq!(rep.aircraft[0].icao24, "a03a42");
+    assert_ne!(run(fx.start + 900.0, Some(fx.near())).status, Status::Found);
+    assert_eq!(run(fx.start, None).status, Status::NeedsInput);
 }
 
 /// The C172 turns twice within earshot, so its tone falls, rises and falls again: no straight pass fits it.

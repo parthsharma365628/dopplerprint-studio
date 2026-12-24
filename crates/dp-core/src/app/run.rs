@@ -9,12 +9,13 @@ use super::cache::Cache;
 use super::decoy::{self, Outcome, Verdict};
 use super::fetch::{FetchOptions, dates_between};
 use super::flights::{self, Flights, MAX_ALT_M, Wanted};
+use super::engine::Engine;
 use super::flown::{TURNED_DEG, flown};
 use super::inputs::{given_start, registrations, resolve_area, start_prior, terrain};
 use super::nationwide;
 use super::place::Area;
 use super::posterior;
-use super::report::{Check, Clock, Code, MIN_EVENT_Z, PassesFrom, Report, Status, alternatives, location, matched};
+use super::report::{Check, Clock, Code, PassesFrom, Report, Status, alternatives, location, matched};
 use super::results::{self, ResultInput};
 use super::tracing::Heard;
 use super::ui::Ui;
@@ -62,6 +63,10 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let given = given_start(req)?;
     let near = req.near.is_some().then(|| resolve_area(req, &cache, ui)).transpose()?;
     rep.area = near.clone();
+    rep.engine = req.engine;
+    if req.engine != Engine::Standard && near.is_none() {
+        return Err(NeedsInput("the geodoppler engine needs a place to search near; add --near, or use --engine standard to search the whole country.".into()).into());
+    }
 
     let mut dcfg = req.tuning.as_ref().map_or_else(|| Ok(DiscoverConfig::default()), |t| t.config())?;
     dcfg.front.mains_hz = req.mains_hz.or(dcfg.front.mains_hz);
@@ -132,7 +137,14 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         area.radius_km,
         area.label
     ));
-    let (res, used) = search_dropping_weakest(&audio, events.clone(), &tracks, &area, dem.as_ref(), &cfg, &p)?;
+    let search = |tracks: &[Track], p: &SearchParams| match req.engine {
+        Engine::Standard => search_dropping_weakest(&audio, events.clone(), tracks, &area, dem.as_ref(), &cfg, p),
+        Engine::Geodoppler => {
+            let res = search::geodoppler::locate(&audio, &events, tracks.to_vec(), search_region(&area), dem.as_ref(), p);
+            Ok((res, events.clone()))
+        }
+    };
+    let (res, used) = search(&tracks, &p)?;
     rep.cells_scored = res.cells_scored;
     rep.events_used = used.len();
     if res.abstains() {
@@ -160,11 +172,13 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let turned = flown.iter().flatten().any(|f| f.turned_deg >= TURNED_DEG);
     // The straight fit describes a straight pass better than a path sampled at one spot does.
     let flown: Vec<_> = flown.into_iter().zip(&used).map(|(f, e)| f.filter(|_| e.turns())).collect();
-    let calibrated = posterior::posterior(&res.ranked, &search_region(&area), p.coarse_step_m, used.len(), turned);
+    // The 90% area is calibrated for the standard engine's scores only.
+    let calibrated = (req.engine == Engine::Standard).then(|| posterior::posterior(&res.ranked, &search_region(&area), p.coarse_step_m, used.len(), turned)).flatten();
     rep.posterior = calibrated.as_ref().map(|c| c.0.clone());
     rep.air = describe_used(&air, best, &tracks, dem.as_ref());
-    let (alts, conf) = alternatives(&res.ranked);
-    (rep.alternatives, rep.confidence) = (alts, Some(conf));
+    let (alts, margin) = alternatives(&res.ranked, req.engine.window());
+    let sure = |decoy: Option<&decoy::DecoyCheck>| Some(req.engine.confidence(margin, best.score, used.len() - best.unexplained, decoy));
+    (rep.alternatives, rep.confidence) = (alts, sure(None));
     let icaos: Vec<u32> = tracks.iter().filter(|t| best.track_ids.contains(&t.id)).map(|t| t.icao24).collect();
     let regs = registrations(&cache.typedb(), &icaos);
     let t_cpa: Vec<f64> = used.iter().zip(&flown).map(|(e, f)| f.as_ref().map_or(e.fit.best.t_cpa_arrive, |f| f.t_closest_s)).collect();
@@ -173,11 +187,12 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let explained = |i: &(usize, &search::score::EventScore)| best.track_ids[i.0] != UNEXPLAINED_ID;
     let weakest = best.events.iter().enumerate().filter(explained).min_by(|a, b| a.1.z.total_cmp(&b.1.z));
     match weakest {
-        Some((i, w)) if w.z < MIN_EVENT_Z => {
+        Some((i, w)) if w.z < req.engine.min_event() => {
             rep.doubt(Code::WeakFit, format!(
-                "the best spot explains pass {} only weakly (match z {:.1} < {MIN_EVENT_Z}).",
+                "the best spot explains pass {} only weakly (match {:.2} < {:.2}).",
                 i + 1,
-                w.z
+                w.z,
+                req.engine.min_event()
             ));
         }
         _ if nationwide && nationwide::independent_passes(&used, &best.events.iter().enumerate().filter(explained).map(|(i, _)| i).collect::<Vec<_>>()) < 2 => {
@@ -198,10 +213,11 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             }
             let mut pd = p.clone();
             pd.assoc.t_start_prior = (prior.lo + d, prior.hi + d);
-            let (r, _) = search_dropping_weakest(&audio, events.clone(), &decoy_tracks, &area, dem.as_ref(), &cfg, &pd)?;
+            let (r, _) = search(&decoy_tracks, &pd)?;
             Ok(Outcome::Searched(r.ranked.first().map(|c| c.score)))
         };
         rep.decoy = decoy::check(best.score, &shifts, decoy::REGIONAL, true, &mut search_decoy)?;
+        rep.confidence = sure(rep.decoy.as_ref());
         judge(rep, nationwide);
     }
 
