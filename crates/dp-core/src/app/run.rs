@@ -198,6 +198,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         let mut search_decoy = |d: f64| -> Result<Outcome> {
             let decoy_tracks = load_tracks(&flights, &area, (window.0 + d, window.1 + d))?;
             if (decoy_tracks.len() as f64) < decoy::MIN_TRAFFIC * tracks.len() as f64 {
+                watch.skip();
                 return Ok(Outcome::Skipped);
             }
             let mut pd = p.clone();
@@ -340,5 +341,6 @@ fn search_dropping_weakest(
         }
         let weakest = events.iter().enumerate().min_by(|x, y| x.1.snr.total_cmp(&y.1.snr)).map_or(0, |w| w.0);
         events.remove(weakest);
+        watch.again();
     }
 }
