@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use anyhow::Context;
 use dp_core::app::tracing::{Heard, Tuning};
 use dp_core::app::{self, Report, Ui};
-use dp_serve::{Aircraft, LocateBackend, LocateOutcome, LocateRequest, Location, Progress, Status, Summary};
+use dp_serve::{Aircraft, LocateBackend, LocateOutcome, LocateRequest, Link, Location, Progress, Status, Summary};
 use serde_json::Value;
 
 pub struct AppBackend {
@@ -50,7 +50,7 @@ impl LocateBackend for AppBackend {
         self.heard(audio, settings)?.fit(&points, draw["snap"].as_bool().unwrap_or(true))
     }
 
-    fn locate(&self, req: LocateRequest, progress: &dyn Fn(Progress)) -> anyhow::Result<LocateOutcome> {
+    fn locate(&self, req: LocateRequest, page: &Link<'_>) -> anyhow::Result<LocateOutcome> {
         let app_req = app::LocateRequest {
             audio: req.audio.clone(),
             start: req.start.clone(),
@@ -66,7 +66,7 @@ impl LocateBackend for AppBackend {
             passes: parse(&req.options.passes.clone().unwrap_or_default(), "passes")?,
             ..app::LocateRequest::default()
         };
-        let ui = PageUi { progress, allow_download: self.allow_download, refused: Cell::new(false), fraction: Cell::new(None), pct: Cell::new(u64::MAX) };
+        let ui = PageUi { page, allow_download: self.allow_download, refused: Cell::new(false), fraction: Cell::new(None), pct: Cell::new(u64::MAX) };
         let rep = app::locate(&app_req, &ui)?;
         let needs = app::missing_fields(&app_req, &rep);
         let mut o = LocateOutcome::bare(status(&rep), message(&rep, &req, &needs, ui.refused.get()));
@@ -157,7 +157,7 @@ fn summary(rep: &Report) -> Summary {
 }
 
 struct PageUi<'a> {
-    progress: &'a dyn Fn(Progress),
+    page: &'a Link<'a>,
     allow_download: bool,
     refused: Cell<bool>,
     fraction: Cell<Option<f64>>,
@@ -167,7 +167,7 @@ struct PageUi<'a> {
 impl PageUi<'_> {
     fn send(&self, stage: &str, message: &str) {
         let message = message.trim().trim_end_matches('.').to_string();
-        (self.progress)(Progress { stage: stage.into(), fraction: self.fraction.get(), message });
+        (self.page.progress)(Progress { stage: stage.into(), fraction: self.fraction.get(), message });
     }
 }
 
@@ -181,9 +181,22 @@ impl Ui for PageUi<'_> {
         self.send(stage, msg);
     }
 
+    // Saved to job.json like the downloads, so only whole-percent changes go on.
+    fn working(&self, stage: &str, fraction: f64, msg: &str) {
+        let pct = 1000 + (fraction * 100.0) as u64;
+        if pct != self.pct.replace(pct) {
+            self.fraction.set(Some(fraction));
+            self.send(stage, msg);
+        }
+    }
+
     fn confirm(&self, _: &str) -> bool {
         self.refused.set(!self.allow_download);
         self.allow_download
+    }
+
+    fn stopped(&self) -> bool {
+        (self.page.stopped)()
     }
 
     fn may_download(&self) -> bool {

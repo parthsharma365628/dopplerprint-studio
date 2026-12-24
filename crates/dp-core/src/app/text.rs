@@ -96,8 +96,9 @@ pub fn render(r: &Report) -> String {
 fn posterior_lines(s: &mut String, p: &Posterior) {
     let how = match (p.calibrated, p.source.as_str()) {
         (false, _) => "uncalibrated for this many passes".to_string(),
-        (true, "real") => "calibrated on real recordings".to_string(),
-        (true, src) => format!("calibrated on {src} recordings"),
+        (true, "real") => format!("calibrated on {} real recordings", p.cases),
+        (true, "sim") => format!("calibrated on {} simulated recordings, no real ones", p.cases),
+        (true, _) => format!("calibrated on {} real and simulated recordings", p.cases),
     };
     let islands = p.modes.iter().filter(|m| m.region_km2 > 0.0).count();
     let _ = writeln!(
@@ -159,6 +160,7 @@ mod tests {
             nominal: 0.9,
             hpd_mass: 0.988,
             calibrated: true,
+            cases: 26,
             source: "real".into(),
             area_km2: 0.4,
             answer: crate::app::posterior::Answer { lat: 0.0, lon: 0.0, osm_url: String::new(), from_peak_m: 0.0 },
@@ -167,7 +169,7 @@ mod tests {
         };
         let mut s = String::new();
         posterior_lines(&mut s, &p);
-        assert!(s.contains("0.40 km² (calibrated on real recordings) in 2 islands; best spot's solution holds 77%"));
+        assert!(s.contains("0.40 km² (calibrated on 26 real recordings) in 2 islands; best spot's solution holds 77%"));
         assert!(s.contains("mirror solution 1.2 km NE holds 23%"));
         assert!(s.contains("do not rule out the mirror"));
     }

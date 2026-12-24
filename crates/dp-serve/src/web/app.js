@@ -322,9 +322,11 @@ form.addEventListener("locate", async ({ detail: { file, reuse, cut: part, form:
   finally { form.busy(""); }
 });
 
+let stopping = null;
 function progressPanel(job) {
   const last = job.events.at(-1), at = STAGES.findIndex(([k]) => k === job.events.findLast((e) => STAGES.some(([s]) => s === e.stage))?.stage);
   const seen = new Set(job.events.map((e) => e.stage));
+  const long = job.events.findLast((e) => e.stage === "long");
   const skipped = (k, i) => i < at && !seen.has(k);
   return [h("p", { className: "file" }, job.file_name),
     h("h1", {}, job.state === "queued" ? "Waiting its turn" : "Working on it"),
@@ -332,7 +334,12 @@ function progressPanel(job) {
     h("progress", { max: 1, "aria-label": "Progress", ...(last?.fraction != null ? { value: last.fraction } : {}) }),
     h("ol", { className: "steps" }, STAGES.map(([k, name, text], i) => (skipped(k, i) || (k === "nationwide" && job.form.near) ? null
       : h("li", { className: i < at ? "done" : i === at ? "now" : "" }, h("strong", {}, name), h("span", {}, text))))),
-    h("p", { className: "hint" }, "You can leave this page. The search carries on, and the result will be under My recordings.")];
+    long && h("p", {}, sentence(long.message)),
+    h("p", { className: "hint" }, "You can leave this page. The search carries on, and the result will be under My recordings."),
+    job.state === "running" && h("p", {}, h("button", { type: "button", disabled: stopping === job.id, onclick: async (e) => {
+      e.target.disabled = true; stopping = job.id;
+      try { await api.remove(job.id); } catch (x) { stopping = null; toast(x.message); }
+    } }, stopping === job.id ? "Stopping…" : "Stop this search"))];
 }
 
 async function openJob(id, mine) {

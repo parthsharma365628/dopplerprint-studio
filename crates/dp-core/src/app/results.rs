@@ -100,7 +100,7 @@ pub fn results(inp: &ResultInput<'_>) -> Results {
                 index: i as u32,
                 name: format!("pass {}", i + 1),
                 t_cpa_s: flown.map_or(e.fit.best.t_cpa_arrive, |f| f.t_closest_s),
-                f0_hz: e.fit.best.f0 / h,
+                f0_hz: flown.map_or(e.fit.best.f0, |f| f.note_hz) / h,
                 band_lo_hz: lo,
                 band_hi_hz: hi,
                 snr_z: e.snr,
