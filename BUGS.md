@@ -905,6 +905,90 @@ No new code commits beyond that merge at this check. Old-entry re-verification
 
 ---
 
+## Found by the data source thread, 2026-12-25
+
+### BUG-20261225-25 (P2) — Two searches fetching flights at once can break each other
+
+- Status: `RESOLVED` in `1254dff`
+- Where: `crates/dp-core/src/app/flights.rs`, `write_whole` and `fetch_area`
+- Evidence: with two `locate` runs on one cache, downloading flights near two places on the same day, one ended with
+  "No such file or directory (os error 2)". Both wrote `spans.json.part`, and the first rename took the file away from
+  the second. Processing a day also replaces its folder, which a search reading it at that moment would miss.
+- Fix: a lock file in the area cache. Searches read together; one that adds flights waits for them, says so, and then
+  looks again at what is still missing. Temporary names carry the process id.
+- Proof: `a_change_to_the_area_store_waits_for_searches_reading_it` in `flights.rs`; the two real recordings that failed
+  were run again at the same time into an empty cache.
+
+The next seven are from the reviewer's live copy (found 2026-12-25 02:55 IST at `329d6fa`), whose evidence stands there.
+
+### BUG-20261225-35 (P2, PR #9) — Area download cap not enforced; unbounded decompression
+
+- Status: `RESOLVED` in `4cad5c2`
+- Evidence: `--max-cache-gb` was checked against an estimate only, and damaged headers or gzip data could claim any
+  size.
+- Fix: Traces stop before they pass what the limit leaves, and the search asks for a higher limit or a smaller area.
+  Snapshots over 200 MB, traces over 50 MB, and files that unpack too far are refused before they are read.
+- Proof: `finds_traces_whichever_part_comes_first` (budget one byte short),
+  `an_impossible_size_is_refused_before_reading`, `a_file_that_unpacks_too_far_is_refused`
+
+### BUG-20261225-36 (P2, PR #9) — Incomplete area fetch permanently marked covered
+
+- Status: `RESOLVED` in `579e5b1`
+- Evidence: Up to 10% of tracks could be absent, counted against aircraft fetched earlier, and later searches never
+  heard of it.
+- Fix: An archive never changes, so fetching again would not help. The absent aircraft are now kept with the fetch,
+  and every result that relies on it says how many can't be found (`flights.no_track`). The 10% counts only the
+  aircraft just asked for.
+- Proof: `aircraft_without_a_track_are_remembered`
+
+### BUG-20261225-37 (P3, PR #9) — Truncated archive accepted; auto fallback too narrow
+
+- Status: `RESOLVED` in `cb06a56`
+- Evidence: The first missing part ended the list and any beginning was taken as whole. `auto` fell back for one kind
+  of damage only.
+- Fix: The last part must end as a tar does, else the listing and then the other server are tried. `auto` offers the
+  whole day whenever the archive itself is damaged, but not when the connection failed.
+- Proof: `a_broken_server_is_passed_over_and_reported_only_when_no_other_has_the_day`,
+  `only_a_damaged_archive_calls_for_the_whole_day`; the ends of three real parts were read (17 May, 20 December 2026)
+
+### BUG-20261225-38 (P3, PR #9) — Cache integrity/keying can serve stale or empty data
+
+- Status: `RESOLVED` in `302adcd`
+- Evidence: `spans.json` was believed even with the store or traces gone, damaged traces were never fetched again, and
+  the layout was kept by date and size only.
+- Fix: A fetch is dropped when the store is gone or traces are missing, a trace must be readable to count, and names,
+  sizes and ETags of the parts identify an archive. Another version starts the day over.
+- Proof: `a_pool_with_files_missing_is_not_trusted`; a real trace was deleted from a real cache and the next search
+  repaired it
+
+### BUG-20261225-39 (P3, PR #9) — Network work before download confirmation / cache check
+
+- Status: `RESOLVED` in `8e4cdeb`
+- Evidence: All tar headers of every missing day were read before the question.
+- Fix: The limit is checked before any request. The question then needs only the few that find the archive; its
+  headers are read after the yes. The size named is an estimate, and the limit of 35 is what holds.
+- Proof: `the_cache_limit_is_checked_before_anything_is_asked_of_the_archive`
+
+### BUG-20261225-40 (P3, PR #9) — Borrowed height offsets from thin bins; is_empty inconsistency
+
+- Status: `RESOLVED` for `is_empty`, `DISPUTED` for the borrowing in `4f39964`
+- Evidence: `is_empty()` was true for a grid that could still be borrowed from. Nothing called it.
+- Fix: `is_empty()` is gone and `len()` is `full_bins()`. Borrowing stays, because it was measured: against aircraft
+  that report their height, on 20 December 2026, the error is 11 m median and 29 m at p90 when borrowed, single
+  aircraft included, against 46 and 122 m with no correction (docs/DATA.md).
+- Proof: `tests/adsb_neighbour.rs`
+
+### BUG-20261225-41 (P3, PR #9) — HTTP range robustness and download-size claim drift
+
+- Status: `RESOLVED` in `fef909e`
+- Evidence: As listed by the reviewer; all confirmed.
+- Fix: The start of each part received is checked, `Retry-After` is waited for (at most 60 s), an empty request asks
+  nothing, and the reply to a size question is capped. A snapshot cut mid-record is refused. A moment is covered only
+  when a fetch holds it. `downloaded` counts flight data received, also for whole days. `flights` uses cached ground
+  heights and says "above sea level". README gives about 1 GB for a whole day near one place.
+- Proof: `range_answers_are_checked`, `a_wrong_part_is_refused` (a real local server),
+  `picks_low_airborne_aircraft_in_the_box_and_span`, `a_pool_covers_only_what_was_fetched`
+
 ## Reviewer findings copied from the live mirror, 2026-12-25 03:55 IST
 
 The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight data and interface threads, 50 to 54 to the interface thread.

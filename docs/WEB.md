@@ -42,11 +42,20 @@ older field in the last column.
 | `rejected` | `{lat, lon, score}` of the turned-down best candidate | `location` of an `inconclusive` result |
 | `reasons` | `[{code, message}]`, why there is no answer | `message` |
 | `checks` | `[{name: "chance", passed, value, threshold, message}]` | `decoy.scores` against the best score |
-| `flights` | `{provider, source: "area" or "day", dates, downloaded}`, where the flights came from; `downloaded` is in bytes | Unknown |
+| `flights` | `{provider, source: "area" or "day", dates, downloaded, no_track}`, where the flights came from; `downloaded` is in bytes, `no_track` counts aircraft nearby that the archive has no track of | Unknown |
+| `flight_logs` | Names of aircraft added with `--flight-log` or "Your own flight log"; absent without any | None |
+| `engine` | `standard` or `geodoppler`, the search that ran. Scores of the two can't be compared, and `geodoppler` has no `posterior` | `standard` |
 
 `alternatives` are other spots, never the best one.
 
 `passes_from` says who chose the curves: `engine`, `tuned` (settings were changed) or `edited` (picked or drawn by hand).
+
+## Comparing answers
+
+"Get a second opinion" on a result does two things. It searches the recording again with the other engine, and it compares
+the answer with one from another program or a known spot (`compare.js`): coordinates, JSON or GeoJSON, read in the page and
+sent nowhere. The verdict is agree, disagree or can't tell, from whether each spot lies in the other's region. Other
+programs' confidence is never shown, because it isn't comparable, and an import that is not an answer gets no place on the map.
 
 ## The 3D view
 
@@ -87,6 +96,7 @@ chance check, so the site shows the count beside the result and in the editor.
 | `POST /api/jobs/{id}/rerun` | A new job on the same audio | Change details and run again |
 | `POST /api/jobs/{id}/trace` | Every step from sound to curves, under `{settings}` (null for the usual ones) | See and fix the curves |
 | `POST /api/jobs/{id}/fit` | The curve that `{settings, points: [[s, Hz]], snap}` gives | Moving or drawing a curve |
+| `POST /api/logs` | Keeps a flight log of the user's own and says what it holds: `{id, name, holds: {aircraft, from, to, positions}}`, or 422 with what is wrong. Body is the file, `X-Filename` its name. The form then carries `logs: [{id, name}]`. One that no recording uses is deleted after a day | "Your own flight log" |
 | `DELETE /api/jobs/{id}` | Removes the recording and results. While it is being analysed: stops the search and keeps the recording (202) | Delete, Stop this search |
 | `GET /api/jobs/{id}/audio` | The uploaded file | Player |
 | `GET /api/jobs/{id}/files/{json,geojson,gpkg,html,spectrogram}` | Result files | Result, map, downloads |

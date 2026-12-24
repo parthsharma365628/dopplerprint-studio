@@ -13,6 +13,7 @@ for the code rules and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the desi
 | `crates/dp-core/src/app/report.rs` | The result format (`result.json`) |
 | `crates/dp-core/src/app/decoy.rs` | The check that a match beats chance |
 | `crates/dp-core/src/events/turning.rs`, `search/path.rs`, `search/wander.rs` | Turning flights: joining one tone, matching it to a logged path, letting the engine note drift ([research note](docs/research/turning_flights_2026-12-24.md)) |
+| `crates/dp-core/src/search/geodoppler/`, `app/engine.rs` | The second engine, and what differs in judging it. Change both engines' numbers only with a measurement ([research note](docs/research/geodoppler_engine_2026-12-25.md)) |
 | `crates/dp-core/src/app/flights.rs`, `adsb/partial.rs`, `adsb/heatmap.rs` | Getting flights: from the cache, one area by byte range, or a whole day ([docs/DATA.md](docs/DATA.md)) |
 | `crates/dp-core/src/array` | Finding the plane from 2–3 microphones without flight data. Simulated passes only; not used by the app ([research note](docs/research/plane_from_microphones_2026-12-25.md)) |
 | `crates/dp-cli` | The `dopplerprint` command |
