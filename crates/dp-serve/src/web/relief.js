@@ -7,11 +7,12 @@ const LOWEST = -430, HIGHEST = 8850, STEP = 120; // metres; STEP is a jump no gr
 /** Replaces heights that can't be real with the nearest good one in the row above, beside or below. Changes `rgba`; returns how many. */
 export function mend(rgba, size) {
   const n = size * size, bad = new Uint8Array(n), high = (i) => rgba[i * 4] * 256 + rgba[i * 4 + 1] + rgba[i * 4 + 2] / 256 - 32768;
-  let count = 0;
+  let count = 0, wild = false;
   const mark = (i) => { if (!bad[i]) { bad[i] = 1; count++; } };
   for (let i = 0; i < n; i++) {
     const v = high(i), x = i % size, y = (i - x) / size;
     if (v < LOWEST || v > HIGHEST) {
+      wild = true;
       // Its neighbours were smeared with it when the tile was resized.
       for (let q = Math.max(0, y - 3); q <= Math.min(size - 1, y + 3); q++) for (let p = Math.max(0, x - 3); p <= Math.min(size - 1, x + 3); p++) mark(q * size + p);
     } else {
@@ -20,6 +21,11 @@ export function mend(rgba, size) {
     }
   }
   if (!count || count === n) return count;
+  if (wild) {
+    // Beside impossible heights lie patches filled with zero. In such a tile, distrust whatever is far outside the usual range.
+    const sorted = Float32Array.from({ length: n }, (_, i) => high(i)).filter((v) => v >= LOWEST && v <= HIGHEST).sort(), lo = sorted[Math.floor(sorted.length * 0.01)] - STEP, hi = sorted[Math.floor(sorted.length * 0.99)] + STEP;
+    for (let i = 0; i < n; i++) { const v = high(i); if (v < lo || v > hi) mark(i); }
+  }
   // Widen each hole while its rim is still sloping steeply down into it.
   for (let turn = 0, grew = true; grew && turn < 12; turn++) {
     const rim = [];
