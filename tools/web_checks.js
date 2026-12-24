@@ -330,6 +330,53 @@ const CHECKS = {
     assert.match(await p.inputValue("#start"), /^2026-09-08T09:23:(19|20)$/);
   },
 
+  async "My recordings: located ones are on the map, and the list can be searched"(b, base) {
+    const at = (id, name, status, best, label) => job(status, { id: `0123456789ab-cdef0${id}`, file_name: name, outcome: { status, message: "", needs: [], summary: { best, confidence: best ? "high" : null, aircraft: label ? [{ label }] : [] } } });
+    const jobs = [at(1, "creek.wav", "found", { lat: 40.41, lon: -83.2 }, "N1134F"), at(2, "roof.wav", "found", { lat: 37.69, lon: -121.8 }, "N20AB"),
+      // An engine may leave its turned-down candidate in the summary; that is not a place.
+      at(3, "wind.wav", "inconclusive", { lat: 39, lon: -90 }), at(4, "park.wav", "error", null)];
+    const p = await open(b, base, { "GET /api/jobs": { jobs }, [`GET /api/jobs/${jobs[1].id}`]: { ...jobs[1], files: {} } });
+    await go(p, base, "recordings"); await p.waitForSelector(".pin-job");
+    const n = async () => [(await p.$$(".jobs li")).length, (await p.$$(".pin-job")).length];
+    assert.deepEqual(await n(), [4, 2]);
+    await p.fill("#find", "n20ab"); assert.deepEqual(await n(), [1, 1]);
+    await p.fill("#find", "zebra"); assert.match(await p.textContent("#panel"), /Nothing matches/);
+    await p.fill("#find", ""); await p.click("[data-show=other]"); assert.deepEqual(await n(), [2, 0]);
+    await p.click("[data-show=all]"); await p.evaluate(() => [...document.querySelectorAll(".pin-job")].find((x) => /roof/.test(x.textContent)).click());
+    await p.waitForFunction((id) => location.hash === `#job-${id}`, jobs[1].id);
+    await p.waitForSelector(".pin-best"); assert.equal(await p.$(".pin-job"), null);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "Save: a picture and a film come out with something in them"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#hud:not([hidden])"); await sleep(1200);
+    await p.click("[data-tool=save]");
+    const [shot] = await Promise.all([p.waitForEvent("download"), p.click("#save-picture")]);
+    const png = fs.readFileSync(await shot.path());
+    const colours = await p.evaluate(async (x) => {
+      const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${x}`)).blob()), cv = new OffscreenCanvas(img.width, img.height), g = cv.getContext("2d");
+      g.drawImage(img, 0, 0); const d = g.getImageData(0, 0, img.width, img.height - 80).data, seen = new Set();
+      for (let i = 0; i < d.length; i += 404) seen.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+      return seen.size;
+    }, png.toString("base64"));
+    assert.ok(colours > 50, `the picture has ${colours} colours, so the map isn't in it`);
+    await p.click("#film"); await p.waitForSelector("#film-on"); await sleep(1500);
+    const [clip] = await Promise.all([p.waitForEvent("download"), p.click("#film")]);
+    assert.ok(fs.statSync(await clip.path()).size > 2e4, "the film is empty");
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "The details can be hidden for a bigger map"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#hud:not([hidden])");
+    const w = () => p.evaluate(() => document.querySelector("#map").clientWidth), before = await w();
+    await p.click("#wide"); await sleep(200); assert.ok(await w() > before + 300);
+    await p.keyboard.press("d"); await sleep(200); assert.equal(await w(), before);
+    await p.click("#wide"); await p.evaluate(() => { location.hash = "new"; }); await p.waitForSelector("#submit"); assert.ok(await p.isVisible("#submit"));
+    assert.deepEqual(p.problems, []);
+  },
+
   async "Curves: steps, choosing, adjusting, drawing, undo and searching again"(b, base) {
     const trace = sample("two-passes-trace"), asked = [], sent = [];
     const edited = job("found", { attempt: 3, form: { ...job("found").form, tolerance_s: 60 } });

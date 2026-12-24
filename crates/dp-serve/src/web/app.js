@@ -11,8 +11,10 @@ import { howPage } from "./how.js";
 import { TraceView } from "./trace.js";
 import { Hud } from "./hud.js";
 import { Profile } from "./profile.js";
+import { library, spotOf } from "./library.js";
+import { still as picture, film, canFilm } from "./picture.js";
 import { prefs, applyTheme } from "./prefs.js";
-import { STATUS, STAGES, metresText, heightText, sentence } from "./explain.js";
+import { STAGES, coordText, metresText, heightText, sentence } from "./explain.js";
 
 const SAMPLES = [
   { id: "two-passes", title: "Two legs of one flight", note: "The plane curves around the spot, so only one place fits.", audio: "two-passes" },
@@ -377,17 +379,26 @@ tracer.addEventListener("search", async ({ detail }) => {
 });
 
 async function recordings(mine) {
+  empty(); timeline.load({}); player.load(null, 0); map.set({ showCoverage: false, picking: false });
   if (!engine) { panel(h("h1", {}, "My recordings"), h("p", {}, "Recordings you locate are kept on your own computer. This page has no engine behind it, so there is nothing to list."), h("h2", {}, "Examples"), examples()); return; }
   const jobs = await api.jobs();
   if (mine !== route) return;
-  panel(h("h1", {}, "My recordings"), jobs.length
-    ? h("ul", { className: "list jobs" }, jobs.map((j) => {
-      const s = j.outcome?.status || j.state;
-      return h("li", {}, h("a", { href: `#job-${j.id}` }, h("strong", {}, j.file_name), h("span", {}, new Date(j.created * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }), j.form.near ? `, ${j.form.near}` : ""), h("em", { className: `tag ${s}` }, STATUS[s] || s)),
-        h("button", { type: "button", className: "plain", "aria-label": `Delete ${j.file_name}`, onclick: () => confirmRemove(j) }, "Delete"));
-    }))
-    : [h("p", {}, "Nothing here yet. Recordings you locate are listed here, newest first, and stay on this computer."), h("p", {}, h("a", { className: "button primary", href: "#new" }, "Locate a recording"))],
-  jobs.length >= 20 && h("p", { className: "hint" }, "Showing the newest 20."));
+  if (!jobs.length) {
+    panel(h("h1", {}, "My recordings"), h("p", {}, "Nothing here yet. Recordings you locate are listed here, newest first, and stay on this computer."), h("p", {}, h("a", { className: "button primary", href: "#new" }, "Locate a recording")));
+    return;
+  }
+  let pins = [];
+  panel(h("h1", {}, "My recordings"), library(jobs, {
+    remove: confirmRemove,
+    show: (list) => {
+      pins.forEach((id) => map.unpin(id)); pins = [];
+      const at = list.map((j) => [j, spotOf(j)]).filter(([, p]) => p);
+      for (const [j, p] of at) { pins.push(`job-${j.id}`); map.pin(`job-${j.id}`, "job", p, { label: j.file_name, onclick: () => { location.hash = `job-${j.id}`; } }); }
+      $("live").textContent = at.length ? `${at.length} located recording${at.length > 1 ? "s" : ""} on the map. Choose one to open it.` : "Located recordings appear on the map.";
+      if (at.length) map.fit(at.map(([, p]) => p), phone.matches ? 50 : 110, 13); else map.fit([[-124, 25], [-67, 49]], 30, 6);
+    },
+    point: (j) => { for (const [id, m] of map.pins) m.getElement().classList.toggle("on", !!j && id === `job-${j.id}`); },
+  }, 200));
 }
 
 // ---- tools ----
@@ -447,6 +458,28 @@ const TOOLS = {
     card(h("h2", {}, "Measure"), h("p", {}, "Know where it was really recorded? Click there to see how far off the answer is."), out,
       h("button", { type: "button", onclick: () => { measured = []; map.measure([]); out.textContent = "Click two points."; } }, "Start from another point"));
   },
+  save() {
+    const name = (cur?.title || "map").replace(/^Example: /, "").replace(/\.[^.]+$/, ""), run = (f) => async () => { try { await f(); } catch (e) { toast(e.message); } };
+    card(h("h2", {}, "Save this view"), h("p", {}, "Saves what the map shows now, with the answer and the map credits underneath."),
+      h("button", { type: "button", id: "save-picture", onclick: run(async () => { await picture(map, words, name); toast("Picture saved"); }) }, "Save a picture"),
+      canFly && canFilm() && [h("p", {}, "Or film the flyover from here on, at the speed you play it. Choose a camera first."),
+        h("button", { type: "button", id: "film", onclick: run(async () => {
+          if (filming) { await stopFilm(); return; }
+          filming = film(map, words, name, player.sounding ? player.audio : null); player.loop = false; player.play(); TOOLS.save();
+        }) }, filming ? "Stop and save the film" : "Film the flyover"), filming && h("p", { id: "film-on", role: "status" }, "Filming. It stops by itself at the end.")]);
+  },
+};
+let filming = null;     // stops the film being made and saves it
+async function stopFilm() { const stop = filming; filming = null; if (!stop) return; await stop(); toast("Film saved"); if (tool === "save") TOOLS.save(); }
+player.addEventListener("state", () => { if (filming && !player.playing) stopFilm(); });
+/** What a saved picture says under the map. */
+const words = () => ({
+  title: cur?.mic ? `Recorded near ${coordText(cur.mic[1], cur.mic[0])}` : cur?.result ? "Can't tell where this was recorded" : "Dopplerprint",
+  line: [cur?.title, cur?.result?.confidence && `confidence ${cur.result.confidence.level}`, cur?.result?.clock?.start_utc].filter(Boolean).join(", "), note: $("callout").textContent,
+});
+$("wide").onclick = () => {
+  const on = document.body.classList.toggle("wide");
+  $("wide").setAttribute("aria-pressed", on); $("wide").textContent = on ? "Show details" : "Hide details";
 };
 $("tools").addEventListener("click", (e) => {
   const b = e.target.closest("button"), t = b?.dataset.tool;
@@ -469,7 +502,7 @@ map.addEventListener("cell", ({ detail: d }) => {
 });
 
 // ---- settings ----
-const KEYS = [["Space", "play or pause"], ["← →", "five seconds back or on"], ["V", "map or 3D"], ["F", "follow the plane"], ["M", "look from the microphone"], ["C", "circle the spot"], ["Esc", "close a tool or leave a camera"]];
+const KEYS = [["Space", "play or pause"], ["← →", "five seconds back or on"], ["V", "map or 3D"], ["F", "follow the plane"], ["M", "look from the microphone"], ["C", "circle the spot"], ["D", "show or hide the details"], ["Esc", "close a tool or leave a camera"]];
 $("settings").onclick = () => {
   const pick = (key, label, rows) => h("fieldset", {}, h("legend", {}, label), h("div", { className: "seg" }, rows.map(([v, t]) => h("button", { type: "button", "data-pref": `${key}-${v}`, "aria-pressed": String(prefs.get(key) === v),
     onclick: (e) => { prefs.set(key, v); for (const b of e.target.parentNode.children) b.setAttribute("aria-pressed", b === e.target); } }, t))));
@@ -504,12 +537,14 @@ addEventListener("keydown", (e) => {
   if (e.key === " " && !e.target.closest("button,a,summary")) { e.preventDefault(); $("play").click(); }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && player.dur) { e.preventDefault(); player.seek(player.t + (e.key === "ArrowLeft" ? -5 : 5)); }
   const cam = { f: "follow", m: "listen", c: "circle" }[e.key];
+  if (e.key === "d" && !phone.matches) $("wide").click();
   if (e.key === "v" && canFly) $("tools").querySelector(`[data-view=${map.s.three ? "map" : "3d"}]`).click();
   if (cam && map.s.three) $("cams").querySelector(`[data-cam=${map.camera === cam ? "free" : cam}]`).click();
 });
 
 async function go() {
   const mine = ++route, name = location.hash.slice(1) || "home", [view, ...rest] = name.split("-"), id = rest.join("-");
+  if (!["job", "example"].includes(view) && document.body.classList.contains("wide")) $("wide").click();
   player.pause(); normal(); $("live").textContent = "";
   document.querySelectorAll("nav a").forEach((a) => { if (a.hash === `#${name}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   $("how").hidden = view !== "how"; $("trace").hidden = view !== "trace"; tracer.close(); document.body.dataset.view = view;

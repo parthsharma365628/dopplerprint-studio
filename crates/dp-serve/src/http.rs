@@ -1,7 +1,7 @@
 //! Routing and handlers. Every API error is `{"error": "<human sentence>"}` with a 4xx/5xx status.
 //!
 //! - `GET  /api/info` → `{max_upload_bytes, version}`
-//! - `GET  /api/jobs` → `{jobs: [Job]}`, newest 20
+//! - `GET  /api/jobs` → `{jobs: [Job]}`, newest 200
 //! - `POST /api/jobs` raw audio body, `X-Filename`, `X-Locate: <percent-encoded JobForm JSON>` → 202 Job
 //! - `GET  /api/jobs/{id}` → Job (job.json plus `files: {html,geojson,json → url}` and `ahead`)
 //! - `POST /api/jobs/{id}/rerun` JobForm JSON → 202 Job, a new job on the same audio
@@ -58,7 +58,7 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     match (method, parts.as_slice()) {
         (Method::Get, ["api", "info"]) => ok(json!({ "max_upload_bytes": ctx.max_upload, "version": env!("CARGO_PKG_VERSION") })),
-        (Method::Get, ["api", "jobs"]) => ok(json!({ "jobs": ctx.store.list(20).iter().map(|j| view(ctx, j)).collect::<Vec<_>>() })),
+        (Method::Get, ["api", "jobs"]) => ok(json!({ "jobs": ctx.store.list(200).iter().map(|j| view(ctx, j)).collect::<Vec<_>>() })),
         (Method::Post, ["api", "jobs"]) => create(ctx, req),
         (Method::Get, ["api", "jobs", id]) => match ctx.store.load(id) {
             Some(job) => ok(view(ctx, &job)),

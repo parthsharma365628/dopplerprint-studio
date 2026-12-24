@@ -121,7 +121,9 @@ dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
 .seg button { flex: none; } .seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; } .seg button:last-child { border-radius: 0 4px 4px 0; } .seg button:only-child { border-radius: 4px; }
 .seg button:hover:not(:disabled) { background: var(--wash); } .seg button[aria-pressed=true], .seg button[aria-pressed=true]:hover { background: var(--ink); color: var(--panel); } .seg button:disabled { opacity: 1; color: var(--muted); } .seg button:disabled[aria-pressed=true] { color: var(--panel); }
 .seg button:focus-visible { z-index: 1; }
-#tools { position: absolute; top: 14px; left: 14px; right: 14px; display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; pointer-events: none; padding: 3px; z-index: 1; } #tools > * { flex: none; pointer-events: auto; }
+#tools { position: absolute; top: 14px; left: 14px; right: 14px; display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; pointer-events: none; padding: 3px; z-index: 1; } #tools > * { flex: none; pointer-events: auto; } #wide { background: var(--panel); border-color: var(--ink); color: var(--ink); } #wide:hover { background: var(--wash); }
+body.wide main { grid-template-columns: 0 minmax(0, 1fr); } body.wide #side { visibility: hidden; border: 0; overflow: hidden; }
+#film-on { color: var(--magenta); font-weight: 600; }
 #cams { position: absolute; top: 66px; left: 17px; max-width: calc(100% - 34px); overflow-x: auto; scrollbar-width: none; z-index: 1; } #cams button { min-height: 36px; padding: 5px 12px; font-size: 15px; }
 #callout { position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap; font: 600 15px/1 Barlow, sans-serif; color: var(--ink); text-shadow: 0 0 3px var(--halo), 0 0 3px var(--halo), 0 0 4px var(--halo), 0 0 5px var(--halo); font-variant-numeric: tabular-nums; }
 #hud { position: absolute; top: 17px; right: 17px; width: 232px; padding: 12px 14px 14px; background: var(--panel); border: 1px solid var(--ink); border-radius: 4px; display: grid; gap: 6px; justify-items: center; pointer-events: none; }
@@ -145,6 +147,7 @@ dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
 .pin-best { --s: 46px; z-index: 3; } .pin-truth { --s: 24px; z-index: 4; } .pin-test { --s: 30px; z-index: 5; cursor: grab; } .pin-plane { --s: 42px; z-index: 6; pointer-events: none; }
 .p-ring { fill: none; stroke: var(--magenta); stroke-width: 3; } .p-dot { fill: var(--magenta); stroke: var(--halo); stroke-width: 2; } .p-tick { stroke: var(--magenta); stroke-width: 3; }
 .p-alt { fill: var(--halo); stroke: var(--magenta); stroke-width: 3; }
+.p-job { fill: var(--magenta); stroke: var(--halo); stroke-width: 2.5; } .pin-job { --s: 24px; cursor: pointer; } .pin-job span { display: none; } .pin-job:is(:hover, .on, :focus-visible) { --s: 32px; z-index: 5; } .pin-job:is(:hover, .on, :focus-visible) span { display: block; }
 .p-guess { fill: var(--halo); stroke: var(--muted); stroke-width: 2; stroke-dasharray: 4 3; } .pin-guess text { fill: var(--muted); font: 600 16px Barlow, sans-serif; }
 .p-truth { fill: var(--ink); stroke: var(--halo); stroke-width: 2; }
 .p-test { fill: var(--blue); stroke: var(--halo); stroke-width: 1.5; } .p-hole { fill: var(--halo); }
@@ -213,6 +216,7 @@ body.listening .pin-best { display: none; }
   main { display: flex; flex-direction: column; } #side { display: contents; }
   header { order: -1; padding: 10px 8px 0 16px; } nav { margin: 6px 0 0 -8px; } nav a { padding: 9px 8px; font-size: 15px; }
   #stage { height: 56vh; min-height: 340px; flex: none; order: 1; } #dock { order: 2; } #panel { order: 3; overflow: visible; border-top: 1px solid var(--line); padding: 20px 16px 40px; }
+  #wide { display: none; }
   #tools { left: 7px; right: 0; } #cams { left: 10px; top: 64px; max-width: calc(100% - 20px); }
   .maplibregl-ctrl-scale { display: none; }
   #hud { top: auto; right: 8px; bottom: 44px; width: auto; padding: 6px; } #hud svg { width: 104px; } #hud > div { display: none; }
