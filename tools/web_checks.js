@@ -131,16 +131,16 @@ const CHECKS = {
     const again = job("needs_input", { form: { start: null, tolerance_s: null, near: "40.4246, -83.2120", radius_km: null, engine: "geodoppler" }, files: {} });
     const p = await open(b, base, { [`GET /api/jobs/${ID}`]: again });
     await go(p, base, `again-${ID}`);
-    await p.waitForFunction(() => document.querySelector("#engine")?.value === "geodoppler");
+    await p.waitForFunction(() => document.querySelector("#method")?.value === "geodoppler");
     await p.click("text=Advanced");
-    assert.match(await p.innerText("#engine-hint"), /no 90% area/);
+    assert.match(await p.innerText("#method-hint"), /no 90% area/);
     await p.fill("#near", "");
-    assert.match(await p.innerText("#engine-hint"), /needs a place/);
+    assert.match(await p.innerText("#method-hint"), /needs a place/);
     await p.fill("#near", "40.4246, -83.2120");
     const [sent] = await Promise.all([p.waitForRequest((r) => r.method() === "POST" && /\/api\/jobs/.test(r.url())), p.click("#submit")]);
     assert.match(sent.postData() || "", /"engine":"geodoppler"/);
-    await p.selectOption("#engine", "");
-    assert.match(await p.innerText("#engine-hint"), /double-check/);
+    await p.selectOption("#method", "");
+    assert.match(await p.innerText("#method-hint"), /double-check/);
   },
 
   async "curves can be opened when a search failed or still needs something"(b, base) {
