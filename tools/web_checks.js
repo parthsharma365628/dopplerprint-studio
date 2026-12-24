@@ -127,6 +127,22 @@ const CHECKS = {
     assert.match(await p.innerText("#flights-hint"), /whole country/);
   },
 
+  async "the engine choice explains itself, needs a place for the second engine, and is sent"(b, base) {
+    const again = job("needs_input", { form: { start: null, tolerance_s: null, near: "40.4246, -83.2120", radius_km: null, engine: "geodoppler" }, files: {} });
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: again });
+    await go(p, base, `again-${ID}`);
+    await p.waitForFunction(() => document.querySelector("#engine")?.value === "geodoppler");
+    await p.click("text=Advanced");
+    assert.match(await p.innerText("#engine-hint"), /no 90% area/);
+    await p.fill("#near", "");
+    assert.match(await p.innerText("#engine-hint"), /needs a place/);
+    await p.fill("#near", "40.4246, -83.2120");
+    const [sent] = await Promise.all([p.waitForRequest((r) => r.method() === "POST" && /\/api\/jobs/.test(r.url())), p.click("#submit")]);
+    assert.match(sent.postData() || "", /"engine":"geodoppler"/);
+    await p.selectOption("#engine", "");
+    assert.match(await p.innerText("#engine-hint"), /double-check/);
+  },
+
   async "curves can be opened when a search failed or still needs something"(b, base) {
     for (const [status, then] of [["needs_input", /isn't downloaded yet/], ["error", /Search/]]) {
       const j = job(status, { files: {}, outcome: { status, message: "The flight data isn't downloaded yet.", needs: [], summary: {} } });

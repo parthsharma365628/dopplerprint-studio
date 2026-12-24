@@ -216,6 +216,7 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
     f.start = clean(f.start, 64);
     f.near = clean(f.near, 200);
     f.flights = clean(f.flights, 16);
+    f.engine = clean(f.engine, 16);
     f.settings = f.settings.filter(|v| !v.is_null());
     f.passes = f.passes.filter(|v| !v.is_null());
     if f.tolerance_s.is_some_and(|t| !(0.0..=7.0 * 86400.0).contains(&t)) {
@@ -226,6 +227,9 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
     }
     if f.flights.as_deref().is_some_and(|s| !["auto", "area", "day"].contains(&s)) {
         return Err("Flight data must be \"auto\", \"area\" or \"day\".".into());
+    }
+    if f.engine.as_deref().is_some_and(|s| !["standard", "geodoppler"].contains(&s)) {
+        return Err("The engine must be \"standard\" or \"geodoppler\".".into());
     }
     Ok(f)
 }

@@ -2,6 +2,7 @@
 
 use std::fmt::Write;
 
+use super::engine::Engine;
 use super::posterior::Posterior;
 use super::report::{Alternative, Code, Matched, Report, Status};
 use super::when::fmt_duration;
@@ -58,7 +59,7 @@ pub fn render(r: &Report) -> String {
     if !r.aircraft.is_empty() {
         s.push_str("Aircraft:\n");
         for m in &r.aircraft {
-            let _ = writeln!(s, "  {}", aircraft_line(m));
+            let _ = writeln!(s, "  {}", aircraft_line(m, r.engine));
         }
     }
     if let Some(c) = &r.clock {
@@ -70,6 +71,9 @@ pub fn render(r: &Report) -> String {
     }
     if let Some(a) = &r.area {
         let _ = writeln!(s, "Searched:    {} km around {}", (a.radius_km * 10.0).round() / 10.0, a.label);
+    }
+    if r.engine == Engine::Geodoppler {
+        s.push_str("Engine:      geodoppler method\n");
     }
     if let Some(f) = &r.flights {
         let what = match f.source {
@@ -122,20 +126,23 @@ fn describe(a: &Alternative) -> String {
     format!("{what} {:.1} km {}", a.distance_km, a.direction)
 }
 
-fn aircraft_line(m: &Matched) -> String {
+fn aircraft_line(m: &Matched, engine: Engine) -> String {
     let t = m.t_audio_s.max(0.0) as i64;
     let mut who = vec![m.registration.clone().unwrap_or_else(|| m.icao24.clone())];
     who.extend(m.type_code.clone());
     who.push(if m.jet { "jet (flagged)".into() } else { m.engine.clone() });
     format!(
-        "pass {} at {}:{:02} in the audio   {}   closest {}   tone {:.0} Hz   match z {:.1}",
+        "pass {} at {}:{:02} in the audio   {}   closest {}   tone {:.0} Hz   match {}",
         m.event,
         t / 60,
         t % 60,
         who.join(" "),
         m.cpa_utc,
         m.f0_hz,
-        m.z
+        match engine {
+            Engine::Standard => format!("z {:.1}", m.z),
+            Engine::Geodoppler => format!("{:.2}", m.z),
+        }
     )
 }
 

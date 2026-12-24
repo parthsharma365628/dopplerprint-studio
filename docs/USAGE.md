@@ -65,6 +65,10 @@ needs like `locate` does. `--json` and `--geojson FILE` give the same for other 
 | `weather/openmeteo-*.json` | Archived hourly weather profiles, one per ~1 km site and UTC day (~10 kB) |
 | `dem/*.u16`, `dem/tiles/` | Ground heights (30 m) for each search area, built from downloaded 1° tiles; `--offline` uses only what is cached |
 
+<a id="engine"></a>`--engine geodoppler` searches with a second, separate method. Use it to double-check an answer: two methods that
+pick the same spot are better evidence than one. It needs `--near`, gives no 90% region, and its scores can't be compared
+with the standard engine's. Both share the passes heard, the flight data and the start time, so they can be wrong together.
+
 <a id="flights"></a>ADS-B comes from the adsb.lol `globe_history` daily archives (ODbL). `--flights` says what to fetch when the
 cache lacks it:
 
