@@ -23,17 +23,17 @@ pub struct FetchOptions {
 }
 
 #[derive(Clone, Debug)]
-struct Asset {
-    name: String,
-    size: u64,
-    url: String,
+pub(super) struct Asset {
+    pub name: String,
+    pub size: u64,
+    pub url: String,
 }
 
 #[derive(Clone, Debug)]
-struct Day {
-    date: String,
-    tag: String,
-    parts: Vec<Asset>,
+pub(super) struct Day {
+    pub date: String,
+    pub tag: String,
+    pub parts: Vec<Asset>,
 }
 
 impl Day {
@@ -42,17 +42,47 @@ impl Day {
     }
 }
 
+/// adsb.lol collects with two separate servers; `staging` stands in on days `prod` was not published.
+const SERVERS: [&str; 2] = ["prod", "staging"];
+
 /// adsb.lol release tag for a UTC date (`YYYY-MM-DD`).
-pub fn release_tag(date: &str) -> String {
-    format!("v{}-planes-readsb-prod-0", date.replace('-', "."))
+pub fn release_tag(date: &str, server: &str) -> String {
+    format!("v{}-planes-readsb-{server}-0", date.replace('-', "."))
 }
 
-fn release(date: &str) -> Result<Day> {
-    let tag = release_tag(date);
+/// The archive of `date`, from the first server that has it.
+pub(super) fn release(date: &str) -> Result<Day> {
+    for server in SERVERS {
+        let tag = release_tag(date, server);
+        let parts = parts_by_name(date, &tag)?;
+        if !parts.is_empty() {
+            return Ok(Day { date: date.into(), tag, parts });
+        }
+        if let Some(d) = listed(date, tag)? {
+            return Ok(d);
+        }
+    }
+    bail!("adsb.lol has no archive for {date} (yet); days are published a day or two later")
+}
+
+/// Parts under their usual names. Needs no GitHub API call, which are limited to 60 an hour per network.
+fn parts_by_name(date: &str, tag: &str) -> Result<Vec<Asset>> {
+    let mut parts = Vec::new();
+    for c in 'a'..='z' {
+        let name = format!("{tag}.tar.a{c}");
+        let url = format!("https://github.com/adsblol/globe_history_{}/releases/download/{tag}/{name}", &date[..4]);
+        let Some((_, size)) = http::resolve(&url)? else { break };
+        parts.push(Asset { name, size, url });
+    }
+    Ok(parts)
+}
+
+/// The release as GitHub lists it, for parts with other names.
+fn listed(date: &str, tag: String) -> Result<Option<Day>> {
     let url = format!("https://api.github.com/repos/adsblol/globe_history_{}/releases/tags/{tag}", &date[..4]);
     let v = match http::get_json(&url, &[]).context("asking GitHub for the adsb.lol release")? {
         Fetched::Json(v) => v,
-        Fetched::NotFound => bail!("adsb.lol has no archive for {date} (yet); days are published a day or two later"),
+        Fetched::NotFound => return Ok(None),
     };
     let mut parts: Vec<Asset> = v["assets"]
         .as_array()
@@ -69,7 +99,7 @@ fn release(date: &str) -> Result<Day> {
     if parts.is_empty() || parts.iter().any(|p| p.size == 0 || !p.url.starts_with("https://github.com/")) {
         bail!("the adsb.lol release {tag} doesn't list usable .tar parts");
     }
-    Ok(Day { date: date.into(), tag, parts })
+    Ok(Some(Day { date: date.into(), tag, parts }))
 }
 
 /// Download and ingest every date in `dates` that the cache doesn't hold yet.
@@ -167,7 +197,7 @@ mod tests {
 
     #[test]
     fn tags_and_dates() {
-        assert_eq!(release_tag("2026-05-14"), "v2026.05.14-planes-readsb-prod-0");
+        assert_eq!(release_tag("2026-05-14", "prod"), "v2026.05.14-planes-readsb-prod-0");
         let t = 1_778_778_120.0;
         assert_eq!(dates_between(t - 900.0, t + 3600.0), ["2026-05-14"]);
         assert_eq!(dates_between(t, t + 86_400.0), ["2026-05-14", "2026-05-15"]);

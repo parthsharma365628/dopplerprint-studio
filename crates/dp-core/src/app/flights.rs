@@ -1,0 +1,508 @@
+//! Get the flights a search needs: from a day already in the cache, by taking only the aircraft near the search
+//! area out of the adsb.lol archive (a few hundred MB), or by downloading the whole day (~3.5 GB). docs/DATA.md.
+
+use std::collections::{BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+
+use super::NeedsInput;
+use super::cache::{Cache, gb};
+use super::fetch::{Day, FetchOptions, dates_between, ensure_days, ensure_typedb, release};
+use super::http;
+use super::inputs::resolve_area;
+use super::place::Area;
+use super::ui::Ui;
+use super::when::parse_start;
+use super::LocateRequest;
+use crate::adsb::heatmap::{self, Bbox};
+use crate::adsb::partial::{Layout, RangeRead, parallel, read_traces};
+use crate::adsb::{IngestOptions, TrackQuery, ingest_day, load_tracks};
+use crate::track::Track;
+
+/// Cruising jets never matter acoustically; lower jets are kept and flagged.
+pub const MAX_ALT_M: f64 = 9_000.0;
+
+/// Snapshots are looked at this far beyond the area and the times asked for: positions there are up to 10 s apart
+/// and drop out where reception is poor.
+const EXTRA_M: f64 = 8_000.0;
+const EXTRA_S: f64 = 120.0;
+const EXTRA_ALT_M: f64 = 600.0;
+/// Rough cost of finding and reading the traces of one area, for the question put to the user.
+const TRACES_BYTES: u64 = 250_000_000;
+
+/// Where flights come from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// Only the area when a place is given, else the whole day; days already in the cache are used as they are.
+    #[default]
+    Auto,
+    Area,
+    Day,
+}
+
+impl std::str::FromStr for Source {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "auto" => Ok(Self::Auto),
+            "area" => Ok(Self::Area),
+            "day" => Ok(Self::Day),
+            _ => Err(format!("\"{s}\" is not auto, area or day")),
+        }
+    }
+}
+
+/// For the report: what the flights came from.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Info {
+    pub provider: &'static str,
+    /// `Day` or `Area`.
+    pub source: Source,
+    pub dates: Vec<String>,
+    /// Bytes downloaded for this search; 0 when everything was in the cache.
+    pub downloaded: u64,
+}
+
+/// A track store and the times it can answer for.
+pub struct Flights {
+    pub store: PathBuf,
+    pub info: Info,
+    cache: Cache,
+    bbox: Option<Bbox>,
+}
+
+impl Flights {
+    /// Whether every flight in the area during `window` is in the store.
+    pub fn covers(&self, window: (f64, f64)) -> bool {
+        dates_between(window.0, window.1).iter().all(|d| match self.bbox {
+            None => self.cache.has_day(d),
+            Some(b) => Pool::open(&self.cache, d).covers(b, clip(window, d)),
+        })
+    }
+}
+
+/// South, west, north, east of everything within `reach_m` of the area's edge.
+pub fn bbox(a: &Area, reach_m: f64) -> Bbox {
+    let reach = a.radius_km * 1000.0 + reach_m;
+    let (dlat, dlon) = (reach / 111_000.0, reach / (111_000.0 * a.lat.to_radians().cos()));
+    (a.lat - dlat, a.lon - dlon, a.lat + dlat, a.lon + dlon)
+}
+
+/// The flights wanted.
+#[derive(Clone, Copy, Debug)]
+pub struct Wanted<'a> {
+    pub source: Source,
+    /// `None` for a nationwide search.
+    pub near: Option<Bbox>,
+    pub max_alt_m: f64,
+    pub window: (f64, f64),
+    /// Windows the chance check would like as well: fetched along with the area, never a reason to download
+    /// another day.
+    pub others: &'a [(f64, f64)],
+}
+
+pub fn ensure(cache: &Cache, w: &Wanted, o: &FetchOptions, ui: &dyn Ui) -> Result<Flights> {
+    let Wanted { source, near, max_alt_m, window, others } = *w;
+    let dates = dates_between(window.0, window.1);
+    let days = |downloaded| Flights {
+        store: cache.store(),
+        info: Info { provider: "adsb.lol", source: Source::Day, dates: dates.clone(), downloaded },
+        cache: cache.clone(),
+        bbox: None,
+    };
+    if dates.iter().all(|d| cache.has_day(d)) {
+        return Ok(days(0));
+    }
+    let near = match (source, near) {
+        (Source::Area, None) => {
+            return Err(NeedsInput(
+                "Fetching only the flights nearby needs to know where: add --near, or use --flights auto to search the whole country.".into(),
+            )
+            .into());
+        }
+        (Source::Day, _) => None,
+        (_, n) => n,
+    };
+    if let Some(b) = near {
+        let mut f = Flights {
+            store: area_root(cache).join("store"),
+            info: Info { provider: "adsb.lol", source: Source::Area, dates: dates.clone(), downloaded: 0 },
+            cache: cache.clone(),
+            bbox: Some(b),
+        };
+        if f.covers(window) {
+            return Ok(f);
+        }
+        let mut spans = vec![window];
+        spans.extend(others.iter().filter(|w| dates_between(w.0, w.1).iter().all(|d| dates.contains(d))));
+        match fetch_area(cache, &dates, &Near { bbox: b, max_alt_m, spans: &spans }, o, ui)? {
+            Some(n) => {
+                f.info.downloaded = n;
+                return Ok(f);
+            }
+            None if source == Source::Area => bail!("this archive has no index of who flew where; use --flights day"),
+            None => ui.info("This archive has no index of who flew where, so the whole day is needed."),
+        }
+    }
+    let before = cache.size_bytes();
+    ensure_days(cache, &dates, o, ui)?;
+    // Only the processed store remains, so this is what was kept rather than the exact download.
+    Ok(days(cache.size_bytes().saturating_sub(before)))
+}
+
+pub struct Nearby {
+    pub area: Area,
+    pub info: Info,
+    pub tracks: Vec<Track>,
+}
+
+/// Flights near `req.near` for `hours` from `req.start`, fetched if need be, as `locate` would load them.
+pub fn nearby(req: &LocateRequest, hours: f64, ui: &dyn Ui) -> Result<(Nearby, (f64, f64))> {
+    let cache = Cache::resolve(req.cache.as_deref())?;
+    let start = parse_start(req.start.as_deref().unwrap_or_default())?.t;
+    let area = resolve_area(req, &cache, ui)?;
+    let window = (start, start + hours * 3600.0);
+    let b = bbox(&area, 0.0);
+    let w = Wanted { source: req.flights, near: Some(b), max_alt_m: MAX_ALT_M, window, others: &[] };
+    let o = FetchOptions { offline: req.offline, yes: req.yes, keep_raw: req.keep_raw, max_cache_gb: req.max_cache_gb };
+    let f = ensure(&cache, &w, &o, ui)?;
+    let q = TrackQuery { t_start: window.0, t_end: window.1, bbox: Some(b), max_alt_m: Some(MAX_ALT_M), exclude_engines: Vec::new() };
+    Ok((Nearby { area, info: f.info.clone(), tracks: load_tracks(&f.store, &q)? }, window))
+}
+
+fn area_root(cache: &Cache) -> PathBuf {
+    cache.root.join("adsb/area")
+}
+
+fn day0(date: &str) -> f64 {
+    crate::adsb::manifest::parse_utc(date).unwrap_or(0.0)
+}
+
+fn clip(w: (f64, f64), date: &str) -> (f64, f64) {
+    let d = day0(date);
+    (w.0.max(d), w.1.min(d + 86_400.0))
+}
+
+/// Times and a box for which every aircraft's trace is in the pool.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+struct Span {
+    bbox: Bbox,
+    t0: f64,
+    t1: f64,
+}
+
+/// One day's traces fetched so far, whole days of single aircraft, for any area.
+struct Pool {
+    dir: PathBuf,
+    spans: Vec<Span>,
+}
+
+impl Pool {
+    fn open(cache: &Cache, date: &str) -> Pool {
+        let dir = area_root(cache).join("raw").join(date);
+        let spans = std::fs::read(dir.join("spans.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        Pool { dir, spans }
+    }
+
+    fn covers(&self, b: Bbox, w: (f64, f64)) -> bool {
+        let mut fits: Vec<(f64, f64)> = self
+            .spans
+            .iter()
+            .filter(|s| s.bbox.0 <= b.0 && s.bbox.1 <= b.1 && s.bbox.2 >= b.2 && s.bbox.3 >= b.3)
+            .map(|s| (s.t0, s.t1))
+            .collect();
+        fits.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let mut upto = w.0;
+        for (a, z) in fits {
+            if a <= upto {
+                upto = upto.max(z);
+            }
+        }
+        upto >= w.1 && !self.spans.is_empty()
+    }
+
+    fn traces(&self) -> PathBuf {
+        self.dir.join("traces")
+    }
+
+    fn has(&self, id: u32) -> bool {
+        self.traces().join(format!("trace_full_{}.json", crate::adsb::model::format_icao(id))).is_file()
+    }
+
+    fn layout(&self, size: u64) -> Option<Layout> {
+        let l: Layout = serde_json::from_slice(&std::fs::read(self.dir.join("layout.json")).ok()?).ok()?;
+        (l.size == size).then_some(l)
+    }
+}
+
+/// Write through a temporary name, so that an interrupted run never leaves half a file.
+fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
+    let tmp = path.with_extension("part");
+    std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path)).with_context(|| format!("writing {}", path.display()))
+}
+
+/// The parts of a release as one stretch of bytes.
+struct Remote {
+    parts: Vec<Part>,
+    size: u64,
+    read: AtomicU64,
+}
+
+struct Part {
+    url: String,
+    /// Signed address behind `url`; expires after some minutes.
+    at: RwLock<String>,
+    start: u64,
+    size: u64,
+}
+
+const TRIES: u32 = 5;
+
+impl Remote {
+    fn open(day: &Day) -> Result<Remote> {
+        let mut parts = Vec::new();
+        let mut size = 0;
+        for a in &day.parts {
+            let (at, n) = http::resolve(&a.url)?.with_context(|| format!("{} is gone", a.name))?;
+            parts.push(Part { url: a.url.clone(), at: RwLock::new(at), start: size, size: n });
+            size += n;
+        }
+        Ok(Remote { parts, size, read: AtomicU64::new(0) })
+    }
+
+    fn read_part(&self, p: &Part, off: u64, n: usize) -> Result<Vec<u8>> {
+        let mut last = None;
+        for i in 0..TRIES {
+            if i > 0 {
+                std::thread::sleep(Duration::from_millis(400 << i));
+                if let Ok(Some((at, _))) = http::resolve(&p.url) {
+                    *p.at.write().unwrap() = at;
+                }
+            }
+            let at = p.at.read().unwrap().clone();
+            match http::range(&at, off, n) {
+                Ok(b) => {
+                    self.read.fetch_add(n as u64, Ordering::Relaxed);
+                    return Ok(b);
+                }
+                Err(e) => last = Some(e),
+            }
+        }
+        // The signed address is long and useless in a message.
+        Err(last.unwrap()).with_context(|| format!("reading part of {}", p.url))
+    }
+}
+
+impl RangeRead for Remote {
+    fn size(&self) -> u64 {
+        self.size
+    }
+
+    fn read(&self, off: u64, n: usize) -> Result<Vec<u8>> {
+        let end = off + n as u64;
+        let mut out = Vec::new();
+        for p in self.parts.iter().filter(|p| p.start < end && p.start + p.size > off) {
+            let (a, b) = (off.max(p.start), end.min(p.start + p.size));
+            let got = self.read_part(p, a - p.start, (b - a) as usize)?;
+            if out.is_empty() { out = got } else { out.extend(got) }
+        }
+        anyhow::ensure!(out.len() == n, "read past the end of the archive");
+        Ok(out)
+    }
+}
+
+/// Aircraft in `bbox` below `max_alt_m` during `spans`.
+struct Near<'a> {
+    bbox: Bbox,
+    max_alt_m: f64,
+    spans: &'a [(f64, f64)],
+}
+
+/// Fetch the aircraft in `near`. Returns the bytes downloaded, or `None` if an archive can't be read
+/// this way.
+fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui: &dyn Ui) -> Result<Option<u64>> {
+    let spans = near.spans;
+    let missing: Vec<&String> =
+        dates.iter().filter(|d| !clipped(spans, d).iter().all(|w| Pool::open(cache, d).covers(near.bbox, *w))).collect();
+    let list = missing.iter().map(|d| d.as_str()).collect::<Vec<_>>().join(" and ");
+    if o.offline {
+        return Err(NeedsInput(format!(
+            "The cache has no ADS-B data for this area on {list} and --offline is set; run without --offline to download it."
+        ))
+        .into());
+    }
+    ui.info(&format!("Looking up the adsb.lol archive for {list}..."));
+    let mut plan = Vec::new();
+    for d in missing {
+        let day = release(d)?;
+        let remote = Remote::open(&day)?;
+        let pool = Pool::open(cache, d);
+        let layout = match pool.layout(remote.size) {
+            Some(l) => l,
+            None => match Layout::read(&remote) {
+                Ok(l) => l,
+                Err(e) if e.to_string().contains("no replay snapshots") => return Ok(None),
+                Err(e) => return Err(e).with_context(|| format!("reading the {d} archive")),
+            },
+        };
+        plan.push((d, remote, pool, layout));
+    }
+    let heat: u64 = plan.iter().map(|(d, _, _, l)| heat_bytes(l, d, spans)).sum();
+    let need = heat + TRACES_BYTES * plan.len() as u64;
+    let whole: u64 = plan.iter().map(|p| p.1.size).sum();
+    let (used, limit) = (cache.size_bytes(), (o.max_cache_gb * 1e9) as u64);
+    if used + need > limit {
+        return Err(NeedsInput(format!(
+            "Downloading the flights nearby for {list} needs up to {:.1} GB of cache ({:.1} GB in use, limit {:.0} GB); raise --max-cache-gb or free space in {}.",
+            gb(need),
+            gb(used),
+            o.max_cache_gb,
+            cache.root.display()
+        ))
+        .into());
+    }
+    let about = format!("about {:.1} GB, instead of {:.1} GB for everything", gb(need), gb(whole));
+    if !o.yes && !ui.confirm(&format!("Download the flights nearby for {list} from adsb.lol: {about}?")) {
+        return Err(NeedsInput(format!("Need the flights nearby for {list} from adsb.lol ({about}); rerun with --yes to download them.")).into());
+    }
+    ensure_typedb(cache, ui)?;
+    let mut total = 0;
+    for (d, remote, pool, layout) in plan {
+        fetch_pool(cache, d, &remote, (pool, layout), &Near { spans: &clipped(spans, d), ..*near }, ui)
+            .with_context(|| format!("fetching the flights nearby for {d}"))?;
+        total += remote.read.load(Ordering::Relaxed);
+    }
+    Ok(Some(total))
+}
+
+/// The parts of `spans` on `date`, overlaps merged.
+fn clipped(spans: &[(f64, f64)], date: &str) -> Vec<(f64, f64)> {
+    let mut v: Vec<_> = spans.iter().map(|w| clip(*w, date)).filter(|w| w.0 < w.1).collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for w in v {
+        match out.last_mut() {
+            Some(l) if w.0 <= l.1 => l.1 = l.1.max(w.1),
+            _ => out.push(w),
+        }
+    }
+    out
+}
+
+fn padded(spans: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    spans.iter().map(|w| (w.0 - EXTRA_S, w.1 + EXTRA_S)).collect()
+}
+
+fn heat_bytes(l: &Layout, date: &str, spans: &[(f64, f64)]) -> u64 {
+    let hours = heatmap::half_hours(day0(date), &padded(&clipped(spans, date)));
+    hours.iter().filter_map(|h| l.heatmap(*h)).map(|h| h.1).sum()
+}
+
+fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout): (Pool, Layout), near: &Near, ui: &dyn Ui) -> Result<()> {
+    let Near { bbox: b, max_alt_m, spans } = *near;
+    std::fs::create_dir_all(pool.traces()).with_context(|| format!("creating {}", pool.traces().display()))?;
+    let looked = padded(spans);
+    let half_hours = heatmap::half_hours(day0(date), &looked);
+    let heat: Vec<(u64, u64)> = half_hours
+        .iter()
+        .map(|&i| layout.heatmap(i).with_context(|| format!("the archive has no snapshots for {:02}:{:02} UTC", i / 2, i % 2 * 30)))
+        .collect::<Result<_>>()?;
+    let extra = (EXTRA_M / 111_000.0, EXTRA_M / (111_000.0 * b.0.to_radians().cos()));
+    let wide = (b.0 - extra.0, b.1 - extra.1, b.2 + extra.0, b.3 + extra.1);
+    let bytes: u64 = heat.iter().map(|h| h.1).sum();
+    let share = |total: u64, label: String| move |done: usize, all: usize| ui.progress(&label, total * done as u64 / all as u64, total);
+
+    let nearby = |h: &(u64, u64)| -> Result<HashSet<u32>> {
+        let mut ids = HashSet::new();
+        heatmap::aircraft_in(&remote.read(h.0, h.1 as usize)?, wide, &looked, max_alt_m + EXTRA_ALT_M, &mut ids)?;
+        Ok(ids)
+    };
+    // Each is ~18 MB, so a few at a time is plenty.
+    let ids: BTreeSet<u32> = parallel(&heat, 4, nearby, &mut share(bytes, format!("{date} who flew nearby")))?.into_iter().flatten().collect();
+    let new: HashSet<u32> = ids.iter().copied().filter(|&id| !pool.has(id)).collect();
+    ui.info(&format!("  {date}: {} aircraft nearby, {} to fetch", ids.len(), new.len()));
+
+    let mut absent = 0;
+    if !new.is_empty() {
+        if layout.marks.is_empty() {
+            layout.add_marks(remote, http::MAX_PARALLEL, &mut share(40_000_000, format!("{date} finding their tracks")))?;
+            write_whole(&pool.dir.join("layout.json"), &serde_json::to_vec(&layout)?)?;
+        }
+        let dir = pool.traces();
+        let save = |name: &str, bytes: &[u8]| write_whole(&dir.join(name), bytes);
+        let est = 2_000_000 * new.len() as u64;
+        absent = read_traces(remote, &layout, &new, http::MAX_PARALLEL, &save, &mut share(est, format!("{date} fetching tracks")))?.len();
+    }
+    if absent * 10 > ids.len().max(10) {
+        bail!("{absent} of the {} aircraft nearby have no track in the archive", ids.len());
+    }
+    if absent > 0 {
+        ui.info(&format!("  {absent} of them have no track in the archive"));
+    }
+    if ids.is_empty() && std::fs::read_dir(pool.traces())?.next().is_none() {
+        // Nothing flew there: an empty answer, not a store.
+        std::fs::create_dir_all(area_root(cache).join("store"))?;
+    } else {
+        let opts = IngestOptions { typedb_dir: Some(cache.typedb()), ..IngestOptions::default() };
+        ingest_day(&pool.traces(), &area_root(cache).join("store"), &opts).with_context(|| format!("processing the {date} flights"))?;
+    }
+    pool.spans.extend(spans.iter().map(|w| Span { bbox: b, t0: w.0, t1: w.1 }));
+    write_whole(&pool.dir.join("spans.json"), &serde_json::to_vec(&pool.spans)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const B: Bbox = (40.0, -84.0, 41.0, -83.0);
+
+    fn pool(spans: &[(Bbox, f64, f64)]) -> Pool {
+        Pool { dir: PathBuf::new(), spans: spans.iter().map(|&(bbox, t0, t1)| Span { bbox, t0, t1 }).collect() }
+    }
+
+    #[test]
+    fn a_pool_covers_only_what_was_fetched() {
+        let wide = (39.0, -85.0, 42.0, -82.0);
+        let p = pool(&[(wide, 200.0, 300.0), (B, 0.0, 210.0), ((40.2, -84.0, 41.0, -83.0), 300.0, 900.0)]);
+        assert!(p.covers(B, (10.0, 290.0)));
+        assert!(!p.covers(B, (10.0, 310.0)));
+        assert!(!p.covers(wide, (100.0, 250.0)));
+        assert!(!pool(&[]).covers(B, (0.0, 0.0)));
+    }
+
+    #[test]
+    fn spans_are_cut_at_midnight_and_merged() {
+        let d = day0("2026-09-08");
+        assert_eq!(d, 1_788_825_600.0);
+        assert_eq!(clipped(&[(d - 50.0, d + 10.0), (d + 5.0, d + 20.0), (d + 90.0, d + 95.0)], "2026-09-08"), [(d, d + 20.0), (d + 90.0, d + 95.0)]);
+        assert!(clipped(&[(d - 50.0, d - 10.0)], "2026-09-08").is_empty());
+    }
+
+    #[test]
+    fn a_cached_day_is_used_and_an_area_needs_a_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = Cache { root: tmp.path().into() };
+        let o = FetchOptions { offline: true, yes: false, keep_raw: false, max_cache_gb: 20.0 };
+        let t = day0("2026-09-08") + 3600.0;
+        let get = |s, near| {
+            let w = Wanted { source: s, near, max_alt_m: 9000.0, window: (t, t + 60.0), others: &[] };
+            ensure(&cache, &w, &o, &super::super::ui::QuietUi)
+        };
+        let msg = |r: Result<Flights>| r.err().unwrap().downcast::<NeedsInput>().unwrap().0;
+        assert!(msg(get(Source::Area, None)).contains("--near"));
+        assert!(msg(get(Source::Auto, Some(B))).contains("this area"));
+        assert!(msg(get(Source::Auto, None)).contains("~3.5 GB"));
+        let day = crate::adsb::manifest::day_dir(&cache.store(), "2026-09-08");
+        std::fs::create_dir_all(&day).unwrap();
+        std::fs::write(day.join("manifest.json"), "{}").unwrap();
+        let f = get(Source::Area, Some(B)).unwrap();
+        assert_eq!((f.info.source, f.store.clone()), (Source::Day, cache.store()));
+        assert!(f.covers((t - 60.0, t)) && !f.covers((t - 7200.0, t)));
+    }
+}
