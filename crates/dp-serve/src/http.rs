@@ -1,7 +1,7 @@
 //! Routing and handlers. Every API error is `{"error": "<human sentence>"}` with a 4xx/5xx status.
 //!
 //! - `GET  /api/info` → `{max_upload_bytes, version}`
-//! - `GET  /api/jobs` → `{jobs: [Job]}`, newest 200
+//! - `GET  /api/jobs` → `{jobs: [Job], total}`: the newest [`LISTED`], with only what a list shows
 //! - `POST /api/jobs` raw audio body, `X-Filename`, `X-Locate: <percent-encoded JobForm JSON>` → 202 Job
 //! - `GET  /api/jobs/{id}` → Job (job.json plus `files: {html,geojson,json → url}` and `ahead`)
 //! - `POST /api/jobs/{id}/rerun` JobForm JSON → 202 Job, a new job on the same audio
@@ -21,6 +21,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::Arc;
 use tiny_http::{Header, Method, Request, Response};
+
+/// How many recordings `GET /api/jobs` gives.
+const LISTED: usize = 200;
 
 type Resp = Response<Box<dyn Read + Send>>;
 
@@ -58,7 +61,7 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     match (method, parts.as_slice()) {
         (Method::Get, ["api", "info"]) => ok(json!({ "max_upload_bytes": ctx.max_upload, "version": env!("CARGO_PKG_VERSION") })),
-        (Method::Get, ["api", "jobs"]) => ok(json!({ "jobs": ctx.store.list(200).iter().map(|j| view(ctx, j)).collect::<Vec<_>>() })),
+        (Method::Get, ["api", "jobs"]) => ok(library(ctx)),
         (Method::Post, ["api", "jobs"]) => create(ctx, req),
         (Method::Get, ["api", "jobs", id]) => match ctx.store.load(id) {
             Some(job) => ok(view(ctx, &job)),
@@ -234,8 +237,29 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
     Ok(f)
 }
 
+/// The newest recordings with only what a list shows, and how many there are in all.
+fn library(ctx: &Ctx) -> Value {
+    let jobs: Vec<Value> = ctx
+        .store
+        .list(LISTED)
+        .iter()
+        .map(|job| {
+            let mut v = summary(job);
+            for k in ["events", "audio", "bytes", "updated"] {
+                v.as_object_mut().map(|o| o.remove(k));
+            }
+            if let Some(f) = v.get_mut("form").and_then(Value::as_object_mut) {
+                f.retain(|k, _| k == "start" || k == "near");
+            }
+            v
+        })
+        .collect();
+    let total = if jobs.len() < LISTED { jobs.len() } else { ctx.store.count() };
+    json!({ "jobs": jobs, "total": total })
+}
+
 fn view(ctx: &Ctx, job: &Job) -> Value {
-    let mut v = serde_json::to_value(job).unwrap_or(Value::Null);
+    let mut v = summary(job);
     let files: serde_json::Map<String, Value> = ["html", "geojson", "json", "gpkg", "spectrogram"]
         .into_iter()
         .filter(|k| ctx.store.artifact(job, k).is_some())
@@ -244,6 +268,12 @@ fn view(ctx: &Ctx, job: &Job) -> Value {
     v["files"] = Value::Object(files);
     v["audio_url"] = json!(format!("/api/jobs/{}/audio", job.id));
     v["ahead"] = json!(ctx.queue.ahead_of(&job.id));
+    v
+}
+
+/// A job without the paths of its files on this computer.
+fn summary(job: &Job) -> Value {
+    let mut v = serde_json::to_value(job).unwrap_or(Value::Null);
     if let Some(o) = v.get_mut("outcome").and_then(Value::as_object_mut) {
         for k in ["html", "geojson", "json", "result"] {
             o.remove(k);

@@ -32,7 +32,7 @@ export class Hud {
     this.say.textContent = up > 75 ? "Look almost straight up" : `Look ${compass(f.look.bearing, true)}, ${Math.max(0, up)}° up`;
     const set = (k, v) => { this.rows[k][1].textContent = v; };
     this.rows.height[0].textContent = f.sea ? "Above sea level" : "Above ground";
-    set("height", heightText(f.height)); set("speed", speedText(f.speed)); set("heading", `${compass(f.heading)}, ${String(Math.round(f.heading) % 360).padStart(3, "0")}°`);
+    set("height", heightText(f.height)); set("speed", speedText(f.speed)); set("heading", f.speed < 1.5 ? "hardly moving" : `${compass(f.heading)}, ${String(Math.round(f.heading) % 360).padStart(3, "0")}°`);
     this.rows.climb[0].textContent = f.climb < -0.5 ? "Descending" : f.climb > 0.5 ? "Climbing" : "Level";
     set("climb", climbText(f.climb)); set("range", metresText(f.range));
     set("delay", f.delay === null ? "not logged" : `${f.delay.toFixed(1)} s late`);

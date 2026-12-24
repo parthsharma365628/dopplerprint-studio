@@ -141,18 +141,22 @@ function ball(n = 40, rows = 20) {
 
 export class Scene {
   constructor() {
-    Object.assign(this, { id: "flight3d", type: "custom", renderingMode: "3d", on: false, stretch: 1, colors: null, origin: null, paths: [], live: null, m: null });
+    Object.assign(this, { id: "flight3d", type: "custom", renderingMode: "3d", on: false, tracks: true, base: 0, stretch: 1, colors: null, origin: null, paths: [], live: null, m: null });
   }
 
   onAdd(map, gl) {
     this.map = map; this.gl = gl;
-    this.ok = typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
-    if (!this.ok) return;
+    try { this.start(gl); this.ok = true; } catch (e) { this.ok = false; console.warn("3D view:", e.message); }
+    this.onready?.();
+  }
+  /** Compiles everything the view draws with. Throws where the browser or graphics card can't. */
+  start(gl) {
+    if (typeof WebGL2RenderingContext === "undefined" || !(gl instanceof WebGL2RenderingContext)) throw new Error("needs WebGL 2");
     const program = (vs, fs) => {
       const p = gl.createProgram();
-      for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); gl.attachShader(p, x); }
+      for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); gl.attachShader(p, x); gl.deleteShader(x); }
       gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`3D view: ${gl.getProgramInfoLog(p) || "shader failed"}`);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || "shader failed");
       const u = {}, a = {};
       for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const { name } = gl.getActiveUniform(p, i); u[name] = gl.getUniformLocation(p, name); }
       for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_ATTRIBUTES); i++) { const { name } = gl.getActiveAttrib(p, i); if (!name.startsWith("gl_")) a[name] = gl.getAttribLocation(p, name); }
@@ -163,7 +167,13 @@ export class Scene {
     this.moving = this.buffer([], [["a", 3], ["ka", 1], ["b", 3], ["kb", 1]], this.line, 1, 16);
     this.stale = true;
   }
-  onRemove() { this.gl = null; }
+  onRemove(map, gl) {
+    if (this.ok) {
+      for (const x of [this.line, this.solid, this.shell]) gl.deleteProgram(x.p);
+      for (const b of [this.ball, this.moving, ...Object.values(this.shapes), ...(this.built || []).flatMap((x) => [x.line, x.wall, x.shadow])]) this.free(b);
+    }
+    this.built = null; this.gl = null;
+  }
 
   /** A vertex array over `data`. `step` is the stride in bytes when instances overlap, as the points of a line do. */
   buffer(data, layout, prog, divisor = 0, step = 0) {
@@ -185,7 +195,7 @@ export class Scene {
    * With `sea`, `up` is above sea level instead: the engine had no terrain for the area.
    * `wall` adds the see-through curtain down to the ground.
    */
-  load({ origin, paths, sea = false }) { Object.assign(this, { origin, paths, sea, live: null, stale: true }); this.map?.triggerRepaint(); }
+  load({ origin, paths, sea = false }) { Object.assign(this, { origin, paths, sea, live: null, base: 0, stale: true }); this.map?.triggerRepaint(); }
   /** What moves: {at: [lng, lat, up], motion, engine, mic, from: [lng, lat, up] | null, shells: [[lng, lat, up, radius, strength]], pulse}. */
   show(live) { this.live = live; this.map?.triggerRepaint(); }
   set(patch) { Object.assign(this, patch, { stale: true }); this.map?.triggerRepaint(); }
@@ -252,7 +262,7 @@ export class Scene {
     };
 
     gl.depthMask(true);
-    for (const b of this.built) {
+    if (this.tracks) for (const b of this.built) {
       if (b.shadow) line(b.shadow, b.n, 1.6, c(ink, 0.35));
       line(b.line, b.n, b.wide ? 3.4 : b.hit ? 2 : 1.4, c(b.hit ? blue : grey, b.wide ? 1 : 0.75));
     }
@@ -271,7 +281,7 @@ export class Scene {
       line(segments([at, foot]), 1, 1.2, c(ink, 0.6), { dash: 60 * this.stretch });
     }
     gl.depthMask(false);
-    for (const b of this.built) if (b.wall) solid(b.wall, I, c(blue));
+    if (this.tracks) for (const b of this.built) if (b.wall) solid(b.wall, I, c(blue));
     if (l) {
       const { p, u } = this.shell;
       if (l.shells.length) {

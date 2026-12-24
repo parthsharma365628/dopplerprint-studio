@@ -129,15 +129,18 @@ impl Store {
         serde_json::from_slice(&bytes).ok()
     }
 
+    fn ids(&self) -> Vec<String> {
+        let names = std::fs::read_dir(&self.root).into_iter().flatten().flatten();
+        names.filter_map(|e| e.file_name().into_string().ok()).filter(|n| valid_id(n)).collect()
+    }
+
+    pub fn count(&self) -> usize {
+        self.ids().len()
+    }
+
     /// Newest first.
     pub fn list(&self, limit: usize) -> Vec<Job> {
-        let mut ids: Vec<String> = std::fs::read_dir(&self.root)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|e| e.file_name().into_string().ok())
-            .filter(|n| valid_id(n))
-            .collect();
+        let mut ids = self.ids();
         ids.sort_unstable_by(|a, b| b.cmp(a));
         ids.iter().filter_map(|id| self.load(id)).take(limit).collect()
     }

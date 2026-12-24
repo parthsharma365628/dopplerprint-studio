@@ -125,18 +125,21 @@ export class ChartMap extends EventTarget {
     const add = () => { if (!this.map.getLayer(this.scene.id)) this.map.addLayer(this.scene); };
     this.map.on("styledata", add);
     // Ground heights read as 0 until their tiles arrive, so place the flight again whenever more have.
-    const land = () => {
-      if (!this.map.getTerrain() || !this.map.getSource("relief")) return;
+    const land = (tries) => {
       const at = this.scene.origin;
-      if (!at || !(this.scene.land(at) || this.map.isSourceLoaded("relief"))) { this.landing = setTimeout(land, 500); return; }
+      if (!at || !this.map.getTerrain() || !this.map.getSource("relief")) return;
+      // The spot's own height, or 0 once nothing more has come for two seconds for the part of the map that holds it.
+      const known = this.map.queryTerrainElevation(at) || (tries < 37 && !this.map.isMoving() && this.map.getBounds().contains(at) && this.map.isSourceLoaded("relief"));
+      if (!known) { if (tries > 0) this.landing = setTimeout(land, 500, tries - 1); return; }
       this.landed = true; this.scene.set({}); this.dispatchEvent(new Event("land"));
     };
-    this.map.on("sourcedata", (e) => { if (e.sourceId === "relief" && e.tile) { clearTimeout(this.landing); this.landing = setTimeout(land, 250); } });
+    this.seek = () => { clearTimeout(this.landing); this.landing = setTimeout(land, 250, 40); };
+    this.map.on("sourcedata", (e) => { if (e.sourceId === "relief" && e.tile) this.seek(); });
     // Taking hold of the map ends an automatic camera.
-    for (const e of ["dragstart", "zoomstart", "rotatestart", "pitchstart"]) this.map.on(e, (x) => { if (x.originalEvent && this.camera !== "free") this.view("free"); });
+    for (const e of ["dragstart", "zoomstart", "rotatestart", "pitchstart"]) this.map.on(e, (x) => { if (x.originalEvent && this.camera !== "free") this.view("free", true); });
     this.camera = "free";
     this.map.addControl(new gl.AttributionControl({ compact: true, customAttribution: 'Flights: <a href="https://adsb.lol">adsb.lol</a> (ODbL)' }), "bottom-right");
-    this.map.addControl(new gl.ScaleControl({ maxWidth: 110 }), "bottom-right");
+    this.scale = new gl.ScaleControl({ maxWidth: 110 }); this.map.addControl(this.scale, "bottom-right"); this.units();
     this.map.on("click", (e) => this.dispatchEvent(new CustomEvent("pick", { detail: [e.lngLat.lng, e.lngLat.lat] })));
     this.map.on("mousemove", "heat", (e) => this.dispatchEvent(new CustomEvent("cell", { detail: { p: e.features[0].properties, at: e.point } })));
     this.map.on("mouseleave", "heat", () => this.dispatchEvent(new CustomEvent("cell", { detail: null })));
@@ -166,7 +169,7 @@ export class ChartMap extends EventTarget {
       layers = background(c, LOCAL, false);
     }
     for (const [k, v] of Object.entries(this.data)) sources[k] = { type: "geojson", data: v };
-    this.scene?.set({ on: s.three && s.tracks, stretch: s.stretch, colors: { blue: over.blue, magenta: over.magenta, grey: over.grey, halo: over.halo, ink: over.text } });
+    this.scene?.set({ on: s.three, tracks: s.tracks, stretch: s.stretch, colors: { blue: over.blue, magenta: over.magenta, grey: over.grey, halo: over.halo, ink: over.text } });
     const three = s.three ? { sky: { "sky-color": c.sky, "horizon-color": c.haze, "fog-color": c.haze, "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.85, "atmosphere-blend": 0 } } : {};
     if (s.terrain) sources.relief = RELIEF;
     const land = this.map?.getTerrain();
@@ -181,8 +184,11 @@ export class ChartMap extends EventTarget {
     const want = this.s.three && this.s.terrain ? { source: "relief", exaggeration: this.s.stretch } : null, have = this.map.getTerrain();
     if (have && !want) { this.map.setTerrain(null); this.landed = false; this.dispatchEvent(new Event("land")); }
     this.map.setStyle(this.style(), { diff: true });
-    if (want && have?.exaggeration !== want.exaggeration) { if (this.map.getSource("relief")) this.map.setTerrain(want); else this.map.once("styledata", () => this.restyle()); }
+    if (want && have?.exaggeration !== want.exaggeration) { if (this.map.getSource("relief")) { this.map.setTerrain(want); this.seek(); } else this.map.once("styledata", () => this.restyle()); }
   }
+
+  /** Puts the scale in the units chosen in Settings. */
+  units() { this.scale.setUnit(prefs.get("units") === "us" ? "imperial" : "metric"); }
 
   put(name, features) {
     this.data[name] = fc(features);
@@ -194,7 +200,7 @@ export class ChartMap extends EventTarget {
     const reach = (url) => fetch(url, { signal: AbortSignal.timeout(6000) }).then((r) => r.ok, () => false);
     const one = (url) => url.replace("{z}", 4).replace("{x}", 4).replace("{y}", 6);
     const [online, terrain, imagery] = await Promise.all([reach(TILES), reach(one(TERRAIN)), reach(one(IMAGERY))]);
-    this.set({ online, terrain: online && terrain, imagery });
+    this.set({ online, terrain, imagery });
   }
 
   pin(id, kind, at, { label, drag, onclick } = {}) {
@@ -214,7 +220,7 @@ export class ChartMap extends EventTarget {
   unpin(id) { this.pins.get(id)?.remove(); this.pins.delete(id); }
   clear() {
     for (const id of [...this.pins.keys()]) this.unpin(id);
-    this.last = null; this.scene.load({ origin: null, paths: [] }); this.view("free");
+    this.last = null; this.landed = false; this.scene.load({ origin: null, paths: [] }); this.view("free");
     for (const k of ["heat", "region", "tracks", "area", "fly", "measure"]) this.put(k, []);
   }
 
@@ -222,6 +228,7 @@ export class ChartMap extends EventTarget {
 
   /** The flights as the 3D view needs them. With `sea`, `ground` is sea level and not the real ground. `live` is the part of a matched flight that is in the recording: it gets a wall. */
   paths(origin, ground, flights, live, sea) {
+    this.landed = false; this.seek(); // heights known for the last place say nothing about this one
     this.scene.load({ origin, sea, paths: flights.flatMap(({ flight, hit }) => {
       const T = flight.times, sample = (from, to) => {
         const pts = [], a = Math.max(T[0], from), b = Math.min(T.at(-1), to), n = Math.max(1, Math.min(600, Math.ceil((b - a) / 2)));
@@ -265,21 +272,25 @@ export class ChartMap extends EventTarget {
   height(p, up) {
     if (!this.landed) return { height: up, sea: !!this.scene.sea };
     const k = this.s.stretch, land = (q) => this.scene.land(q) / k;
-    return { height: up + (this.scene.sea ? 0 : land(this.scene.origin)) - land(p), sea: false };
+    // The log and the terrain can disagree by a few metres near a runway; a plane is never under the ground.
+    return { height: Math.max(0, up + (this.scene.sea ? 0 : land(this.scene.origin)) - land(p)), sea: false };
   }
 
   // ---- cameras of the 3D view ----
   /** "free", "follow" (behind the plane), "listen" (from the microphone, looking at the plane) or "circle" (round the spot). */
-  view(name) {
+  /** `held` when a hand on the map ended the camera, so the map must stay where that hand has it. */
+  view(name, held) {
     if (name === this.camera) return;
-    const back = this.camera === "listen" || this.camera === "follow";
+    const back = !held && (this.camera === "listen" || this.camera === "follow");
     this.camera = name;
-    this.map.setCenterClampedToGround(name === "free" || name === "circle"); this.map.setMaxPitch(name === "listen" ? 179 : 85);
+    // Setting a limit would break off the gesture, so with a hand on the map that waits for it to end.
+    const limit = () => { this.map.setCenterClampedToGround(this.camera === "free" || this.camera === "circle"); this.map.setMaxPitch(this.camera === "listen" ? 179 : 85); };
+    if (held) this.map.once("moveend", limit); else limit();
     this.dispatchEvent(new CustomEvent("camera", { detail: { name, back } }));
     this.aim(); cancelAnimationFrame(this.spin);
     if (name === "circle") {
       let was = performance.now();
-      const turn = (now) => { if (this.camera !== "circle") return; this.map.jumpTo({ bearing: this.map.getBearing() + (now - was) * 0.004 }); was = now; this.spin = requestAnimationFrame(turn); };
+      const turn = (now) => { if (this.camera !== "circle") return; if (!this.map.isMoving()) this.map.jumpTo({ bearing: this.map.getBearing() + (now - was) * 0.004 }); was = now; this.spin = requestAnimationFrame(turn); };
       this.spin = requestAnimationFrame(turn);
     }
   }
