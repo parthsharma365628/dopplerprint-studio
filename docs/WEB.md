@@ -17,6 +17,8 @@
 | See and fix the curves | How each pitch curve was found, step by step. Curves can be left out, moved, redrawn, or found again with other settings, and then searched again |
 | Try a spot | Drag a pin to see the pitch a microphone there would have heard |
 | Measure | Distance from the answer to a known spot |
+| My recordings | Search and filter; every located recording is a dot on the map |
+| Save | The view as a picture, or the flyover as a film with its sound, both with the map credits |
 | Settings | Metric or US units, day or night colours, keyboard shortcuts. Kept in the browser |
 | Examples | Three bundled results that work with no data and no internet |
 
@@ -71,7 +73,7 @@ chance check, so the site shows the count beside the result and in the editor.
 | Endpoint | Returns | Used by |
 |---|---|---|
 | `GET /api/info` | Version and upload limit | Header, form |
-| `GET /api/jobs` | The newest 20 recordings | My recordings |
+| `GET /api/jobs` | The newest 200 recordings | My recordings |
 | `POST /api/jobs` | A new job. Body is the audio; `X-Filename` and `X-Locate` carry the form | Locate |
 | `GET /api/jobs/{id}` | State, progress and outcome | Progress and result |
 | `POST /api/jobs/{id}/rerun` | A new job on the same audio | Change details and run again |

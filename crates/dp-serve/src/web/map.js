@@ -98,6 +98,7 @@ function overlays(c, s) {
 const PIN = {
   best: '<svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" class="p-ring"/><circle cx="22" cy="22" r="8" class="p-dot"/><path d="M22 1v8M22 35v8M1 22h8M35 22h8" class="p-tick"/></svg>',
   alt: '<svg viewBox="0 0 28 28"><circle cx="14" cy="14" r="10" class="p-alt"/></svg>',
+  job: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" class="p-job"/></svg>',
   guess: '<svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="12" class="p-guess"/><text x="15" y="20.5" text-anchor="middle">?</text></svg>',
   truth: '<svg viewBox="0 0 26 26"><path d="M13 3l9 10-9 10L4 13z" class="p-truth"/></svg>',
   test: '<svg viewBox="0 0 30 40"><path d="M15 39C6 26 2 21 2 14a13 13 0 0 1 26 0c0 7-4 12-13 25z" class="p-test"/><circle cx="15" cy="14" r="5" class="p-hole"/></svg>',
