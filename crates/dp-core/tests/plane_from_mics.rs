@@ -36,6 +36,35 @@ fn two_microphones_leave_both_sides_open() {
 }
 
 #[test]
+fn a_few_arrival_times_do_not_vouch_for_the_clocks() {
+    let mut rec = heard(&[Path { heading_deg: 150.0, ..PASS }], &THREE[..2], &[0.0, 5.0], true);
+    let all = rec.lags.clone();
+    assert!(!matches!(locate(&rec, &Trust::default()), Outcome::Located(_) | Outcome::Several(_)));
+    for few in [vec![], all[..1].to_vec(), all[..5].to_vec()] {
+        rec.lags = few;
+        assert!(matches!(locate(&rec, &Trust::default()), Outcome::CantTell(Why::ClocksUnchecked | Why::NoStraightFlight, _)));
+    }
+    let good = heard(&[Path { heading_deg: 150.0, ..PASS }], &THREE[..2], &[], true);
+    assert!(matches!(locate(&good, &Trust::default()), Outcome::Several(_)));
+}
+
+#[test]
+fn input_that_does_not_belong_together_is_refused() {
+    let good = heard(&[PASS], &THREE, &[], true);
+    let bad = |f: &dyn Fn(&mut Recording)| {
+        let mut r = good.clone();
+        f(&mut r);
+        assert!(matches!(locate(&r, &Trust::default()), Outcome::CantTell(Why::BadInput, _)));
+    };
+    bad(&|r| { r.mics.pop(); });
+    bad(&|r| r.lags[0].b = 7);
+    bad(&|r| r.lags[0].b = 0);
+    bad(&|r| { r.curves[1].f_hz.pop(); });
+    bad(&|r| r.curves[2].t[3] = f64::NAN);
+    bad(&|r| r.curves[0].f_hz[3] = 0.0);
+}
+
+#[test]
 fn trick_cases_are_refused() {
     let misfit = |rec: &Recording| matches!(locate(rec, &Trust::default()), Outcome::CantTell(Why::NoStraightFlight, _));
     assert!(misfit(&heard(&[Path { turn_dps: 1.0, ..PASS }], &THREE, &[], false)), "a turn");

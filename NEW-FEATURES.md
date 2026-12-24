@@ -206,7 +206,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   (Phase 1+) without PARTH's go-ahead after seeing synthetic results.
 
 ### FEAT-20261225-08 — Privacy audit before sharing ("does my clip leak my location?")
-- Status: PROPOSED
+- Status: DONE
 - Necessity: OPTIONAL (note: earwitness already does audit mode incl. thunder;
   differentiate or defer)
 - Problem/user: creators post clips without knowing a flyover can locate them.
@@ -314,6 +314,11 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   times are refused unless the caller vouches for the clocks. Height can't be told beyond about four heights aside, nor
   with two microphones when the track runs along the line through them. Through the app's own note tracker on rendered
   sound, 39 of 40 passes with three microphones were placed, all within 21 m.
+- 2026-12-25 04:35 IST, FEAT-20261225-07 Phase 0: measured again on fresh passes after `a45ff55` (BUG-20261225-50 to 54), 250
+  per row, 16,000 in all. Ordinary, 3 microphones: 100 % placed, 8 / 22 m, height 4 / 17 m (given for 77 %). 2 microphones:
+  73 %, always with a mirror image, 12 / 46 m on the right side. With one microphone on another aircraft, 3 microphones without
+  arrival times answered 1 % wrongly (none before), so "never a confident wrong track" holds only for 3 with arrival times.
+  Through the note tracker 37 of 40 were placed, all within 19 m. The table above is the first set; the note has the new one.
 - 2026-12-25 03:41 IST, FEAT-20261225-03: `DONE` as the smaller slice accepted above, in the commit that adds this line.
   Locate has "Record here", with the start filled in from the clock, and can remember the true spot to show it beside the
   answer. The browser's own recorder is used, so no outside code was needed. Proof: `node tools/web_checks.js "Record
@@ -336,6 +341,11 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   - New: `locate --flight-log FILE` searches the user's own GPX, KML, CSV or readsb log along with the public flights.
     In the site it is "Your own flight log" under Advanced. Proof: `searches_the_users_own_flight_log` and `adsb::flightlog::tests`. Tried on the KML of
     real clip N86LP_R01: 0.2 km from the truth.
+- 2026-12-25 04:55 IST, FEAT-20261225-08: `ACCEPTED` as a smaller slice and `DONE` in the commit that adds this line. A result
+  has "Before you share this recording": found means it gives its place away, can't tell is not called safe, no aircraft is
+  called nothing to go on, and each has matching advice. It repeats no coordinates, but the page around it shows them, since
+  finding the place is what the person asked for. A separate audit mode was left out, as earwitness has one. No outside code
+  was used. Proof: the web check "Advice before sharing".
 - 2026-12-25 04:50 IST (Claude, data source and engine choice thread), FEAT-20261225-02: `ACCEPTED`, `IN PROGRESS`, as a smaller slice. FEAT-03
   already records with an exact start and a kept spot, so what is missing is knowing when to press the button. The page will
   say which propeller planes should pass in the next minutes, only while the person has asked it to. How often that comes true
