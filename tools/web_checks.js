@@ -30,7 +30,7 @@ async function open(b, base, api = {}, { outside = {}, ...options } = {}) {
   const p = await b.newPage({ viewport: { width: 1300, height: 850 }, timezoneId: "America/New_York", ...options });
   p.problems = [];
   p.on("pageerror", (e) => p.problems.push(e.message));
-  const all = { "GET /api/info": { version: "test", max_upload_bytes: 1e9 }, "GET /api/jobs": { jobs: [] }, [`GET /api/jobs/${ID}/audio`]: { status: 200, body: mp3 }, ...api };
+  const all = { "GET /api/info": { version: "test", max_upload_bytes: 1e9 }, "GET /api/jobs": { jobs: [], total: 0 }, [`GET /api/jobs/${ID}/audio`]: { status: 200, body: mp3 }, ...api };
   await p.route("**/*", async (route) => {
     const q = route.request(), u = new URL(q.url());
     if (u.origin !== new URL(base).origin) {
@@ -512,6 +512,84 @@ const CHECKS = {
     }
   },
 
+  async "BUG-20261225-16 changing units keeps the place, the open tool and the film"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#cams:not([hidden])"); await p.waitForFunction(() => !globalThis.dopplerprint.map.map.isMoving());
+    await p.evaluate(() => { globalThis.dopplerprint.player.seek(40); document.querySelector("#panel details").open = true; }); await p.click("#cams [data-cam=follow]"); await p.click('#tools [data-tool="try"]');
+    await p.click("#settings"); await p.click('[data-pref="units-us"]'); await p.click('dialog button:has-text("Done")');
+    const s = await p.evaluate(() => ({ t: globalThis.dopplerprint.player.t, cam: globalThis.dopplerprint.map.camera, tool: document.querySelector("#card h2").textContent, open: document.querySelector("#panel details").open, text: document.querySelector("#panel").textContent, scale: document.querySelector(".maplibregl-ctrl-scale").textContent }));
+    assert.equal(Math.round(s.t), 40); assert.equal(s.cam, "follow"); assert.equal(s.tool, "Try a spot"); assert.ok(s.open); assert.match(s.text, /sq mi/); assert.doesNotMatch(s.text, /km²/); assert.match(s.scale, /mi|ft/);
+    await p.click('nav a:has-text("Locate")'); await p.waitForSelector("#radius"); assert.match(await p.textContent("#radius"), /6\.2 mi, the usual choice/);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261225-17 and 21: a film works with any type, holds on pause, and is saved when leaving"(b, base) {
+    const p = await open(b, base);
+    await p.addInitScript(() => { MediaRecorder.isTypeSupported = () => false; });
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#cams:not([hidden])"); await sleep(800);
+    const sign = () => p.textContent('#tools [data-tool="save"]');
+    await p.click('#tools [data-tool="save"]'); await p.click("#film"); assert.equal(await sign(), "Stop filming"); await sleep(1500);
+    await p.click("#play"); await sleep(300); assert.equal(await sign(), "Stop filming", "a pause holds the film"); await p.click("#play"); await sleep(800);
+    const [film] = await Promise.all([p.waitForEvent("download"), p.click('nav a:has-text("Locate")')]);
+    assert.match(film.suggestedFilename(), /\.(webm|mp4)$/); assert.ok(fs.statSync(await film.path()).size > 5000); assert.equal(await sign(), "Save");
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261225-18 heights below zero and a hovering helicopter are shown sensibly"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "new");
+    const r = await p.evaluate(async () => {
+      const { axis } = await import("./explain.js"), { Flight } = await import("./flight.js"), { Hud } = await import("./hud.js");
+      const T = Array.from({ length: 31 }, (_, i) => i * 4), at = (t) => [-83 + Math.min(t, 40) * 5e-4, 40, 300]; // east for 40 s, then still
+      const f = new Flight({ geometry: { coordinates: T.map(at) }, properties: { times: T, id: "x", engine: "helicopter" } }), m = f.motion(80), root = document.createElement("div");
+      new Hud(root).show({ ...m, height: 300, range: 500, delay: 1, shift: 1, look: { bearing: 0, up: 40 } });
+      return { axes: [0, -30].map((v) => axis(v, true)), heading: m.heading, speed: m.speed, text: root.textContent };
+    });
+    for (const a of r.axes) assert.ok(a.max >= 1 && a.step > 0 && a.max / a.step < 5, JSON.stringify(a));
+    assert.ok(r.speed < 0.1 && Math.abs(r.heading - 90) < 2, JSON.stringify(r)); assert.match(r.text, /hardly moving/); assert.doesNotMatch(r.text, /000°/);
+  },
+
+  async "BUG-20261225-19 picture credits fit and name the map's makers"(b, base) {
+    const p = await open(b, base, {}, { viewport: { width: 900, height: 700 } });
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#hud:not([hidden])"); await sleep(1000);
+    const said = await p.evaluate(async () => {
+      const { compose } = await import("./picture.js"), { map } = globalThis.dopplerprint, said = [], real = CanvasRenderingContext2D.prototype.fillText;
+      map.pin("job-1", "job", map.map.getCenter(), { label: "hidden name", onclick() {} });
+      CanvasRenderingContext2D.prototype.fillText = function (t, x, y, most) { said.push([t, y, x + Math.min(most ?? 0, this.measureText(t).width), this.canvas.width]); return real.apply(this, arguments); };
+      compose(document.createElement("canvas"), map, { title: "Title", line: "One line", note: "" }); CanvasRenderingContext2D.prototype.fillText = real; return said;
+    });
+    const at = (r) => said.find(([t]) => r.test(t));
+    assert.match(at(/OpenStreetMap/)[0], /Overture Maps, © OpenStreetMap contributors/); assert.ok(at(/OpenStreetMap/)[1] > at(/One line/)[1] + 12, "credits have a line of their own"); assert.ok(at(/OpenStreetMap/)[2] <= at(/OpenStreetMap/)[3]);
+    assert.equal(at(/hidden name/), undefined);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261225-20 shortcuts work from the map and with Caps Lock, and the list says how many there are"(b, base) {
+    const list = Array.from({ length: 5 }, (_, i) => ({ ...job("found"), id: `aaaaaaaaaaaa-00000${i}`, file_name: `walk ${i}.wav`, outcome: { status: "found", summary: { best: { lat: 40 + i / 10, lon: -83 } } } }));
+    const p = await open(b, base, { "GET /api/jobs": { jobs: list, total: 5 } });
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#cams:not([hidden])");
+    const cam = () => p.evaluate(() => globalThis.dopplerprint.map.camera);
+    await p.focus(".maplibregl-canvas"); await p.keyboard.press("F"); assert.equal(await cam(), "follow"); await p.keyboard.press("f"); assert.equal(await cam(), "free");
+    await p.evaluate(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "f", repeat: true, bubbles: true }))); assert.equal(await cam(), "free");
+    await p.goto(`${base}#recordings`); await p.waitForSelector("#find"); assert.doesNotMatch(await p.textContent("#panel"), /Showing the newest/);
+    const fits = await p.evaluate(async () => { const { map } = globalThis.dopplerprint, real = map.fit; let n = 0; map.fit = function (...a) { n++; return real.apply(this, a); }; const f = document.querySelector("#find"); await new Promise((r) => setTimeout(r, 700)); n = 0; for (const v of ["w", "wa", "wal", "walk"]) { f.value = v; f.dispatchEvent(new Event("input")); } await new Promise((r) => setTimeout(r, 900)); return n; });
+    assert.equal(fits, 1); await p.fill("#find", "walk"); await p.keyboard.press("Escape"); assert.ok(await p.isVisible("#find"));
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261225-21 kept settings are checked, and hiding flights keeps the plane"(b, base) {
+    const p = await open(b, base);
+    await p.addInitScript(() => { if (!sessionStorage.seen) { sessionStorage.seen = 1; localStorage.setItem("dopplerprint", JSON.stringify({ units: "furlongs", stretch: "x", view: "3d", dock: "flight" })); } });
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#cams:not([hidden])"); assert.ok(await p.isVisible("#profile")); assert.match(await p.textContent("#panel"), /km²/);
+    const s = await p.evaluate(async () => { const { map } = globalThis.dopplerprint; map.set({ tracks: false }); await new Promise((r) => setTimeout(r, 500)); return { on: map.scene.on, tracks: map.scene.tracks, live: !!map.scene.live, stretch: map.s.stretch }; });
+    assert.deepEqual(s, { on: true, tracks: false, live: true, stretch: 1 });
+    await p.evaluate(() => { localStorage.setItem("dopplerprint", JSON.stringify({ units: "us" })); dispatchEvent(new StorageEvent("storage", { key: "dopplerprint" })); });
+    assert.match(await p.textContent("#panel"), /sq mi/);
+    const freed = await p.evaluate(() => { const { map } = globalThis.dopplerprint, gl = map.map.painter.context.gl; let made = 0, gone = 0; for (const [f, d] of [["createProgram", 1], ["deleteProgram", -1]]) { const real = gl[f]; gl[f] = function (...a) { if (d > 0) made++; else gone++; return real.apply(this, a); }; } map.map.removeLayer("flight3d"); return [made, gone]; });
+    assert.equal(freed[1] - freed[0] >= 0 && freed[1] >= 3, true, String(freed));
+    assert.deepEqual(p.problems, []);
+  },
+
   async "The details can be hidden for a bigger map"(b, base) {
     const p = await open(b, base);
     await go(p, base, "example-one-pass"); await p.waitForSelector("#hud:not([hidden])");
@@ -611,6 +689,7 @@ const CHECKS = {
   const b = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"] });
   let failed = 0;
   const todo = Object.entries(CHECKS).filter(([n]) => n.includes(process.argv[2] || ""));
+  if (!todo.length) { console.error(`No check has "${process.argv[2]}" in its name. The checks are:\n  ${Object.keys(CHECKS).join("\n  ")}`); process.exit(2); }
   const worker = async () => {
     for (let c = todo.shift(); c; c = todo.shift()) {
       const [name, run] = c;

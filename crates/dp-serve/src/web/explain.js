@@ -49,7 +49,7 @@ const POINTS = ["north", "north-east", "east", "south-east", "south", "south-wes
 export const compass = (deg, words) => { const p = POINTS[Math.round((deg % 360) / 45) % 8]; return words ? p : p.split("-").map((x) => x[0].toUpperCase()).join(""); };
 /** A round top and step, in metres, for an axis reaching `m`. */
 export function axis(m, height) {
-  const unit = us() ? (height || m < 0.5 * MI ? FT : MI) : 1, x = Math.max(m / unit, 1e-9), p = 10 ** Math.floor(Math.log10(x / 2)), step = [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => x / k <= 3);
+  const unit = us() ? (height || m < 0.5 * MI ? FT : MI) : 1, x = Math.max(m / unit, 1), p = 10 ** Math.floor(Math.log10(x / 2)), step = [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => x / k <= 3);
   return { step: step * unit, max: Math.max(x, step) * unit * 1.02 };
 }
 export const coordText = (lat, lon) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;

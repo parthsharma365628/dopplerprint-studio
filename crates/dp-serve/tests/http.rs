@@ -93,6 +93,11 @@ fn upload_runs_to_a_found_result_with_artifacts() {
 
     let list = request(&h, "GET", "/api/jobs", &[], b"").json();
     assert_eq!(list["jobs"][0]["id"], id.as_str());
+    assert_eq!(list["total"], 1);
+    assert_eq!(list["jobs"][0]["outcome"]["status"], "found");
+    for k in ["files", "events", "audio"] {
+        assert!(list["jobs"][0].get(k).is_none(), "the list leaves out {k}");
+    }
     h.stop();
 }
 

@@ -2,6 +2,7 @@
 import { h, $ } from "./dom.js";
 import { fillZones, toIso, fromIso, utcText } from "./when.js";
 import { covered } from "./map.js";
+import { metresText } from "./explain.js";
 
 const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
 const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
@@ -41,9 +42,14 @@ export class LocateForm extends EventTarget {
     this.ready = false;
   }
 
+  /** The distances in the units chosen in Settings. The values stay kilometres. */
+  units() {
+    if (!this.el.isConnected) return;
+    for (const o of $("radius").options) o.textContent = o.value ? metresText(+o.value * 1000) : `${metresText(10000)}, the usual choice`;
+  }
   mounted() {
     if (!this.ready) { fillZones($("tz")); this.zone = $("tz").value; this.ready = true; }
-    this.hints();
+    this.units(); this.hints();
   }
 
   values() {
@@ -73,13 +79,15 @@ export class LocateForm extends EventTarget {
     this.saved(0);
     this.dispatchEvent(new CustomEvent("file", { detail: f }));
   }
-  /** Phones save a recording when it stops, so its file time less its length is a fair guess at the start. Copying a file can change it. */
+  /** Phones save a recording when it stops, so its file time less its length is a fair guess at the start. Copying a file can change it. `seconds` is null when the length isn't known. */
   saved(seconds) {
     const el = $("saved-time"), t = this.file?.lastModified;
-    el.hidden = !t || !seconds || Date.now() - t < 120e3;
+    el.hidden = !t || seconds === 0;
     if (el.hidden) return;
+    const when = new Date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }), fresh = Date.now() - t < 120e3;
+    if (!seconds) { el.replaceChildren(`The file was saved ${when} your time. If that is when the recording stopped, it started earlier by its length.`); return; }
     const start = new Date(t - seconds * 1000), pad = (n) => String(n).padStart(2, "0");
-    el.replaceChildren(`The file was saved ${new Date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} your time, so it may have started ${pad(Math.floor(seconds / 60))}:${pad(Math.floor(seconds % 60))} before that. `,
+    el.replaceChildren(`${fresh ? "The file was saved just now. If you have only just stopped recording, it" : `The file was saved ${when} your time, so it may have`} started ${pad(Math.floor(seconds / 60))}:${pad(Math.floor(seconds % 60))} before that. `,
       h("button", { type: "button", id: "use-saved", onclick: () => {
         $("start").value = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}T${pad(start.getHours())}:${pad(start.getMinutes())}:${pad(start.getSeconds())}`;
         $("tz").value = this.zone; this.hints();
@@ -121,7 +129,7 @@ export class LocateForm extends EventTarget {
     if (f.start) fromIso(f.start, $("start"), $("tz"));
     const add = (id, v, t) => { const s = $(id); if (v != null && ![...s.options].some((o) => o.value === String(v))) s.append(new Option(t, v)); s.value = v ?? ""; };
     add("tol", f.tolerance_s ?? 120, `${f.tolerance_s} seconds`);
-    add("radius", f.radius_km, `${f.radius_km} km`);
+    add("radius", f.radius_km, metresText(f.radius_km * 1000));
     $("near").value = f.near || "";
     this.need(job.outcome?.needs || []);
     this.hints(); this.area();
