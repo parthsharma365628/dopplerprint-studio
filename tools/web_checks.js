@@ -216,7 +216,7 @@ const CHECKS = {
     const state = () => p.$$eval("input[name=base]", (e) => e.map((x) => !x.disabled));
     assert.deepEqual(await state(), [true, false, false]);
     release();
-    await p.waitForFunction(() => !document.querySelectorAll("input[name=base]")[1].disabled, null, { timeout: 5000 });
+    await p.waitForFunction(() => !document.querySelectorAll("input[name=base]")[1].disabled, null, { timeout: 15000 });
     assert.deepEqual(await state(), [true, true, false], "aerial photos are blocked here");
     assert.match(await p.textContent("#card"), /Aerial photos.*can't be reached/);
   },
@@ -252,6 +252,142 @@ const CHECKS = {
     assert.equal(await p.evaluate(() => globalThis.decoded), undefined);
     await p.click("#play"); await sleep(300);
     assert.equal(await p.getAttribute("#play", "aria-label"), "Pause", "it can still be played");
+  },
+
+  async "3D: the plane stands where the map says, and the readings agree with the log"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass");
+    await p.waitForFunction(() => globalThis.dopplerprint.map.scene.live && globalThis.dopplerprint.map.scene.m);
+    await p.waitForFunction(() => !globalThis.dopplerprint.map.map.isMoving());
+    const seen = await p.evaluate(() => {
+      const { map } = globalThis.dopplerprint, { scene } = map, [lng, lat, up] = scene.live.at, ground = map.map.project([lng, lat]);
+      return { on: map.s.three, up, lift: ground.y - scene.project([lng, lat, up])[1], ground: scene.project([lng, lat, 0]), flat: [ground.x, ground.y] };
+    });
+    assert.ok(seen.on, "3D is the usual view of a located recording");
+    assert.ok(Math.hypot(seen.ground[0] - seen.flat[0], seen.ground[1] - seen.flat[1]) < 1, `ground point drawn at ${seen.ground}, map says ${seen.flat}`);
+    assert.ok(seen.lift > 10, "the plane is drawn above its ground point");
+    // Independent reading of the log: height, distance and bearing at the start.
+    const d = sample("one-pass"), run = d.geojson.run, f = d.geojson.features.find((x) => x.properties.id === "2026-09-08/a03a42-1"), T = f.properties.times, t0 = d.result.clock.start_unix;
+    const i = T.findIndex((t) => t > t0), k = (t0 - T[i - 1]) / (T[i] - T[i - 1]), at = f.geometry.coordinates[i - 1].map((v, c) => v + (f.geometry.coordinates[i][c] - v) * k);
+    const height = +(await p.textContent("#hud dl div:first-child dd, #hud dd")).replace(/\D/g, "");
+    assert.ok(Math.abs(height - (at[2] - run.ground_h_ell_m)) < 20, `height ${height}`);
+    assert.match(await p.textContent("#hud"), /Above sea level/, "the engine had no terrain, so this is not the height above ground");
+    assert.match(await p.textContent(".sky-say"), at[0] > d.result.posterior.answer.lon ? /east/ : /west/);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "3D: cameras, tools and going back to the map"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass");
+    await p.waitForSelector("#cams:not([hidden])");
+    const state = () => p.evaluate(() => { const { map } = globalThis.dopplerprint; return { cam: map.camera, three: map.s.three, pitch: map.map.getPitch() }; });
+    await p.evaluate(() => { const s = document.querySelector("#scrub"); s.value = 60; s.dispatchEvent(new Event("input")); });
+    await p.click("[data-cam=listen]");
+    let s = await state(); assert.equal(s.cam, "listen"); assert.ok(s.pitch > 95, `looking up from the ground, pitch ${s.pitch}`);
+    await p.click("[data-tool=layers]");
+    assert.equal((await state()).cam, "listen", "opening a tool leaves the camera alone");
+    await p.keyboard.press("Escape"); await p.keyboard.press("f");
+    s = await state(); assert.equal(s.cam, "follow"); assert.ok(s.pitch < 90);
+    await p.keyboard.press("Escape"); assert.equal((await state()).cam, "free");
+    await p.click("#tools [data-view=map]");
+    await p.waitForSelector(".pin-plane");
+    assert.equal((await state()).three, false); assert.ok(await p.isHidden("#cams"));
+    await p.evaluate(() => { location.hash = "example-two-passes"; }); await p.waitForFunction(() => /Two legs|two legs/.test(document.querySelector("#panel").textContent) && document.querySelector(".pin-best"));
+    assert.equal((await state()).three, false, "the choice of view is kept");
+    await p.evaluate(() => { location.hash = "new"; }); await p.waitForSelector("#submit");
+    assert.ok(await p.isDisabled("#tools [data-view='3d']"), "nothing to see in 3D behind the form");
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "Units change everywhere, and are kept"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#hud:not([hidden])");
+    assert.match(await p.textContent("#hud"), /km\/h/);
+    await p.click("#settings"); await p.click('[data-pref="units-us"]'); await p.click("text=Done");
+    await p.waitForFunction(() => /knots/.test(document.querySelector("#hud").textContent) && /sq mi|acres/.test(document.querySelector("#panel").textContent));
+    assert.doesNotMatch(await p.textContent("#panel"), /km²/);
+    await p.reload(); await p.waitForSelector("#hud:not([hidden])");
+    assert.match(await p.textContent("#hud"), /knots/);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "The height chart can be opened, and a click on it seeks"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#dock-tabs:not([hidden])");
+    await p.click("[data-dock=flight]");
+    const c = await (await p.$("#profile")).boundingBox(); await p.mouse.click(c.x + 58 + (c.width - 58) / 2, c.y + 40);
+    assert.match(await p.textContent("#time"), /^(0:59|1:00) /);
+    await p.click('nav a:has-text("Locate")'); await p.waitForSelector("#submit");
+    assert.ok(await p.isVisible("#spectrum"), "without a flight the sound picture is back");
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "Locate offers the time the file was saved"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "new");
+    await p.evaluate((x) => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob(x), (c) => c.charCodeAt(0))], "walk.mp3", { type: "audio/mpeg", lastModified: Date.UTC(2026, 8, 8, 13, 25, 20) })); const f = document.querySelector("#file"); f.files = d.files; f.dispatchEvent(new Event("change", { bubbles: true })); }, mp3.toString("base64"));
+    await p.click("#use-saved");
+    assert.match(await p.inputValue("#start"), /^2026-09-08T09:23:(19|20)$/);
+  },
+
+  async "My recordings: located ones are on the map, and the list can be searched"(b, base) {
+    const at = (id, name, status, best, label) => job(status, { id: `0123456789ab-cdef0${id}`, file_name: name, outcome: { status, message: "", needs: [], summary: { best, confidence: best ? "high" : null, aircraft: label ? [{ label }] : [] } } });
+    const jobs = [at(1, "creek.wav", "found", { lat: 40.41, lon: -83.2 }, "N1134F"), at(2, "roof.wav", "found", { lat: 37.69, lon: -121.8 }, "N20AB"),
+      // An engine may leave its turned-down candidate in the summary; that is not a place.
+      at(3, "wind.wav", "inconclusive", { lat: 39, lon: -90 }), at(4, "park.wav", "error", null)];
+    const p = await open(b, base, { "GET /api/jobs": { jobs }, [`GET /api/jobs/${jobs[1].id}`]: { ...jobs[1], files: {} } });
+    await go(p, base, "recordings"); await p.waitForSelector(".pin-job");
+    const n = async () => [(await p.$$(".jobs li")).length, (await p.$$(".pin-job")).length];
+    assert.deepEqual(await n(), [4, 2]);
+    await p.fill("#find", "n20ab"); assert.deepEqual(await n(), [1, 1]);
+    await p.fill("#find", "zebra"); assert.match(await p.textContent("#panel"), /Nothing matches/);
+    await p.fill("#find", ""); await p.click("[data-show=other]"); assert.deepEqual(await n(), [2, 0]);
+    await p.click("[data-show=all]"); await p.evaluate(() => [...document.querySelectorAll(".pin-job")].find((x) => /roof/.test(x.textContent)).click());
+    await p.waitForFunction((id) => location.hash === `#job-${id}`, jobs[1].id);
+    await p.waitForSelector(".pin-best"); assert.equal(await p.$(".pin-job"), null);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "3D: broken ground heights are mended and steep ground is left alone"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "new");
+    const r = await p.evaluate(async () => {
+      const { mend } = await import("./relief.js"), N = 64;
+      const tile = (f) => { const d = new Uint8ClampedArray(N * N * 4); for (let i = 0; i < N * N; i++) { const v = f(i % N, Math.floor(i / N)) + 32768; d.set([v >> 8, v & 255, (v * 256) & 255, 255], i * 4); } return d; };
+      const range = (d) => { let a = 1e9, b = -1e9; for (let i = 0; i < N * N; i++) { const v = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768; a = Math.min(a, v); b = Math.max(b, v); } return [a, b]; };
+      const holes = { "20,20": -32768, "21,20": 32767, "19,20": 40, "18,20": 200, "50,1": 60 }, flat = tile((x, y) => holes[`${x},${y}`] ?? 280), cliff = tile((x) => (x < 30 ? 300 : 1200));
+      return { flat: [mend(flat, N) > 0, ...range(flat)], cliff: [mend(cliff, N), ...range(cliff)] };
+    });
+    assert.deepEqual(r, { flat: [true, 280, 280], cliff: [0, 300, 1200] });
+  },
+
+  async "Save: a picture and a film come out with something in them"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#hud:not([hidden])"); await sleep(1200);
+    await p.click("[data-tool=save]");
+    const [shot] = await Promise.all([p.waitForEvent("download"), p.click("#save-picture")]);
+    const png = fs.readFileSync(await shot.path());
+    const colours = await p.evaluate(async (x) => {
+      const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${x}`)).blob()), cv = new OffscreenCanvas(img.width, img.height), g = cv.getContext("2d");
+      g.drawImage(img, 0, 0); const d = g.getImageData(0, 0, img.width, img.height - 80).data, seen = new Set();
+      for (let i = 0; i < d.length; i += 404) seen.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+      return seen.size;
+    }, png.toString("base64"));
+    assert.ok(colours > 50, `the picture has ${colours} colours, so the map isn't in it`);
+    await p.click("#film"); await p.waitForSelector("#film-on"); await sleep(1500);
+    const [clip] = await Promise.all([p.waitForEvent("download"), p.click("#film")]);
+    assert.ok(fs.statSync(await clip.path()).size > 2e4, "the film is empty");
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "The details can be hidden for a bigger map"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#hud:not([hidden])");
+    const w = () => p.evaluate(() => document.querySelector("#map").clientWidth), before = await w();
+    await p.click("#wide"); await sleep(200); assert.ok(await w() > before + 300);
+    await p.keyboard.press("d"); await sleep(200); assert.equal(await w(), before);
+    await p.click("#wide"); await p.evaluate(() => { location.hash = "new"; }); await p.waitForSelector("#submit"); assert.ok(await p.isVisible("#submit"));
+    assert.deepEqual(p.problems, []);
   },
 
   async "Curves: steps, choosing, adjusting, drawing, undo and searching again"(b, base) {

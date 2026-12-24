@@ -1,4 +1,5 @@
-// Plain-language text for the engine's codes and stages.
+// Plain-language text for the engine's codes and stages, and numbers in the units the person chose.
+import { prefs } from "./prefs.js";
 
 export const STATUS = {
   queued: "Waiting", running: "Working", found: "Located", needs_input: "Needs details", inconclusive: "Can't tell", error: "Failed",
@@ -34,8 +35,23 @@ export const confidenceText = (c) => LEVEL[c?.level] || "";
 
 export const ENGINE = { piston: "propeller plane", turboprop: "turboprop", helicopter: "helicopter", jet: "jet, weaker evidence", unknown: "type unknown" };
 
-export const metresText = (m) => (m < 995 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 9950 ? 1 : 0)} km`);
-export const areaText = (km2) => (km2 < 0.1 ? `${Math.round(km2 * 100)} hectares` : `${km2.toFixed(km2 < 10 ? 1 : 0)} km²`);
+const us = () => prefs.get("units") === "us", FT = 0.3048, MI = 1609.344;
+const round = (x, n) => (Math.round(x / n) * n).toLocaleString("en-US");
+export const metresText = (m) => (us() ? (m < 0.19 * MI ? `${round(m / FT, 10)} ft` : `${(m / MI).toFixed(m < 9.95 * MI ? 1 : 0)} mi`)
+  : m < 995 ? `${round(m, 10)} m` : `${(m / 1000).toFixed(m < 9950 ? 1 : 0)} km`);
+export const heightText = (m) => (us() ? `${round(m / FT, 10)} ft` : `${round(m, 5)} m`);
+export const speedText = (v) => (us() ? `${Math.round(v / 0.514444)} knots` : `${Math.round(v * 3.6)} km/h`);
+export const climbText = (v) => (us() ? `${round(Math.abs(v) / FT * 60, 50)} ft/min` : `${Math.abs(v).toFixed(1)} m/s`);
+export const areaText = (km2) => (us() ? (km2 < 0.26 ? `${Math.round(km2 * 247.105)} acres` : `${(km2 / 2.58999).toFixed(km2 < 26 ? 1 : 0)} sq mi`)
+  : km2 < 0.1 ? `${Math.round(km2 * 100)} hectares` : `${km2.toFixed(km2 < 10 ? 1 : 0)} km²`);
+const POINTS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+/** "SW" or, in a sentence, "south-west". */
+export const compass = (deg, words) => { const p = POINTS[Math.round((deg % 360) / 45) % 8]; return words ? p : p.split("-").map((x) => x[0].toUpperCase()).join(""); };
+/** A round top and step, in metres, for an axis reaching `m`. */
+export function axis(m, height) {
+  const unit = us() ? (height || m < 0.5 * MI ? FT : MI) : 1, x = Math.max(m / unit, 1e-9), p = 10 ** Math.floor(Math.log10(x / 2)), step = [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => x / k <= 3);
+  return { step: step * unit, max: Math.max(x, step) * unit * 1.02 };
+}
 export const coordText = (lat, lon) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
 export const sentence = (s) => (s ? s[0].toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? "" : ".") : "");
 export const secondsText = (s) => { const a = Math.abs(s); return a < 90 ? `${Math.round(a)} seconds` : a < 5400 ? `${Math.round(a / 60)} minutes` : `${(a / 3600).toFixed(1)} hours`; };

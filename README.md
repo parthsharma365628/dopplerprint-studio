@@ -53,7 +53,9 @@ whole day: about 3.5 GB, of which it keeps about 1.5 GB. Every option is in
 ## The web app
 
 - Replays the flyover on the map, with the plane's sound spreading out at real speed, in step with the audio.
-- Shows a likelihood heatmap (flat or 3D), the 90% region and any mirror-image spot.
+- Shows the flight in 3D at true height over real terrain, from behind the plane, from the microphone or from anywhere.
+- Shows where in the sky to look, and the plane's height, speed and direction at each moment.
+- Shows a likelihood heatmap, the 90% region and any mirror-image spot.
 - Plays the recording on its spectrogram, with the fitted pitch curve drawn on top.
 - Lets you drag a pin and compare the pitch heard there with the recording.
 - Says "can't tell" plainly, with what to try next.
