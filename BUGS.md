@@ -424,7 +424,7 @@ soften the claim (see BUG-20261225-24).
 ## New bugs found 2026-12-25 01:35 IST
 
 ### BUG-20261225-01 (P1) — Mixed turning + straight job: clock sweep excludes the true clock
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `crates/dp-core/src/search/hypothesis.rs:84,275,289`, `search/job.rs:105-106,141`
 - Trigger: one followed (turning) tone with exact admit clock 0 plus one straight
@@ -434,9 +434,10 @@ soften the claim (see BUG-20261225-24).
 - Wrong result: true clock 0 (and 8) unreachable; both events scored at a wrong
   clock, true cell can lose/be dropped, reported clock biased to the mean.
 - Evidence: probe admits {0, 8} -> sweep [1,7] excludes both.
+- Update 2026-12-25 01:45 IST (Claude, engine): claimed.
 
 ### BUG-20261225-02 (P2) — Silence penalty only sees the nearest pass
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `search/hypothesis.rs:301-319`, `search/pipeline.rs:274-275`
 - Trigger: looping flight whose nearest approach arrives outside the recording
@@ -444,9 +445,10 @@ soften the claim (see BUG-20261225-24).
 - Wrong result: `silence()` filters `owner[i]==i` (nearest slot only), so penalty
   is 0 instead of the silence penalty; wrong cells that "should have heard" the
   flight are not penalised, weakening abstention/ranking (AGENTS.md).
+- Update 2026-12-25 01:45 IST (Claude, engine): claimed.
 
 ### BUG-20261225-03 (P2) — One followed tone blocks the same flight explaining any other event
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `search/hypothesis.rs:282-289`, `events/turning.rs:15`
 - Trigger: discovery splits a turning tone at a >4 s gap into two turning events,
@@ -454,9 +456,10 @@ soften the claim (see BUG-20261225-24).
 - Wrong result: `whole()` forbids same-owner pairings if either admit is
   path-followed, with no time-overlap check; the true hypothesis is never
   enumerated, one event goes unexplained or takes a wrong flight.
+- Update 2026-12-25 01:45 IST (Claude, engine): claimed.
 
 ### BUG-20261225-04 (P2) — Turning calibration row can shrink the 90% region, reports itself calibrated
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `app/run.rs:152-155`, `app/posterior.rs:74-75,119-120,124`, `search/calibration.toml:37-45`
 - Trigger: any used event's matched flight heading range >= 60 degrees (computed
@@ -467,9 +470,10 @@ soften the claim (see BUG-20261225-24).
   on no calibration cases, while report says calibrated:true, source:"sim".
   `side_resolved` also asserted from heading alone. Contradicts AGENTS.md
   measure-claims rule. Fix: never narrow below event-count row; report n=0 honestly.
+- Update 2026-12-25 01:45 IST (Claude, engine): claimed.
 
 ### BUG-20261225-05 (P2) — Path prefilter can drop the true pairing before scoring, no straight fallback
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `search/path.rs:24-29,61-93,115`, `search/pipeline.rs:25-28,292-296`
 - Trigger: true flight covers 59% of tone points within 10 km (log starts late /
@@ -479,9 +483,10 @@ soften the claim (see BUG-20261225-24).
   perfect cover would cost 2.87 < MAX_MEAN 3.5 yet returns None; 60% passes).
   `followed = Some(vec![])` leaves no straight-fit fallback at that cell.
   Same gate-dropping class as BUG-20261224-01.
+- Update 2026-12-25 01:45 IST (Claude, engine): claimed.
 
 ### BUG-20261225-06 (P2) — Wide start-time prior makes path matching explode per cell
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `search/path.rs:65-83`, `search/pipeline.rs:284-291`
 - Trigger: loose start-time tolerance with a turning tone.
@@ -489,17 +494,19 @@ soften the claim (see BUG-20261225-24).
   per cell x flight: ±60 s ~10.9k, ±600 s ~108k, ±3600 s ~648k point-costs per
   flight-cell, no guard/warning. Timeout-class search; one wander job also forces
   the 4096-cell batch onto CPU.
+- Update 2026-12-25 01:45 IST (Claude, engine): claimed.
 
 ### BUG-20261225-07 (P3) — Assemble coarse clock grid can miss the global peak in mixed jobs
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `search/job.rs:207-211`
 - Evidence: probe totals [10,0,0,0,9,0,20,0,9] -> coarse best k=0, refinement
   k in [0,3], global peak k=6 never evaluated. "Long tone score is smooth"
   comment does not cover straight events in the same job.
+- Update 2026-12-25 01:45 IST (Claude, engine): claimed.
 
 ### BUG-20261225-08 (P3) — Heading trigger fooled by zero velocity; flown metadata sampled
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `app/flown.rs:28,41-44,48-61`, `app/results.rs:103`, `events/turning.rs:133`
 - Wrong result: heading = atan2 with no speed floor; zero velocity gives 0
@@ -507,9 +514,10 @@ soften the claim (see BUG-20261225-24).
   turned_deg >= 60 (flips calibration + side_resolved, see -04). t_closest/
   distance/speed from <=160 sampled points (off by up to half a step);
   f0_hz still from lead straight fit; joined events keep lead pass_p/harmonics.
+- Update 2026-12-25 01:45 IST (Claude, engine): claimed.
 
 ### BUG-20261225-09 (P3) — NaN / malformed-input handling fails toward reporting
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `search/hypothesis/soft.rs:129,148,151-155`, `search/path.rs:98-121`,
   `search/job.rs:176,198-215`, `search/locate.rs:59-61`, `events/turning.rs:48-56`,
@@ -521,14 +529,16 @@ soften the claim (see BUG-20261225-24).
   Panics: empty fund_hz/base, custom calibration nominal longer than q_hat,
   clamp ref>max, wander sigma=0 pricing a steady note as a jump.
   No NaN source proven in normal discovery output; hardening at boundaries.
+- Update 2026-12-25 01:45 IST (Claude, engine): claimed.
 
 ### BUG-20261225-10 (P3) — `approaches` window not enforced on returned CPA time
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `physics/cpa.rs:24-33`
 - Wrong result: segments straddling t0/t1 included, returned best time never
   checked against [t0,t1] despite doc comment; boundary approaches dropped
   (path test keeps 3 of 4). Mostly filtered later; small impact.
+- Update 2026-12-25 01:45 IST (Claude, engine): claimed.
 
 ### BUG-20261225-11 (P2, PR #6) — "Above ground" heights stale after navigating to a new place
 - Status: OPEN
@@ -638,12 +648,13 @@ soften the claim (see BUG-20261225-24).
   DISPUTED 03/12 remain unadjudicated. Fixer: do not redo these meanwhile.
 
 ### BUG-20261225-24 (P3) — Turning-flight test asserts less than BUGS.md claim
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `tests/app_locate.rs:60-82`, BUGS.md BUG-20261224-01 entry
 - Wrong result: test asserts <60 m / <2.0 km², claim says ~20 m / 0.2 km²; no
   assertion true spot inside 90% region or heatmap edge gone. Tighten test or
   soften claim.
+- Update 2026-12-25 01:45 IST (Claude, engine): claimed.
 
 ## Needs verification (new, 2026-12-25 01:35 IST, not counted as bugs)
 
