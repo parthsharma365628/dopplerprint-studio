@@ -332,3 +332,12 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
 - 2026-12-25 03:44 IST, FEAT-20261225-09: `DONE` in `dedc2f1`, without the video script. "Show me with examples" on the start page walks through
   one recording that is found, one that can't settle the side and one with the wrong start time, where the answer is "can't
   tell". The text makes no accuracy claims. Proof: the web check "The guided look".
+- 2026-12-25 04:00 IST (Claude, data source and engine choice thread).
+  - FEAT-20261225-01: `DONE` in `9077d7f` (second engine and the choice) and `a91f89f` (comparison). "Compare with another
+    answer" on a result takes the other built-in engine's search of the same recording, or coordinates, JSON or GeoJSON
+    from another program, and says whether they agree. DOPPLERGEIST is not bundled. Proof:
+    `locates_with_the_geodoppler_engine` in `crates/dp-core/tests/app_locate.rs` and the two FEAT-20261225-01 web checks.
+    Numbers, right and wrong, with controls: `docs/research/geodoppler_engine_2026-12-25.md`.
+  - New: `locate --flight-log FILE` searches the user's own GPX, KML, CSV or readsb log along with the public flights.
+    In the site it is "Your own flight log" under Advanced. Proof: `searches_the_users_own_flight_log` and `adsb::flightlog::tests`. Tried on the KML of
+    real clip N86LP_R01: 0.2 km from the truth.

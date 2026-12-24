@@ -3,6 +3,7 @@
 
 pub mod cache;
 pub mod decoy;
+pub mod engine;
 pub mod fetch;
 pub mod filetime;
 pub mod flights;
@@ -27,6 +28,7 @@ use std::path::PathBuf;
 
 pub use inputs::missing_fields;
 pub use report::{Report, Status};
+pub use run::own_log;
 pub use ui::{ConsoleUi, QuietUi, Ui, size_text};
 pub use watch::Stopped;
 
@@ -52,6 +54,9 @@ pub struct LocateRequest {
     pub radius_km: Option<f64>,
     /// Where flights come from when the cache doesn't have them.
     pub flights: flights::Source,
+    pub engine: engine::Engine,
+    /// The user's own logs of aircraft, searched along with the public flights (`adsb::flightlog`).
+    pub flight_logs: Vec<PathBuf>,
     pub cache: Option<PathBuf>,
     /// Result directory (default ./dopplerprint-results/<audio stem>).
     pub out: Option<PathBuf>,
@@ -84,6 +89,8 @@ impl Default for LocateRequest {
             near: None,
             radius_km: None,
             flights: flights::Source::Auto,
+            engine: Default::default(),
+            flight_logs: Vec::new(),
             cache: None,
             out: None,
             dem: None,

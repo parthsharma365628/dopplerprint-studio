@@ -39,7 +39,7 @@ pub fn finalize(s: Spilled, day0: f64, stage: &Path, opts: &IngestOptions, mf: &
     cw.close()?;
     drop(cov);
     let grid = s.offsets.into_grid();
-    mf.neighbour_offset_bins = grid.len() as u64;
+    mf.neighbour_offset_bins = grid.full_bins() as u64;
     mf.phase_s.insert("coverage".into(), t.elapsed().as_secs_f64());
 
     let pool = rayon::ThreadPoolBuilder::new().num_threads(opts.finalize_threads.max(1)).build()?;
