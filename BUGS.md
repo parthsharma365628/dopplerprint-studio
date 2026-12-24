@@ -567,86 +567,118 @@ soften the claim (see BUG-20261225-24).
   dropped. Proof: `physics::cpa::tests::approaches_keep_to_the_window`.
 
 ### BUG-20261225-11 (P2, PR #6) — "Above ground" heights stale after navigating to a new place
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b` (branch `claude/project-thread-tnasay`)
 - Where: `crates/dp-serve/src/web/map.js:132,182,215-219,265-269`, `scene.js:194,199`,
   `hud.js:34`, `profile.js:48`
 - Trigger: open one located recording with terrain, then another in a different area.
 - Wrong result: `landed` never resets on origin change; sea-level height labelled
   "Above ground"; scene path offset by previous origin's base elevation.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `6655edd`. Heights known for the last place are dropped when
+  another is opened, and 0 m is believed only once ground tiles have been quiet for two seconds. Proof: `node
+  tools/web_checks.js BUG-20261225-11` opens a place 300 m high and then one 500 m high, with the second's tiles
+  held back: the label says sea level until they arrive, then the height is right.
 
 ### BUG-20261225-12 (P2, PR #6) — Relief mending flattens legitimate minority terrain
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `crates/dp-serve/src/web/relief.js:24-28`
 - Evidence: probe 256x256 ocean tile, 20x10 block at 800 m, one +32767 pixel ->
   block erased (range 0-0); without wild pixel tile untouched. Mirror: canyon in
   plateau filled. HUD/profile heights inherit the error.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `81a8e34`. The 1st to 99th percentile rule no longer wipes separate
+  ground. Only heights that can't exist, what touches them, and patches of about zero in high ground are mended.
+  Proof: `node tools/web_checks.js "broken ground"` now holds an island and a canyon beside a wild point. The ten
+  real tiles checked before come out in the same range as before, Grand Canyon and Yosemite untouched.
 
 ### BUG-20261225-13 (P2, PR #6) — Grabbing map in Follow/Listen camera refits whole flight
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `map.js:136`, `app.js:164-168,179-193`
 - Wrong result: first drag/scroll-zoom while following/listening triggers
   frame()/fitBounds, fighting the gesture instead of handing over control.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `6655edd`. A hand on the map ends the camera without re-aiming, and
+  the pitch limit waits for the gesture to end. Proof: `node tools/web_checks.js BUG-20261225-13` drags in both
+  cameras.
 
 ### BUG-20261225-14 (P2, PR #6) — "Circle the spot" cancels its own framing
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:158-163,489`, `map.js:280-284`
 - Wrong result: animated fitBounds then RAF jumpTo every frame; jumpTo stops the
   animation, circling starts from wherever the camera was. Same for Recentre.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `6655edd`. Circling waits until the map has reached the spot.
+  Recentre while circling works the same way. Proof: `node tools/web_checks.js BUG-20261225-13` (same check) starts
+  circling from another town.
 
 ### BUG-20261225-15 (P2, PR #6) — WebGL2/shader fallback can leave blank 3D, flat overlays hidden
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:148`, `scene.js:149-161`, `map.js:79,92-94,250-252`
 - Wrong result: 3D allowed while scene.ok undefined; shader failure sets ok=true
   then throws in render/build every frame; flat tracks/plane hidden, only HUD.
   Contradicts docs/WEB.md "Without WebGL 2 the site stays on the flat map."
+- Update 2026-12-25 01:53 IST (Claude): fixed in `6655edd`. A missing WebGL 2 or a shader that fails to link turns
+  3D off and keeps the flat map's tracks and plane. Proof: `node tools/web_checks.js BUG-20261225-15` tries both.
 
 ### BUG-20261225-16 (P2, PR #6) — Changing units reloads result, loses playback/camera/tool, stops film
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:108,474,518,548`
 - Wrong result: units change calls go(): position reset, camera reframed, tool/
   try-spot dropped; running film stops and downloads.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `77c4eb5`. The texts are written again in place, without `go()`.
+  Proof: `node tools/web_checks.js BUG-20261225-16`.
 
 ### BUG-20261225-17 (P2, PR #6) — Film export crashes/sticks if no listed MediaRecorder type supported
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `picture.js:44,52,58`, `app.js:472-474`
 - Wrong result: type undefined -> recorder with browser default, stop closure
   crashes on type.split, promise never resolves, no file/toast, filming state stuck.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `77c4eb5`. With no listed type the browser picks one, its own type
+  names the file, and an empty film or a recorder error is reported. Proof: `node tools/web_checks.js
+  BUG-20261225-17` runs with every listed type refused.
 
 ### BUG-20261225-18 (P3, PR #6) — Relief/profile/HUD numeric edges
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `relief.js:19-20,30-37`, `explain.js:51-54`, `profile.js:33`, `flight.js:62`, `hud.js:35`
 - Evidence: spike test mends 1080 m cone to 619 m, erases 3x3 mesa; axis(m<=0)
   breaks profile lane, negative heights shown verbatim; hovering helicopter
   reads "Flying N, 000 degrees".
+- Update 2026-12-25 01:53 IST (Claude): fixed in `77c4eb5`. Relief part in `81a8e34`: a spire must be steeper than
+  about 70 degrees on all sides, scaled to the tile's zoom, and a pit needs level ground round it. Axis floor of one
+  unit, no height below ground, and "hardly moving" in place of north. Proof: `node tools/web_checks.js
+  BUG-20261225-18` and `"broken ground"` with the reviewer's cone and 3x3 mesa.
 
 ### BUG-20261225-19 (P3, PR #6) — US units, saved-time, picture credits/footer gaps
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:272,501`, `form.js:33,72,77`, `map.js:139,161,165,208`,
   `picture.js:5,22,28-29`
 - Wrong result: tooltip/form/scale stay metric; saved-time hidden if file <2 min
   old or preview fails; picture credits omit OpenFreeMap/Overture, footer overlaps
   below ~1200 px, hidden job-pin labels drawn, try-spot pin ~20 px off.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `77c4eb5`. Tooltip, search radius and map scale follow the units.
+  The saved time is offered for new files and named for ones that can't be previewed. Credits have their own line.
+  Proof: `node tools/web_checks.js BUG-20261225-19` and `BUG-20261225-16`. The new wordings for just-saved and
+  unreadable files have no check of their own.
 
 ### BUG-20261225-20 (P3, PR #6) — Keyboard shortcuts, library refit, jobs-200 payload
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:391-398,505,533,536-542`, `library.js:26-31,36`, `http.rs` (GET /api/jobs)
 - Wrong result: shortcuts dead when map focused, caps/repeat unhandled, Escape
   fires while typing; search refits map per keystroke; "newest 200" shown at
   exactly 200; 200 jobs x 5 artifact checks + full serialisation per visit,
   limit duplicated by hand in app.js/http.rs.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `77c4eb5`. `GET /api/jobs` gives `{jobs, total}` without file
+  lookups, events or curves, and the limit lives only in `http.rs`. Searching beyond the newest 200 is
+  FEAT-20261225-10. Proof: `node tools/web_checks.js BUG-20261225-20` and `cargo test --release -p dp-serve`.
 
 ### BUG-20261225-21 (P3, PR #6) — Scene/prefs/theme lifecycle leaks and staleness
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `scene.js:166`, `map.js:113,117,125-126,131,169,181,197`, `app.js:82-87,90-94,171-173,469,474,517`,
   `prefs.js:4-5,12`, `picture.js:24,35-42`
@@ -655,14 +687,21 @@ soften the claim (see BUG-20261225-24).
   film stops on any pause/navigation with indicator in closed card; terrain
   coupled to vector-tile reachability; prefs unvalidated/no cross-tab sync;
   system-theme change leaves canvases in old colours.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `77c4eb5`. Scene, terrain and name-label parts are in `6655edd`.
+  Other tabs' changes are followed for theme and units only, so a tab doesn't switch views by itself. Proof: `node
+  tools/web_checks.js BUG-20261225-21` and `BUG-20261225-17`. The label staying on the map and the redraw on a
+  system theme change have no check.
 
 ### BUG-20261225-22 (P3, PR #6) — web_checks name filter passes vacuously on typo
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `tools/web_checks.js` runner
 - Wrong result: filter matching nothing exits 0 having run zero checks; typo'd
   CI invocation passes. New checks also miss relief percentile/peak, navigation
   heights, drag-out-of-camera, WebGL2 fallback, credits, keyboard, 200-limit.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `77c4eb5`. A filter that matches nothing lists the checks and exits
+  2. The missing checks named here were added, except that nothing tests 200 or more recordings. Proof: `node
+  tools/web_checks.js nosuch; echo $?` gives 2.
 
 ### BUG-20261225-23 (P3) — Old ledger entries not re-verified this round (process)
 - Status: OPEN

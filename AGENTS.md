@@ -51,6 +51,8 @@ CI runs clippy with `-D warnings` and the full test suite on Linux.
 - In the site, only status `found` may look like an answer. Put engine text on the page as text nodes, never HTML.
 - Every HTTP endpoint must be used by the site and listed in `docs/WEB.md`. `tools/web_e2e.js` checks this.
 - Only the contiguous US is supported for now. That was the owner's choice.
+- Before building a feature, look for an open-source version to reuse. Check its licence, keep its notice in
+  `web/vendor` or beside the code, and list it in `docs/WEB.md`.
 - Don't copy code from KhyBolt/aircraft-doppler or Xbang0222/doparc. Neither has an open-source licence.
 - Don't commit recordings, ADS-B archives or anything else under `data/` except `data/MANIFEST.md`.
 - Keep `LICENSE` and the credit to Henry Alexander.

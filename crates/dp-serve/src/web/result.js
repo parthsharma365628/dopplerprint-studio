@@ -1,7 +1,7 @@
 // The panel for one finished recording. Only status "found" is ever shown as an answer.
 import { h, copy, save } from "./dom.js";
 import { clock } from "./timeline.js";
-import { TIPS, ENGINE, confidenceText, metresText, areaText, coordText, sentence, secondsText } from "./explain.js";
+import { STATUS, TIPS, ENGINE, confidenceText, metresText, areaText, coordText, sentence, secondsText } from "./explain.js";
 
 const osm = (lat, lon) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=15/${lat}/${lon}`;
 const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
@@ -88,6 +88,22 @@ function details(r) {
     row("Ground height", sentence(r.terrain)), row("Air", sentence(r.air)), row("Time taken", r.runtime_s ? secondsText(r.runtime_s) : null)));
 }
 
+/** The other searches made of the same recording, newest first. `apart(a, b)` is the distance in metres between two [lng, lat]. */
+export function others(job, jobs, apart) {
+  const mine = job.source || job.id, spot = (j) => (j.outcome?.status === "found" && j.outcome.summary?.best ? [j.outcome.summary.best.lon, j.outcome.summary.best.lat] : null);
+  const rest = jobs.filter((j) => j.id !== job.id && (j.source || j.id) === mine).sort((a, b) => b.attempt - a.attempt), here = spot(job);
+  if (!rest.length) return null;
+  const far = here ? rest.filter((j) => spot(j) && apart(here, spot(j)) > 1000) : [];
+  return h("section", { id: "others" }, h("h2", {}, "Other searches of this recording"),
+    far.length > 0 && h("p", { className: "note" }, "These searches put the recording in different places. At most one of them can be right."),
+    h("ul", { className: "list" }, rest.map((j) => {
+      const s = j.outcome?.status || j.state, at = spot(j);
+      return h("li", {}, h("a", { href: `#job-${j.id}` }, h("strong", {}, `Search ${j.attempt}`),
+        h("span", {}, [j.form.start && `Start ${j.form.start.replace("T", " ")}`, j.form.near && `near ${j.form.near}`].filter(Boolean).join(", ") || "No start time or place given"),
+        h("em", { className: `tag ${s}` }, STATUS[s] || s, at && here ? `, ${metresText(apart(here, at))} from this answer` : "")));
+    })));
+}
+
 const FROM = {
   tuned: "These curves were found with settings you changed.",
   edited: "These curves were picked or drawn by hand, so the answer is only as good as they are.",
@@ -97,8 +113,11 @@ export function resultPanel(cur, on) {
   const { result: r, job, title, truth } = cur, at = answer(r), out = [];
   out.push(h("p", { className: "file" }, title));
   if (at) {
-    const area = r.posterior?.modes?.[0]?.region_km2, all = r.posterior?.area_km2, off = r.clock?.offset_from_given_s;
+    const [first, second] = r.posterior?.modes || [], even = second?.probability >= 0.3 && second;
+    const area = first?.region_km2, all = r.posterior?.area_km2, off = r.clock?.offset_from_given_s;
     out.push(h("h1", {}, "Recorded near ", h("span", { className: "coords" }, coordText(at[1], at[0]))),
+      even && h("p", { className: "note", id: "even" }, `Or near ${coordText(even.lat, even.lon)}, ${metresText(even.distance_km * 1000)} ${even.direction}. The two fit about as well as each other: ${Math.round(first.probability * 100)}% here, ${Math.round(even.probability * 100)}% there. `,
+        h("button", { type: "button", className: "plain", onclick: () => on.go([even.lon, even.lat]) }, "Show the other one")),
       h("p", { className: "row" }, h("button", { type: "button", onclick: () => copy(coordText(at[1], at[0])) }, "Copy coordinates"), link(osm(at[1], at[0]), "Open in OpenStreetMap")),
       h("section", {}, h("h2", {}, `Confidence: ${r.confidence?.level || "not rated"}`), h("p", {}, confidenceText(r.confidence)),
         all != null && h("p", {}, `The outlined region should hold the true spot 9 times in 10. It covers ${areaText(all)}${area && area < all * 0.95 ? ` in total, ${areaText(area)} of it around the best spot` : ""}.`),
