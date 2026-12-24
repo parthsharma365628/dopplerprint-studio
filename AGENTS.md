@@ -16,6 +16,7 @@ for the code rules and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the desi
 | `crates/dp-core/src/search/geodoppler/`, `app/engine.rs` | The second engine, and what differs in judging it. Change both engines' numbers only with a measurement ([research note](docs/research/geodoppler_engine_2026-12-25.md)) |
 | `crates/dp-core/src/app/flights.rs`, `adsb/partial.rs`, `adsb/heatmap.rs` | Getting flights: from the cache, one area by byte range, or a whole day ([docs/DATA.md](docs/DATA.md)) |
 | `crates/dp-core/src/array` | Finding the plane from 2–3 microphones without flight data. Simulated passes only; not used by the app ([research note](docs/research/plane_from_microphones_2026-12-25.md)) |
+| `crates/dp-core/src/app/live.rs`, `adsb/flightlog.rs` | Planes about to pass, from live positions ([research note](docs/research/live_passes_2026-12-25.md)); flight logs of the user's own |
 | `crates/dp-cli` | The `dopplerprint` command |
 | `crates/dp-serve` | The local web server and web app ([docs/WEB.md](docs/WEB.md)) |
 | `crates/dp-serve/src/web` | The site: plain JS modules, embedded by `assets.rs`, no build step |

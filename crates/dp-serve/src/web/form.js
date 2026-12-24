@@ -5,6 +5,7 @@ import { covered } from "./map.js";
 import { metresText } from "./explain.js";
 import { recorder } from "./record.js";
 import { sendLog } from "./api.js";
+import { coming } from "./coming.js";
 
 const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
 const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
@@ -22,6 +23,7 @@ export class LocateForm extends EventTarget {
         h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A")),
         h("input", { id: "file", type: "file", className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.m4a,.aac", onchange: (e) => this.choose(e.target.files[0]) }),
         recorder((r) => this.recorded(r)),
+        coming(() => $("near").value.trim() || null),
         h("label", { className: "check", id: "spot-row", hidden: true }, h("input", { type: "checkbox", id: "spot-on", onchange: (e) => this.remember(e.target.checked) }), h("span", {}, "Remember where I am, to check the answer", h("small", { id: "spot-note" }, "Kept in this browser only. The search doesn't get it."))),
         h("div", { id: "part-row", hidden: true }, h("label", { className: "check" }, h("input", { type: "checkbox", id: "part-on", onchange: (e) => this.part(e.target.checked ? "ask" : null) }), h("span", {}, "Use only part of it", h("small", { id: "part-note" }, "To leave out long stretches with no plane, or with other loud sounds."))),
           h("p", { className: "row", id: "part-set", hidden: true }, ["Start", "End"].map((t, i) => h("button", { type: "button", onclick: () => this.dispatchEvent(new CustomEvent("partedge", { detail: i })) }, `${t} at the playhead`)))),

@@ -513,6 +513,20 @@ const CHECKS = {
     await go(q, base, "new"); assert.ok(await q.isDisabled("#rec")); assert.match(await q.textContent("#rec-note"), /its own app/);
   },
 
+  async "FEAT-20261225-02 a plane about to pass is announced, and looking stops when told"(b, base) {
+    let asked = 0, reply = { area: { label: "Marion, OH" }, planes: [{ icao24: "a", name: "N1<b>", type_code: "C172", engine: "piston", in_s: 78, distance_m: 800, altitude_m: 600 }, { icao24: "b", name: null, type_code: null, engine: "helicopter", in_s: 250, distance_m: 2000, altitude_m: 300 }] };
+    const p = await open(b, base, { "POST /api/overhead": () => { asked++; return reply; } });
+    await go(p, base, "new"); await p.click("#coming"); assert.match(await p.textContent("#coming-note"), /where you are first/); assert.equal(asked, 0, "asked without a place");
+    await p.fill("#near", "40.58, -83.13"); await p.click("#coming"); await p.waitForFunction(() => document.querySelectorAll("#coming-list li").length === 2);
+    const [a, c] = await p.$$eval("#coming-list li", (x) => x.map((y) => y.textContent));
+    assert.match(a, /N1<b>, propeller plane \(C172\), should pass about 800 m away in 1:1\d/); assert.match(c, /without a name, helicopter, may pass/);
+    await p.waitForFunction(() => /^Record now/.test(document.querySelector("#coming-list li").textContent), null, { timeout: 8000 });
+    reply = { status: 422, contentType: "application/json", body: '{"error":"asking adsb.lol which planes are flying now: no answer"}' };
+    await p.click("#coming"); assert.equal(await p.$$eval("#coming-list li", (x) => x.length), 0); assert.equal(asked, 1);
+    await p.click("#coming"); await p.waitForFunction(() => /no answer/.test(document.querySelector("#coming-note").textContent)); assert.equal(await p.textContent("#coming"), "Is a plane coming?");
+    assert.deepEqual(p.problems, []);
+  },
+
   async "Older recordings can be loaded and searched"(b, base) {
     const one = (i) => ({ ...job("found"), id: `aaaaaaaaaaaa-${String(999 - i).padStart(6, "0")}`, file_name: `walk ${i}.wav`, outcome: { status: "found", summary: { best: { lat: 40 + i / 1000, lon: -83 } } } }), all = Array.from({ length: 250 }, (_, i) => one(i)), asked = [];
     const p = await open(b, base, { "GET /api/jobs": (q) => { const last = new URL(q.url()).searchParams.get("before"); asked.push(last); const from = last ? all.findIndex((j) => j.id === last) + 1 : 0; return { jobs: all.slice(from, from + 200), total: 250 }; } });

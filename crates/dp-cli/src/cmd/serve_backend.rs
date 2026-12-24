@@ -51,6 +51,12 @@ impl LocateBackend for AppBackend {
         self.heard(audio, settings)?.fit(&points, draw["snap"].as_bool().unwrap_or(true))
     }
 
+    fn overhead(&self, near: &str) -> anyhow::Result<Value> {
+        anyhow::ensure!(self.allow_download, "This app was started with downloads turned off, so it can't ask which planes are flying.");
+        let req = app::LocateRequest { near: Some(near.into()), cache: self.cache.clone(), ..app::LocateRequest::default() };
+        Ok(serde_json::to_value(app::live::overhead(&req, &app::QuietUi)?)?)
+    }
+
     fn read_log(&self, path: &Path) -> anyhow::Result<Value> {
         let l = app::own_log(path, 0)?;
         let (a, b) = l.tracks.iter().fold((f64::MAX, f64::MIN), |s, t| (s.0.min(t.t_start()), s.1.max(t.t_end())));

@@ -32,6 +32,8 @@ const [, , U, WAV, SHOTS] = process.argv;
   await p.selectOption("#radius", "5");
   await p.fill("#start", "2026-09-08T09:23:30");
   await p.selectOption("#tol", "60");
+  await p.click("#coming");
+  await p.waitForFunction(() => /downloads turned off/.test(document.querySelector("#coming-note").textContent));
   // A log of some other flight that hour, far enough away not to matter.
   await p.click("text=Advanced");
   const log = ["time,latitude,longitude,altitude_m,registration", ...Array.from({ length: 60 }, (_, i) => `2026-09-08T13:${23 + Math.floor(i / 6)}:${String((i % 6) * 10).padStart(2, "0")}Z,${40.3 + i * 0.005},-83.05,900,MINE`)].join("\n");
@@ -106,7 +108,7 @@ const [, , U, WAV, SHOTS] = process.argv;
   assert.equal((await p.$$(".jobs li")).length, before - 1);
 
   const want = ["DELETE /api/jobs/{id}", "GET /api/info", "GET /api/jobs", "GET /api/jobs/{id}", "GET /api/jobs/{id}/audio",
-    ...["geojson", "gpkg", "html", "json", "spectrogram"].map((k) => `GET /api/jobs/{id}/files/${k}`), "POST /api/jobs", "POST /api/jobs/{id}/fit", "POST /api/jobs/{id}/rerun", "POST /api/jobs/{id}/trace", "POST /api/logs"];
+    ...["geojson", "gpkg", "html", "json", "spectrogram"].map((k) => `GET /api/jobs/{id}/files/${k}`), "POST /api/jobs", "POST /api/jobs/{id}/fit", "POST /api/jobs/{id}/rerun", "POST /api/jobs/{id}/trace", "POST /api/logs", "POST /api/overhead"];
   assert.deepEqual([...hits].sort(), want.sort());
   assert.deepEqual(errors, []);
   console.log(`ok: ${want.length} endpoints used, answer ${at}`);

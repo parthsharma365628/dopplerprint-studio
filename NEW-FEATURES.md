@@ -336,3 +336,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   - New: `locate --flight-log FILE` searches the user's own GPX, KML, CSV or readsb log along with the public flights.
     In the site it is "Your own flight log" under Advanced. Proof: `searches_the_users_own_flight_log` and `adsb::flightlog::tests`. Tried on the KML of
     real clip N86LP_R01: 0.2 km from the truth.
+- 2026-12-25 04:50 IST (Claude, data source and engine choice thread), FEAT-20261225-02: `ACCEPTED`, `IN PROGRESS`, as a smaller slice. FEAT-03
+  already records with an exact start and a kept spot, so what is missing is knowing when to press the button. The page will
+  say which propeller planes should pass in the next minutes, only while the person has asked it to. How often that comes true
+  is measured on logged traffic first. No notifications, no following of a chosen aircraft.
