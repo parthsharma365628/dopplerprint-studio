@@ -403,12 +403,14 @@ const CHECKS = {
       const kept = {
         island: [tile((x, y) => wildAt(x, y, box(x, y, 10, 10, 10, 5) ? 800 : 0)), 29],
         canyon: [tile((x, y) => wildAt(x, y, box(x, y, 10, 10, 10, 5) ? 700 : 2000)), 29],
+        lake: [tile((x, y) => wildAt(x, y, y < 5 ? 0 : 1000)), 29],
+        shore: [tile((x, y) => (x === 30 && y === 2 ? 32767 : y < 5 ? 0 : 1000)), 29],
         peak: [tile((x, y) => Math.max(0, 1080 - 154 * Math.hypot(x - 30, y - 30))), 115],
         butte: [tile((x, y) => (box(x, y, 30, 30, 3, 3) ? 1800 : 1500)), 115],
       };
       return { flat: [mend(flat, N, 29) > 0, ...range(flat)], cliff: [mend(cliff, N, 29), ...range(cliff)], ...Object.fromEntries(Object.entries(kept).map(([k, [d, px]]) => { mend(d, N, px); return [k, range(d)]; })) };
     });
-    assert.deepEqual(r, { flat: [true, 280, 280], cliff: [0, 300, 1200], island: [0, 800], canyon: [700, 2000], peak: [0, 1080], butte: [1500, 1800] });
+    assert.deepEqual(r, { flat: [true, 280, 280], cliff: [0, 300, 1200], island: [0, 800], canyon: [700, 2000], lake: [0, 1000], shore: [0, 1000], peak: [0, 1080], butte: [1500, 1800] });
   },
 
   async "Save: a picture and a film come out with something in them"(b, base) {
@@ -473,6 +475,26 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
     const q = await open(b, base); await q.addInitScript(() => Object.defineProperty(globalThis, "isSecureContext", { value: false }));
     await go(q, base, "new"); assert.ok(await q.isDisabled("#rec")); assert.match(await q.textContent("#rec-note"), /its own app/);
+  },
+
+  async "BUG-20261225-43 a map that never rested still finds the ground later"(b, base) {
+    const d = sample("one-pass"), p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d) }, { outside: { "s3.amazonaws.com": () => ground(300) } });
+    await go(p, base, `job-${ID}`); await p.waitForFunction(() => globalThis.dopplerprint.map.landed, null, { timeout: 60000 });
+    // As it stands once the retries have run out.
+    await p.evaluate(() => { const { map } = globalThis.dopplerprint; clearTimeout(map.landing); map.landed = false; map.map.panBy([4, 0], { duration: 200 }); });
+    await p.waitForFunction(() => globalThis.dopplerprint.map.landed, null, { timeout: 60000 }); assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261225-45 to 47 other searches, late answers and engine only"(b, base) {
+    const src = "0123456789ab-000001", at = (lat) => ({ status: "found", summary: { best: { lat, lon: -83.2 } } }), mine = { ...job("inconclusive"), source: src, attempt: 3 };
+    const rest = [{ ...job("found"), id: src, source: src, attempt: 1, outcome: at(40.4) }, { ...job("found"), id: "0123456789ab-000002", source: src, attempt: 2, outcome: at(40.5) }], filler = Array.from({ length: 200 }, (_, i) => ({ ...job("found"), id: `ffffffffffff-${String(999 - i).padStart(6, "0")}`, source: "x", outcome: at(41) }));
+    let hold = null;
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: mine, ...files(sample("wrong-hour")), "GET /api/jobs": async (q) => { await hold; return new URL(q.url()).searchParams.has("before") ? { jobs: rest.toReversed(), total: 202 } : { jobs: filler, total: 202 }; } });
+    await go(p, base, `job-${ID}`); await p.waitForSelector("#others", { timeout: 5000 }).catch(async () => { throw new Error(`${p.problems} ${await p.textContent("#panel")}`); }); assert.match(await p.textContent("#others"), /different places/); assert.equal(await p.$$eval("#others li", (x) => x.length), 2);
+    assert.ok(await p.isHidden("#only"), "nothing was matched, so there is no engine note to follow");
+    let release; hold = new Promise((r) => { release = r; });
+    await p.goto(`${base}#new`); await p.goto(`${base}#job-${ID}`); await p.waitForSelector('h1:has-text("Can\'t tell")'); await p.goto(`${base}#new`); await p.waitForSelector("#submit"); release(); await sleep(400);
+    assert.ok(await p.isVisible("#submit")); await p.evaluate(async () => { (await import("./prefs.js")).prefs.set("units", "us"); }); await sleep(200); assert.ok(await p.isVisible("#submit")); assert.deepEqual(p.problems, []);
   },
 
   async "Older recordings can be loaded and searched"(b, base) {

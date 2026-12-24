@@ -133,7 +133,8 @@ export class ChartMap extends EventTarget {
       if (!known) { if (tries > 0) this.landing = setTimeout(land, 500, tries - 1); return; }
       this.landed = true; this.scene.set({}); this.dispatchEvent(new Event("land"));
     };
-    this.map.on("idle", () => { this.drawn = true; });
+    // Looking stops after 20 s, for example while the map is kept moving, so look once more whenever it comes to rest.
+    this.map.on("idle", () => { this.drawn = true; if (!this.landed) { clearTimeout(this.landing); land(0); } });
     this.map.on("error", (e) => { if (e.sourceId === "relief") this.torn = true; });
     this.seek = () => { this.drawn = false; clearTimeout(this.landing); this.landing = setTimeout(land, 250, 40); };
     this.map.on("sourcedata", (e) => { if (e.sourceId === "relief" && e.tile) this.seek(); });

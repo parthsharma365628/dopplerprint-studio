@@ -94,14 +94,14 @@ export function others(job, jobs, apart) {
   const mine = job.source || job.id, spot = (j) => (j.outcome?.status === "found" && j.outcome.summary?.best ? [j.outcome.summary.best.lon, j.outcome.summary.best.lat] : null);
   const rest = jobs.filter((j) => j.id !== job.id && (j.source || j.id) === mine).sort((a, b) => b.attempt - a.attempt), here = spot(job);
   if (!rest.length) return null;
-  const far = here ? rest.filter((j) => spot(j) && apart(here, spot(j)) > 1000) : [];
+  const at = [here, ...rest.map(spot)].filter(Boolean), far = at.some((a, i) => at.slice(i + 1).some((b) => apart(a, b) > 1000));
   return h("section", { id: "others" }, h("h2", {}, "Other searches of this recording"),
-    far.length > 0 && h("p", { className: "note" }, "These searches put the recording in different places. At most one of them can be right."),
+    far && h("p", { className: "note" }, "These searches put the recording in different places. At most one of them can be right."),
     h("ul", { className: "list" }, rest.map((j) => {
-      const s = j.outcome?.status || j.state, at = spot(j);
+      const s = j.outcome?.status || j.state, there = spot(j);
       return h("li", {}, h("a", { href: `#job-${j.id}` }, h("strong", {}, `Search ${j.attempt}`),
         h("span", {}, [j.form.start && `Start ${j.form.start.replace("T", " ")}`, j.form.near && `near ${j.form.near}`].filter(Boolean).join(", ") || "No start time or place given"),
-        h("em", { className: `tag ${s}` }, STATUS[s] || s, at && here ? `, ${metresText(apart(here, at))} from this answer` : "")));
+        h("em", { className: `tag ${s}` }, STATUS[s] || s, there && here ? `, ${metresText(apart(here, there))} from this answer` : "")));
     })));
 }
 

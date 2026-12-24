@@ -3,6 +3,8 @@
 
 export const TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
 const LOWEST = -430, HIGHEST = 8850, STEP = 120; // metres; STEP is the least jump worth looking at
+const PATCH = 0.03, REACH = 48; // the most of a tile that zeros left by a fault may fill, and how many points from it
+const around = (i, size) => { const x = i % size; return [x ? i - 1 : -1, x < size - 1 ? i + 1 : -1, i - size, i + size].filter((j) => j >= 0 && j < size * size); };
 
 /**
  * Replaces heights that can't be real with the nearest good one in the row above, beside or below. `px` is the width of a
@@ -28,12 +30,21 @@ export function mend(rgba, size, px) {
   }
   if (!count || count === n) return count;
   if (wild) {
-    // Beside impossible heights lie patches filled with about zero, with rippled edges. Take out zeros where the ground is well
-    // above the sea, then whatever is far outside the usual range and touches a fault. An island or canyon elsewhere stays.
+    // Beside impossible heights lie small patches filled with about zero, with rippled edges (up to 70 points, 18 points away,
+    // in the faults seen). Take those out where the ground is well above the sea, then whatever is far outside the usual
+    // range and touches a fault. A lake or sea of any size, an island or a canyon stays.
     const all = Float32Array.from({ length: n }, (_, i) => high(i)).filter((v) => v >= LOWEST && v <= HIGHEST), empty = (v) => Math.abs(v) < 6;
-    const land = all.filter((v) => !empty(v)), some = land.length > all.length * 0.9, sorted = (some ? land : all).sort(); // mostly zero is the sea
+    const land = all.filter((v) => !empty(v)), some = land.length > all.length * (1 - PATCH), sorted = (some ? land : all).sort(); // mostly zero is the sea
     const lo = sorted[Math.floor(sorted.length * 0.01)] - STEP, hi = sorted[Math.floor(sorted.length * 0.99)] + STEP;
-    if (some && lo > 0) for (let i = 0; i < n; i++) if (empty(high(i))) mark(i);
+    if (some && lo > 0) {
+      const faults = [], seen = new Uint8Array(n); for (let i = 0; i < n; i++) if (bad[i]) faults.push(i);
+      const beside = (i) => faults.some((f) => Math.abs(f % size - i % size) <= REACH && Math.abs(Math.floor(f / size) - Math.floor(i / size)) <= REACH);
+      for (let i = 0; i < n; i++) if (!seen[i] && empty(high(i))) {
+        const patch = [i]; seen[i] = 1;
+        for (let k = 0; k < patch.length; k++) for (const j of around(patch[k], size)) if (!seen[j] && empty(high(j))) { seen[j] = 1; patch.push(j); }
+        if (patch.some(beside)) patch.forEach(mark);
+      }
+    }
     const edge = []; for (let i = 0; i < n; i++) if (bad[i]) edge.push(i);
     for (let i = edge.pop(); i !== undefined; i = edge.pop()) {
       const x = i % size;
