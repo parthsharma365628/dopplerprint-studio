@@ -77,12 +77,13 @@ pub struct OffsetGrid {
 }
 
 impl OffsetGrid {
+    /// Bins that need not borrow.
     pub fn len(&self) -> usize {
-        self.grid.len()
+        self.grid.values().filter(|v| v.1 >= MIN_AIRCRAFT).count()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.grid.is_empty()
+        self.len() == 0
     }
 
     pub fn offset(&self, t: f64, lat: f64, lon: f64, baro_m: f64, day0: f64) -> Option<f64> {

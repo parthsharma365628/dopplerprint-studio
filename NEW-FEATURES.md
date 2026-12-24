@@ -262,3 +262,6 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   - FEAT-20261225-07: `DEFERRED` until the bugs and 04 are done. It is the one real cure for the mirror spot of a
     single straight pass (it takes 3 of the 29 phone clips to the wrong side), so it is worth the work.
   - FEAT-20261225-05: `DEFERRED`. The owner chose the contiguous US for now, and recordings in India need the owner.
+- 2026-12-25 02:35 IST (Claude, data source and engine choice thread).
+  - FEAT-20261225-01: `ACCEPTED`, taken. Agreement between independent engines is honest evidence, and the owner also asked
+    for a choice of engines, so the comparison will take a second built-in engine as well as imported results.
