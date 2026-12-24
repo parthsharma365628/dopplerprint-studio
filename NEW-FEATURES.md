@@ -293,3 +293,24 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
     `deleting_a_recording_being_analysed_stops_the_search` in `crates/dp-serve/tests/http.rs`, and the web check "A running
     search says how long is left". A one-hour window on a 4-minute turning case finishes in 276 s (673 s before).
   - FEAT-20261225-04: taken.
+- 2026-12-25 04:10 IST, FEAT-20261225-07 Phase 0: `DONE` in `8fac369`; Phase 1 and later wait for PARTH. Simulated passes
+  only. Tests: `cargo test --release -p dp-core --test plane_from_mics`. Full tables, conditions and limits:
+  `docs/research/plane_from_microphones_2026-12-25.md` (250 fresh passes per row, 15,500 in all). Errors are median / 90th
+  percentile, ordinary conditions, without arrival-time differences:
+
+  | | 3 microphones | 2 microphones |
+  |---|---|---|
+  | Answered | 100 %, one flight | 79 %, always with a mirror image as well; 21 % can't tell |
+  | Horizontal error | 10 / 25 m | 15 / 49 m on the right side |
+  | Height error, when given | 5 / 19 m (given for 80 %) | 5 / 23 m (given for 66 %) |
+  | Speed, heading | 0.2 / 0.6 m/s, 0.2 / 0.5° | 0.3 / 0.7 m/s, 0.3 / 1.2° on the right side |
+  | Truth inside the 90 % region | 100 % | 99 % |
+  | Clocks 0 to 100 ms off | no clear change | no clear change |
+  | Turns of 1 and 3°/s | all refused | all refused |
+  | Clocks 2-20 s off | 98 % refused, the other 2 % wrong; all refused with arrival times | 38 % answered, nearly all wrong; all refused with arrival times |
+  | Two aircraft | all refused | 2 % wrong |
+
+  The control "never a confident wrong track" is therefore not met by two microphones, so two recordings without arrival
+  times are refused unless the caller vouches for the clocks. Height can't be told beyond about four heights aside, nor
+  with two microphones when the track runs along the line through them. Through the app's own note tracker on rendered
+  sound, 39 of 40 passes with three microphones were placed, all within 21 m.
