@@ -94,7 +94,7 @@ fn parts_by_name(date: &str, tag: &str) -> Result<Vec<Asset>> {
     for c in 'a'..='z' {
         let name = format!("{tag}.tar.a{c}");
         let url = format!("https://github.com/adsblol/globe_history_{}/releases/download/{tag}/{name}", &date[..4]);
-        let Some((_, size)) = http::resolve(&url)? else { break };
+        let Some(http::Found { size, .. }) = http::resolve(&url)? else { break };
         parts.push(Asset { name, size, url });
     }
     Ok(parts)

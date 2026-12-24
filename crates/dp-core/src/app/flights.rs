@@ -23,6 +23,7 @@ use super::LocateRequest;
 use crate::adsb::heatmap::{self, Bbox};
 use crate::adsb::partial::{Layout, OverBudget, RangeRead, parallel, read_traces};
 use crate::adsb::{IngestOptions, TrackQuery, ingest_day, load_tracks};
+use crate::adsb::trace::parse_trace;
 use crate::track::Track;
 
 /// Cruising jets never matter acoustically; lower jets are kept and flagged.
@@ -228,6 +229,13 @@ fn clip(w: (f64, f64), date: &str) -> (f64, f64) {
     (w.0.max(d), w.1.min(d + 86_400.0))
 }
 
+/// Where things are in the archive called `of`: its files, their sizes and versions.
+#[derive(Serialize, Deserialize)]
+struct KeptLayout {
+    of: String,
+    layout: Layout,
+}
+
 /// Times and a box for which every aircraft's trace is in the pool, but for those the archive has none of.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Span {
@@ -236,6 +244,9 @@ struct Span {
     t1: f64,
     #[serde(default)]
     absent: Vec<String>,
+    /// Traces in the pool when this was written; they are only ever added to.
+    #[serde(default)]
+    kept: usize,
 }
 
 /// One day's traces fetched so far, whole days of single aircraft, for any area.
@@ -247,8 +258,15 @@ struct Pool {
 impl Pool {
     fn open(cache: &Cache, date: &str) -> Pool {
         let dir = area_root(cache).join("raw").join(date);
-        let spans = std::fs::read(dir.join("spans.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Pool { dir, spans }
+        let spans: Vec<Span> = std::fs::read(dir.join("spans.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut p = Pool { dir, spans };
+        let kept = p.count();
+        let ready = kept == 0 || crate::adsb::manifest::day_dir(&area_root(cache).join("store"), date).join("manifest.json").is_file();
+        // Something was deleted since. What is left is used again, and the rest fetched.
+        if !ready || p.spans.iter().any(|s| s.kept > kept) {
+            p.spans.clear();
+        }
+        p
     }
 
     fn covers(&self, b: Bbox, w: (f64, f64)) -> bool {
@@ -286,13 +304,39 @@ impl Pool {
         self.dir.join("traces")
     }
 
-    fn has(&self, id: u32) -> bool {
-        self.traces().join(format!("trace_full_{}.json", crate::adsb::model::format_icao(id))).is_file()
+    /// Number of traces kept.
+    fn count(&self) -> usize {
+        let names = std::fs::read_dir(self.traces()).into_iter().flatten().flatten();
+        names.filter(|e| e.path().extension().is_some_and(|x| x == "json")).count()
     }
 
-    fn layout(&self, size: u64) -> Option<Layout> {
-        let l: Layout = serde_json::from_slice(&std::fs::read(self.dir.join("layout.json")).ok()?).ok()?;
-        (l.size == size).then_some(l)
+    /// Whether the trace of `id` is there and readable.
+    fn has(&self, id: u32) -> bool {
+        let path = self.traces().join(format!("trace_full_{}.json", crate::adsb::model::format_icao(id)));
+        std::fs::read(path).is_ok_and(|b| parse_trace(&b).is_ok())
+    }
+
+    fn layout(&self, of: &str) -> Option<Layout> {
+        self.kept_layout().filter(|k| k.of == of).map(|k| k.layout)
+    }
+
+    fn kept_layout(&self) -> Option<KeptLayout> {
+        serde_json::from_slice(&std::fs::read(self.dir.join("layout.json")).ok()?).ok()
+    }
+
+    /// Start over when the traces came from another version of the archive than `of`.
+    fn renew(&mut self, of: &str) -> Result<()> {
+        if self.kept_layout().is_some_and(|k| k.of != of) && self.dir.is_dir() {
+            std::fs::remove_dir_all(&self.dir).with_context(|| format!("removing {}", self.dir.display()))?;
+            self.spans.clear();
+        }
+        Ok(())
+    }
+
+    fn keep_layout(&self, of: &str, layout: Layout) -> Result<Layout> {
+        let k = KeptLayout { of: of.into(), layout };
+        write_whole(&self.dir.join("layout.json"), &serde_json::to_vec(&k)?)?;
+        Ok(k.layout)
     }
 }
 
@@ -306,6 +350,8 @@ fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
 struct Remote {
     parts: Vec<Part>,
     size: u64,
+    /// Changes when the archive is published again.
+    version: String,
     read: AtomicU64,
 }
 
@@ -323,12 +369,14 @@ impl Remote {
     fn open(day: &Day) -> Result<Remote> {
         let mut parts = Vec::new();
         let mut size = 0;
+        let mut version = String::new();
         for a in &day.parts {
-            let (at, n) = http::resolve(&a.url)?.with_context(|| format!("{} is gone", a.name))?;
+            let http::Found { at, size: n, etag } = http::resolve(&a.url)?.with_context(|| format!("{} is gone", a.name))?;
+            version += &format!("{} {n} {etag}\n", a.name);
             parts.push(Part { url: a.url.clone(), at: RwLock::new(at), start: size, size: n });
             size += n;
         }
-        Ok(Remote { parts, size, read: AtomicU64::new(0) })
+        Ok(Remote { parts, size, version, read: AtomicU64::new(0) })
     }
 
     fn read_part(&self, p: &Part, off: u64, n: usize) -> Result<Vec<u8>> {
@@ -336,7 +384,7 @@ impl Remote {
         for i in 0..TRIES {
             if i > 0 {
                 std::thread::sleep(Duration::from_millis(400 << i));
-                if let Ok(Some((at, _))) = http::resolve(&p.url) {
+                if let Ok(Some(http::Found { at, .. })) = http::resolve(&p.url) {
                     *p.at.write().unwrap() = at;
                 }
             }
@@ -408,7 +456,7 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
         let remote = Remote::open(&day)?;
         let pool = Pool::open(cache, d);
         let todo = pool.lacks(near.bbox, spans, d);
-        let layout = match pool.layout(remote.size) {
+        let layout = match pool.layout(&remote.version) {
             Some(l) => l,
             None => Layout::read(&remote).context(Unusable).with_context(|| format!("reading the {d} archive"))?,
         };
@@ -437,12 +485,13 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
     let mut total = 0;
     for (d, remote, _, layout, _) in plan {
         // The other search may have fetched some of it.
-        let pool = Pool::open(cache, d);
+        let mut pool = Pool::open(cache, d);
+        pool.renew(&remote.version)?;
         let todo = pool.lacks(near.bbox, spans, d);
         if todo.is_empty() {
             continue;
         }
-        let layout = pool.layout(remote.size).unwrap_or(layout);
+        let layout = pool.layout(&remote.version).unwrap_or(layout);
         // What is left once the store, about half the size of the tracks, has grown too.
         let budget = (limit.saturating_sub(cache.size_bytes()) as f64 / 1.5) as u64;
         fetch_pool(cache, d, &remote, (pool, layout), &Near { spans: &todo, ..*near }, budget, ui).map_err(|e| {
@@ -513,7 +562,7 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
     if !new.is_empty() {
         if layout.marks.is_empty() {
             layout.add_marks(remote, http::MAX_PARALLEL, &mut share(40_000_000, format!("flight data, {date}, finding their tracks"))).context(Unusable)?;
-            write_whole(&pool.dir.join("layout.json"), &serde_json::to_vec(&layout)?)?;
+            layout = pool.keep_layout(&remote.version, layout)?;
         }
         let dir = pool.traces();
         let save = |name: &str, bytes: &[u8]| write_whole(&dir.join(name), bytes);
@@ -536,7 +585,8 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
         let opts = IngestOptions { typedb_dir: Some(cache.typedb()), ..IngestOptions::default() };
         ingest_day(&pool.traces(), &area_root(cache).join("store"), &opts).with_context(|| format!("processing the {date} flights"))?;
     }
-    pool.spans.extend(spans.iter().map(|w| Span { bbox: b, t0: w.0, t1: w.1, absent: absent.clone() }));
+    let kept = pool.count();
+    pool.spans.extend(spans.iter().map(|w| Span { bbox: b, t0: w.0, t1: w.1, absent: absent.clone(), kept }));
     write_whole(&pool.dir.join("spans.json"), &serde_json::to_vec(&pool.spans)?)
 }
 
@@ -547,7 +597,7 @@ mod tests {
     const B: Bbox = (40.0, -84.0, 41.0, -83.0);
 
     fn pool(spans: &[(Bbox, f64, f64)]) -> Pool {
-        Pool { dir: PathBuf::new(), spans: spans.iter().map(|&(bbox, t0, t1)| Span { bbox, t0, t1, absent: Vec::new() }).collect() }
+        Pool { dir: PathBuf::new(), spans: spans.iter().map(|&(bbox, t0, t1)| Span { bbox, t0, t1, absent: Vec::new(), kept: 0 }).collect() }
     }
 
     #[test]
@@ -558,6 +608,39 @@ mod tests {
         assert!(!p.covers(B, (10.0, 310.0)));
         assert!(!p.covers(wide, (100.0, 250.0)));
         assert!(!pool(&[]).covers(B, (0.0, 0.0)));
+    }
+
+    #[test]
+    fn a_pool_with_files_missing_is_not_trusted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = Cache { root: tmp.path().into() };
+        let date = "2026-12-20";
+        let p = Pool::open(&cache, date);
+        let trace = |id: u32| p.traces().join(format!("trace_full_{}.json", crate::adsb::model::format_icao(id)));
+        std::fs::create_dir_all(p.traces()).unwrap();
+        for id in [1, 2] {
+            std::fs::write(trace(id), format!(r#"{{"icao":"{id:06x}","timestamp":0,"trace":[]}}"#)).unwrap();
+        }
+        let s = Span { bbox: B, t0: 0.0, t1: 1.0, absent: Vec::new(), kept: 2 };
+        write_whole(&p.dir.join("spans.json"), &serde_json::to_vec(&[s]).unwrap()).unwrap();
+        let known = || Pool::open(&cache, date).spans.len();
+        assert_eq!(known(), 0, "the store is gone");
+        let day = crate::adsb::manifest::day_dir(&area_root(&cache).join("store"), date);
+        std::fs::create_dir_all(&day).unwrap();
+        std::fs::write(day.join("manifest.json"), "{}").unwrap();
+        assert_eq!(known(), 1);
+        std::fs::remove_file(trace(1)).unwrap();
+        assert_eq!(known(), 0, "a trace is gone");
+        assert!(p.has(2) && !p.has(1));
+        std::fs::write(trace(2), "{\"icao\":").unwrap();
+        assert!(!p.has(2), "damaged");
+        let l = p.keep_layout("a 1 x", Layout { size: 7, ..Layout::default() }).unwrap();
+        assert_eq!((p.layout("a 1 x"), p.layout("a 1 y")), (Some(l), None));
+        let mut p = Pool::open(&cache, date);
+        p.renew("a 1 x").unwrap();
+        assert!(p.dir.is_dir());
+        p.renew("a 1 y").unwrap();
+        assert!(!p.dir.is_dir());
     }
 
     #[test]
@@ -590,7 +673,7 @@ mod tests {
         for i in 0..2000 {
             let a = Area { lat: 41.49657 + f64::from(i) * 1e-3 / 7.0, lon: -94.09552 - f64::from(i) / 97.0, radius_km: 10.0, label: String::new() };
             let (b, w) = (bbox(&a, 15_000.0), (d + f64::from(i) / 3.0, d + 9000.0 + f64::from(i) / 7.0));
-            write_whole(&dir.join("spans.json"), &serde_json::to_vec(&[Span { bbox: b, t0: w.0, t1: w.1, absent: Vec::new() }]).unwrap()).unwrap();
+            write_whole(&dir.join("spans.json"), &serde_json::to_vec(&[Span { bbox: b, t0: w.0, t1: w.1, absent: Vec::new(), kept: 0 }]).unwrap()).unwrap();
             assert!(Pool::open(&cache, date).covers(b, w), "{b:?}");
         }
     }

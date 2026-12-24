@@ -5,6 +5,15 @@ use std::path::Path;
 
 use anyhow::Result;
 
+/// A file that can be read in parts.
+pub struct Found {
+    /// Address after redirects.
+    pub at: String,
+    pub size: u64,
+    /// The server's name for this version of it, if it gives one.
+    pub etag: String,
+}
+
 /// Bytes done and total for one file.
 pub type Progress<'a> = &'a mut dyn FnMut(u64, u64);
 
@@ -22,7 +31,7 @@ mod imp {
     use anyhow::{Context, Result, bail, ensure};
     use ureq::ResponseExt;
 
-    use super::Progress;
+    use super::{Found, Progress};
 
     pub enum Fetched {
         Json(serde_json::Value),
@@ -51,8 +60,8 @@ mod imp {
         })
     }
 
-    /// Where `url` ends up after redirects, and its size; `None` for 404.
-    pub fn resolve(url: &str) -> Result<Option<(String, u64)>> {
+    /// Where `url` ends up after redirects; `None` for 404.
+    pub fn resolve(url: &str) -> Result<Option<Found>> {
         let mut resp = match agent().get(url).header("Range", "bytes=0-0").call() {
             Ok(r) => r,
             Err(ureq::Error::StatusCode(404)) => return Ok(None),
@@ -61,8 +70,10 @@ mod imp {
         let total = resp.headers().get("content-range").and_then(|v| v.to_str().ok()?.rsplit_once('/')?.1.parse().ok());
         let total = total.with_context(|| format!("{url}: the server doesn't serve parts of files"))?;
         let at = resp.get_uri().to_string();
-        resp.body_mut().read_to_vec()?;
-        Ok(Some((at, total)))
+        let etag = resp.headers().get("etag").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+        // One byte; reading it lets the connection be used again.
+        resp.body_mut().with_config().limit(64).read_to_vec()?;
+        Ok(Some(Found { at, size: total, etag }))
     }
 
     /// Exactly `n` bytes of `url` from `off`.
@@ -132,7 +143,7 @@ mod imp {
 
     use anyhow::{Result, bail};
 
-    use super::Progress;
+    use super::{Found, Progress};
 
     pub enum Fetched {
         Json(serde_json::Value),
@@ -145,7 +156,7 @@ mod imp {
         bail!(OFF)
     }
 
-    pub fn resolve(_: &str) -> Result<Option<(String, u64)>> {
+    pub fn resolve(_: &str) -> Result<Option<Found>> {
         bail!(OFF)
     }
 
