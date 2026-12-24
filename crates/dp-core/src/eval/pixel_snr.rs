@@ -111,7 +111,7 @@ fn sample(s: &LogSpectrogram, frame: usize, bin: f64) -> Option<f64> {
 
 fn mean<'a>(v: impl Iterator<Item = &'a f64>) -> Option<f64> {
     let (s, n) = v.fold((0.0, 0usize), |(s, n), x| (s + x, n + 1));
-    (n > 0).then(|| s / n as f64)
+    (n > 0).then_some(s / n as f64)
 }
 
 fn median(mut v: Vec<f64>) -> f64 {
