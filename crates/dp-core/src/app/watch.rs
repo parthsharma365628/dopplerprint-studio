@@ -33,11 +33,26 @@ pub struct Watch<'a> {
     begun: Instant,
     told: Option<Instant>,
     warned: bool,
+    /// The most shown so far, as a share of the stage; a search made again starts lower.
+    shown: f64,
 }
 
 impl<'a> Watch<'a> {
     pub fn new(ui: &'a dyn Ui, stage: &'static str, label: &'static str, span: (f64, f64), rounds: usize) -> Self {
-        Watch { ui, stage, label, span, rounds: rounds.max(1), round: 0, after: 0, advice: String::new(), begun: Instant::now(), told: None, warned: true }
+        Watch { ui, stage, label, span, rounds: rounds.max(1), round: 0, after: 0, advice: String::new(), begun: Instant::now(), told: None, warned: true, shown: 0.0 }
+    }
+
+    /// The search starts over with fewer passes. One on its own is timed afresh; among several, time already spent counts.
+    pub fn again(&mut self) {
+        if self.rounds == 1 {
+            self.begun = Instant::now();
+            self.label = "Searching again without the faintest pass";
+        }
+    }
+
+    /// One of the searches of this stage won't be made.
+    pub fn skip(&mut self) {
+        self.rounds = (self.rounds - 1).max(self.round).max(1);
     }
 
     /// Warn once when this and `after` more searches of the same length would take long.
@@ -58,12 +73,15 @@ impl<'a> Watch<'a> {
         let share = ((self.round as f64 + done as f64 / expected.max(1) as f64) / self.rounds as f64).min(0.99);
         let left = (self.begun.elapsed() >= SURE_AFTER && share >= SURE_SHARE).then(|| self.begun.elapsed().as_secs_f64() * (1.0 - share) / share);
         let time = left.map_or_else(String::new, |s| format!(", {} left", about(s)));
-        self.ui.working(self.stage, self.span.0 + share * (self.span.1 - self.span.0), &format!("{}: {:.0}% done{time}", self.label, 100.0 * share));
+        self.shown = self.shown.max(share);
+        self.ui.working(self.stage, self.span.0 + self.shown * (self.span.1 - self.span.0), &format!("{}: {:.0}% done{time}", self.label, 100.0 * share));
         if let Some(left) = left.filter(|_| !self.warned) {
-            self.warned = true;
-            let all = left + self.after as f64 * left / (1.0 - share);
+            let one = left / (1.0 - share);
+            let all = left + self.after as f64 * one;
             if all > LONG_S {
-                self.ui.step("long", self.span.0, &format!("This search may take {} in all (an estimate). {}", about(all), self.advice));
+                self.warned = true;
+                let checks = if self.after == 0 { String::new() } else { format!(": {} for the search, the rest to check a match against other times", about(left)) };
+                self.ui.step("long", self.span.0 + self.shown * (self.span.1 - self.span.0), &format!("This may take up to {} (an estimate){checks}. {}", about(all), self.advice));
             }
         }
         true
@@ -120,10 +138,45 @@ mod tests {
         }
         let said = ui.said.borrow();
         assert_eq!(said[0], "Searching: 10% done, about 9 minutes left");
-        assert_eq!(said[1], "This search may take about 1.7 hours in all (an estimate). Do less.");
+        assert_eq!(said[1], "This may take up to about 1.7 hours (an estimate): about 9 minutes for the search, the rest to check a match against other times. Do less.");
         assert_eq!(said[2], "Searching: 20% done, about 4 minutes left");
         assert_eq!(said.len(), 3);
         assert!((ui.at.get() - 0.54).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_search_that_slows_down_still_warns() {
+        let ui = Log::default();
+        let mut w = Watch::new(&ui, "search", "Searching", (0.5, 0.7), 1).warn(0, "Do less.".into());
+        for (spent, done) in [(10, 500), (400, 510)] {
+            w.begun = Instant::now().checked_sub(Duration::from_secs(spent)).unwrap();
+            w.told = None;
+            w.seen(done, 1000);
+        }
+        let said = ui.said.borrow();
+        assert_eq!(said.iter().filter(|s| s.contains("may take up to about 6 minutes")).count(), 1, "{said:?}");
+    }
+
+    #[test]
+    fn a_search_made_again_never_moves_the_bar_back() {
+        let ui = Log::default();
+        let mut w = Watch::new(&ui, "search", "Searching", (0.5, 0.7), 1);
+        w.seen(800, 1000);
+        w.again();
+        w.told = None;
+        w.seen(100, 1000);
+        assert!((ui.at.get() - 0.66).abs() < 1e-9);
+        assert_eq!(*ui.said.borrow(), ["Searching: 80% done", "Searching again without the faintest pass: 10% done"]);
+    }
+
+    #[test]
+    fn searches_that_are_skipped_do_not_count() {
+        let ui = Log::default();
+        let mut w = Watch::new(&ui, "decoys", "Checking other times", (0.0, 1.0), 9);
+        w.skip();
+        w.round += 1;
+        w.seen(0, 10);
+        assert_eq!(ui.at.get(), 1.0 / 8.0);
     }
 
     #[test]
