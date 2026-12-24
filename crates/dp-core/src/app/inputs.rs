@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 
@@ -12,7 +13,7 @@ use super::geocode::geocode;
 use super::place::{Area, Near, area, missing_near, parse_near};
 use super::report::{Report, Status};
 use super::ui::Ui;
-use super::when::{DEFAULT_TOLERANCE_S, ParsedStart, StartPrior, missing_start, parse_start, parse_tolerance};
+use super::when::{DEFAULT_TOLERANCE_S, ParsedStart, StartPrior, fmt_utc, missing_start, parse_start, parse_tolerance};
 use super::{LocateRequest, NeedsInput};
 use crate::dem::{Dem, DemFetchOptions, DemProgress, ensure_dem};
 
@@ -24,7 +25,16 @@ pub enum Given {
 /// `--start`, else the file's own timestamp, else ask.
 pub fn given_start(req: &LocateRequest) -> Result<Given, NeedsInput> {
     if let Some(s) = &req.start {
-        return parse_start(s).map(Given::User);
+        let p = parse_start(s)?;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(f64::INFINITY, |d| d.as_secs_f64());
+        if p.t > now + FUTURE_SLACK_S {
+            return Err(NeedsInput(format!(
+                "--start \"{}\" is {}, which is in the future; check the date and the UTC offset.",
+                s.trim(),
+                fmt_utc(p.t)
+            )));
+        }
+        return Ok(Given::User(p));
     }
     match recording_time(&req.audio) {
         FileTime::Found(t, what) => Ok(Given::File(t, what)),
@@ -89,6 +99,9 @@ pub fn resolve_area(req: &LocateRequest, cache: &Cache, ui: &dyn Ui) -> Result<A
 
 /// Most ground-height data fetched for one search (about 16 one-degree tiles).
 const MAX_DEM_BYTES: u64 = 1_000_000_000;
+
+/// How far ahead of this computer's clock a start time may be, in case that clock is slow.
+const FUTURE_SLACK_S: f64 = 600.0;
 
 /// Metres per degree of latitude.
 const M_PER_DEG: f64 = 111_000.0;

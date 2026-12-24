@@ -282,6 +282,19 @@ P3 = narrow/conditional or cosmetic-but-wrong.
   region. Proof: `locates_a_turning_flight` (`tests/app_locate.rs`), the tests in `search/path.rs`, and the measurements in
   `docs/research/turning_flights_2026-12-24.md`.
 
+### BUG-20261225-01 (P2) — Impossible dates are quietly moved to another day
+- Status: RESOLVED
+- Found on 2026-12-25 01:10 IST (Claude) by feeding odd dates to `locate`. `--start "2026-02-31 10:00Z"` was accepted and
+  searched 3 March (`parse_date`, `crates/dp-core/src/app/when.rs`: any day up to 31 passed for every month).
+- Update 2026-12-25 01:20 IST (Claude): fixed in `HASH`; such dates are refused. Proof: `app::when::tests::instants_rejected`.
+
+### BUG-20261225-02 (P3) — Misleading messages for a future start, a zero radius, silence and very short files
+- Status: RESOLVED
+- Found on 2026-12-25 01:10 IST (Claude) with made-up files and inputs. A start in 2027 was accepted, a radius of 0 or -3 km
+  was called "too wide", and a silent or one-second file was told only that it had no aircraft pass.
+- Update 2026-12-25 01:20 IST (Claude): fixed in `HASH`; each case now says what is wrong. Proof:
+  `missing_inputs_and_offline_data_need_input` in `tests/app_locate.rs` and `app::place::tests::areas`.
+
 ---
 
 ## Needs verification (not counted as bugs)
