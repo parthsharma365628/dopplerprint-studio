@@ -65,6 +65,7 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
         (Method::Get, ["api", "jobs"]) => ok(library(ctx, before(req.url()))),
         (Method::Post, ["api", "jobs"]) => create(ctx, req),
         (Method::Post, ["api", "logs"]) => flight_log(ctx, req),
+        (Method::Post, ["api", "overhead"]) => overhead(ctx, req),
         (Method::Get, ["api", "jobs", id]) => match ctx.store.load(id) {
             Some(job) => ok(view(ctx, &job)),
             None => not_found(),
@@ -111,6 +112,22 @@ fn create(ctx: &Ctx, req: &mut Request) -> Resp {
         }
     };
     enqueue(ctx, Job { source: id.clone(), attempt: 1, id, created: 0, updated: 0, file_name, audio, bytes, form, state: State::Queued, events: vec![], outcome: None })
+}
+
+/// Planes about to pass a place. A POST with JSON, so that no other site can make this one ask.
+fn overhead(ctx: &Ctx, req: &mut Request) -> Resp {
+    let body = match json_body(req) {
+        Ok(b) => serde_json::from_str::<Value>(&b).unwrap_or(Value::Null),
+        Err(r) => return r,
+    };
+    let Some(near) = body["near"].as_str().map(str::trim).filter(|n| !n.is_empty() && n.len() <= 200) else {
+        return error(400, "Say roughly where you are.");
+    };
+    match catch_unwind(AssertUnwindSafe(|| ctx.backend.overhead(near))) {
+        Ok(Ok(v)) => ok(v),
+        Ok(Err(e)) => error(422, &format!("{e:#}")),
+        Err(_) => error(500, "Looking for planes failed unexpectedly."),
+    }
 }
 
 /// Keeps a flight log and says what is in it. `X-Filename` is required, which forces a preflight like `X-Locate` does.

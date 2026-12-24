@@ -168,6 +168,11 @@ pub trait LocateBackend: Send + Sync + 'static {
         anyhow::bail!("This engine can't use drawn curves.")
     }
 
+    /// Planes about to pass `near`: `{area, planes: [{name, type_code, engine, in_s, distance_m, altitude_m}]}`.
+    fn overhead(&self, _near: &str) -> anyhow::Result<serde_json::Value> {
+        anyhow::bail!("This engine can't look for planes.")
+    }
+
     /// What a flight log of the user's own holds: `{aircraft, from, to, positions}`, times in UNIX s.
     fn read_log(&self, _path: &Path) -> anyhow::Result<serde_json::Value> {
         anyhow::bail!("This engine can't read flight logs.")
