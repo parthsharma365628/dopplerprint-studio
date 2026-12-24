@@ -62,7 +62,7 @@ fn faint_tone_true_observer_wins_with_sub_frame_clock() {
     let p = llr_params();
     let plane = ScoringPlane::build(&audio, &SpecParams::default(), &p);
     // Far from CPA the tone sits in one bin for > 45 s and the running q25 floor absorbs it (by design).
-    let target = [EventTarget { track: &track, window: (70.0, 130.0), f0_range: (80.0, 96.0) }];
+    let target = [EventTarget { track: &track, window: (70.0, 130.0), f0_range: (80.0, 96.0), wander: false }];
     let atm = Atmosphere::default();
     let truth = score_joint(&plane, &target, obs, &atm, T_REC, &p).unwrap();
     let far = score_joint(&plane, &target, obs + e * 1500.0, &atm, T_REC, &p).unwrap();

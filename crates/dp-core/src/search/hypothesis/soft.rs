@@ -99,6 +99,8 @@ pub struct Admit {
     pub tau_s: f64,
     /// Soft-gate cost in score (z) units.
     pub cost_z: f64,
+    /// Engine note range (Hz) this pairing implies, for a tone matched along the flight's path; None = the event's own.
+    pub f0_range: Option<(f64, f64)>,
 }
 
 /// Per-event gate shape: clock scale, outer bounds [d, v, clock] and the slack it gets.
@@ -150,7 +152,7 @@ impl SoftGates {
         let nats = self.tail(x_d, half_log_width(e.d_range), self.sigma_log_d)
             + self.tail(x_v, half_log_width(e.v_range), self.sigma_log_v)
             + self.tail(x_t, 0.0, g.sigma_t);
-        Some(Admit { clock: c.t_arrive - e.t_cpa_audio, tau_s, cost_z: self.z_per_nat * nats })
+        Some(Admit { clock: c.t_arrive - e.t_cpa_audio, tau_s, cost_z: self.z_per_nat * nats, f0_range: None })
     }
 
     /// Largest slant `admit` can accept for `e`.

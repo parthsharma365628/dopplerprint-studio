@@ -15,12 +15,14 @@ pub mod keep;
 pub mod likelihood;
 pub mod locate;
 pub mod modes;
+pub mod path;
 pub mod pipeline;
 pub mod power_llr;
 pub mod score;
 pub mod silence;
 pub mod surface;
 mod sweep;
+pub mod wander;
 
 pub use backend::{Backend, Scorer};
 pub use catalog::{Catalog, MemCatalog};

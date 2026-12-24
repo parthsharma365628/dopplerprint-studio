@@ -64,12 +64,12 @@ fn measure_case(cfg: &Config, c: &case::Posed) -> Vec<EventSnr> {
             .iter()
             .filter(|t| same_flight(&t.id, truth))
             .filter_map(|track| {
-                let t = [EventTarget { track, window: ev.window, f0_range: ev.f0_range }];
+                let t = [EventTarget { track, window: ev.window, f0_range: ev.f0_range, wander: false }];
                 score_joint(&z_plane, &t, obs, &p.atmosphere, c.t_start_true, &p.score).map(|js| (track, js))
             })
             .max_by(|a, b| a.1.total.total_cmp(&b.1.total));
         let Some((track, js)) = best else { continue };
-        let t = EventTarget { track, window: ev.window, f0_range: ev.f0_range };
+        let t = EventTarget { track, window: ev.window, f0_range: ev.f0_range, wander: false };
         let at_clock = ScoreParams { clock_sweep_s: 0.0, ..p.score.clone() };
         let job = prepare_job(&x_plane, &[t], obs, &p.atmosphere, js.clock_offset, &at_clock);
         let frames = job.events[0].frames.clone();

@@ -96,6 +96,9 @@ pub struct CurveRow {
     pub speed_mps: f64,
     pub distance_m: f64,
     pub rmse_hz: f64,
+    /// `fit`, speed and distance are those of the matched flight's logged path, turns included, not of a straight fit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follows_flight: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
