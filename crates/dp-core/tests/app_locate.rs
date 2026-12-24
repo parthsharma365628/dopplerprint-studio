@@ -103,11 +103,15 @@ fn nationwide_single_pass_asks_for_near_with_candidates() {
 #[test]
 fn missing_inputs_and_offline_data_need_input() {
     let tmp = tempfile::tempdir().unwrap();
-    let wav = tmp.path().join("quiet.wav");
-    let spec = hound::WavSpec { channels: 1, sample_rate: 8000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
-    let mut w = hound::WavWriter::create(&wav, spec).unwrap();
-    (0..8000).for_each(|i| w.write_sample(((i % 50) as i16 - 25) * 10).unwrap());
-    w.finalize().unwrap();
+    let write = |name: &str, secs: usize, gain: i16| {
+        let wav = tmp.path().join(name);
+        let spec = hound::WavSpec { channels: 1, sample_rate: 8000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(&wav, spec).unwrap();
+        (0..8000 * secs).for_each(|i| w.write_sample(((i % 50) as i16 - 25) * gain).unwrap());
+        w.finalize().unwrap();
+        wav
+    };
+    let wav = write("quiet.wav", 20, 10);
     let base = LocateRequest { audio: wav, cache: Some(tmp.path().join("cache")), offline: true, ..LocateRequest::default() };
     let run = |r: &LocateRequest| app::locate(r, &QuietUi).unwrap();
 
@@ -127,6 +131,17 @@ fn missing_inputs_and_offline_data_need_input() {
 
     let no_zone = run(&LocateRequest { start: Some("2026-09-08 13:00".into()), near: Some("40.41,-83.2".into()), ..base.clone() });
     assert!(no_zone.message.as_deref().unwrap().contains("UTC offset"));
+
+    let future_req = LocateRequest { start: Some("2095-09-08 13:00Z".into()), near: Some("40.41,-83.2".into()), ..base.clone() };
+    let future = run(&future_req);
+    assert!(future.message.as_deref().unwrap().contains("in the future"), "{:?}", future.message);
+    assert_eq!(app::missing_fields(&future_req, &future), ["start"]);
+
+    for (audio, why) in [(write("short.wav", 1, 10), "only 1 s long"), (write("silent.wav", 20, 0), "is silent")] {
+        let rep = run(&LocateRequest { audio, start: Some("2026-09-08T17:00Z".into()), near: Some("40.41,-83.2".into()), ..base.clone() });
+        assert_eq!(rep.status, Status::Inconclusive);
+        assert!(rep.message.as_deref().unwrap().contains(why), "{:?}", rep.message);
+    }
 
     let quiet = run(&LocateRequest { start: Some("2026-09-08T17:00Z".into()), near: Some("40.41,-83.2".into()), ..base });
     assert_eq!(quiet.status, Status::Inconclusive, "{:?}", quiet.message);

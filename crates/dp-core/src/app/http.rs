@@ -27,8 +27,15 @@ mod imp {
         NotFound,
     }
 
+    /// Trusts the certificates the computer trusts, so downloads also work behind antivirus or company proxies that
+    /// re-sign HTTPS with a certificate of their own.
+    pub fn tls() -> ureq::tls::TlsConfig {
+        ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build()
+    }
+
     fn agent() -> ureq::Agent {
         ureq::Agent::config_builder()
+            .tls_config(tls())
             .user_agent(super::user_agent())
             .timeout_connect(Some(Duration::from_secs(20)))
             .timeout_per_read(Some(Duration::from_secs(60)))
@@ -112,6 +119,8 @@ mod imp {
 }
 
 pub use imp::Fetched;
+#[cfg(feature = "net")]
+pub(crate) use imp::tls;
 
 /// Cap for a download whose size isn't listed in advance.
 #[cfg(feature = "net")]

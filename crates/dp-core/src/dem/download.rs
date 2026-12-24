@@ -18,6 +18,7 @@ pub enum Remote {
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
+        .tls_config(crate::app::http::tls())
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_body(Some(Duration::from_secs(120)))

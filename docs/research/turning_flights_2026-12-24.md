@@ -48,6 +48,7 @@ Engine note drifting 0.3%, wind up to 5 m/s that the search was not told about.
 | Rising pitch, 17 May 2026, 16 cases, used while developing | new | 13 | 0 | 3 | 52 m | 15 s |
 | | old | 11 | 1 | 4 | 67 m | 51 s |
 | Same, engine note steps by 1.5% partway, used while developing | new | 11 | 2 | 3 | 124 m | 15 s |
+| | old | 8 | 3 | 5 | 159 m | 62 s |
 
 On the circling set, a start time that was wrong on purpose got 0 answers out of 16 from both engines. The 90% region
 held the true spot in all 13 of the new engine's answers there. The two wrong answers with a stepped note are 1.2 and
@@ -65,11 +66,12 @@ passes, so they check that nothing got worse. Every answer named the right aircr
 | 17 May 2026, 18 clips, used to set the drift size | new | 9 | 6 | 3 | 0.75 km | 48 s |
 | | old | 8 | 6 | 4 | 0.78 km | 77 s |
 | 16 May 2026, 11 clips; only their engine drift was used in tuning | new | 8 | 0 | 3 | 0.33 km | 47 s |
+| | old | 8 | 0 | 3 | 0.33 km | 97 s |
 
 With a start time that was wrong on purpose, the new engine answered none of the 11 clips of 16 May.
 
-The old engine has not been run on the 16 May clips or the stepped-note cases, so those two rows have nothing to
-compare with yet.
+On the 17 May clips it answered 2 of 18, about what the chance check allows (1 in 10). The old engine was not run with
+wrong start times on these clips.
 
 ## Limits
 
