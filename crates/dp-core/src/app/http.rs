@@ -78,9 +78,22 @@ mod imp {
 
     /// Exactly `n` bytes of `url` from `off`.
     pub fn range(url: &str, off: u64, n: usize) -> Result<Vec<u8>> {
+        if n == 0 {
+            return Ok(Vec::new());
+        }
         let last = off + n as u64 - 1;
-        let mut resp = agent().get(url).header("Range", format!("bytes={off}-{last}")).call()?;
-        ensure!(resp.status().as_u16() == 206, "the server ignored a request for part of a file");
+        let req = agent().get(url).header("Range", format!("bytes={off}-{last}"));
+        let mut resp = req.config().http_status_as_error(false).build().call()?;
+        let header = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
+        match resp.status().as_u16() {
+            206 => ensure!(super::starts_at(header("content-range"), off), "the server sent another part of the file than asked for"),
+            200 => bail!("the server ignored a request for part of a file"),
+            code => {
+                // The caller tries again; this is how long the server wants it to wait.
+                std::thread::sleep(super::wait_for(header("retry-after")));
+                bail!("the server answered with code {code}");
+            }
+        }
         let body = resp.body_mut().with_config().limit(n as u64 + 1).read_to_vec()?;
         ensure!(body.len() == n, "got {} of {n} bytes", body.len());
         Ok(body)
@@ -173,6 +186,21 @@ pub use imp::{Fetched, range, resolve};
 #[cfg(feature = "net")]
 pub(crate) use imp::tls;
 
+/// Longest wait a server can ask for before a request is made again.
+const MAX_WAIT_S: u64 = 60;
+
+/// Whether `Content-Range: bytes 100-199/5000` starts at `off`.
+#[cfg_attr(not(feature = "net"), allow(dead_code))]
+fn starts_at(content_range: &str, off: u64) -> bool {
+    content_range.strip_prefix("bytes ").and_then(|r| r.split_once('-')?.0.parse().ok()) == Some(off)
+}
+
+/// `Retry-After` in seconds. Its other form, a date, counts as not given.
+#[cfg_attr(not(feature = "net"), allow(dead_code))]
+fn wait_for(retry_after: &str) -> std::time::Duration {
+    std::time::Duration::from_secs(retry_after.trim().parse().unwrap_or(0).min(MAX_WAIT_S))
+}
+
 /// Most requests made at once.
 pub const MAX_PARALLEL: usize = 16;
 
@@ -189,4 +217,40 @@ pub fn get_json(url: &str, query: &[(&str, &str)]) -> Result<Fetched> {
 /// resumed; without one it is capped at `MAX_UNSIZED`.
 pub fn download(url: &str, dest: &Path, size: Option<u64>, progress: Progress<'_>) -> Result<()> {
     imp::download(url, dest, size, progress)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn range_answers_are_checked() {
+        assert!(starts_at("bytes 100-199/5000", 100) && starts_at("bytes 0-0/*", 0));
+        assert!(!starts_at("bytes 0-99/5000", 100) && !starts_at("", 0));
+        let s = |v| wait_for(v).as_secs();
+        assert_eq!((s("7"), s("100000"), s(""), s("Wed, 21 Oct 2026 07:28:00 GMT")), (7, MAX_WAIT_S, 0, 0));
+    }
+
+    /// A server on this computer that refuses once, then answers with the wrong part, then the right one.
+    #[cfg(feature = "net")]
+    #[test]
+    fn a_wrong_part_is_refused() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a", l.local_addr().unwrap());
+        let t = std::thread::spawn(move || {
+            for head in ["503 Busy\r\nRetry-After: 1", "206 Part\r\nContent-Range: bytes 0-3/9", "206 Part\r\nContent-Range: bytes 4-7/9"] {
+                let (mut c, _) = l.accept().unwrap();
+                let _ = c.read(&mut [0; 2000]).unwrap();
+                write!(c, "HTTP/1.1 {head}\r\nContent-Length: 4\r\nConnection: close\r\n\r\nabcd").unwrap();
+            }
+        });
+        let begun = std::time::Instant::now();
+        assert!(range(&url, 4, 4).unwrap_err().to_string().contains("503"));
+        assert!(begun.elapsed().as_secs_f64() >= 1.0);
+        assert!(range(&url, 4, 4).unwrap_err().to_string().contains("another part"));
+        assert_eq!(range(&url, 4, 4).unwrap(), b"abcd");
+        assert!(range(&url, 4, 0).unwrap().is_empty());
+        t.join().unwrap();
+    }
 }
