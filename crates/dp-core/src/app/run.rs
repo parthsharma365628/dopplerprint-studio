@@ -9,6 +9,7 @@ use super::cache::Cache;
 use super::decoy::{self, Outcome, Verdict};
 use super::fetch::{FetchOptions, dates_between};
 use super::flights::{self, Flights, MAX_ALT_M, Wanted};
+use super::flown::{TURNED_DEG, flown};
 use super::inputs::{given_start, registrations, resolve_area, start_prior, terrain};
 use super::nationwide;
 use super::place::Area;
@@ -146,14 +147,23 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     };
 
     rep.location = Some(location(best));
-    let calibrated = posterior::posterior(&res.ranked, &search_region(&area), p.coarse_step_m, used.len());
+    let obs = search::pipeline::cell_observer(best.cell, dem.as_ref(), &p).2;
+    let flown: Vec<_> = used
+        .iter()
+        .zip(&best.track_ids)
+        .map(|(e, id)| flown(e, tracks.iter().find(|t| &t.id == id)?, obs, &p.atmosphere, best.clock))
+        .collect();
+    let turned = flown.iter().flatten().any(|f| f.turned_deg >= TURNED_DEG);
+    // The straight fit describes a straight pass better than a path sampled at one spot does.
+    let flown: Vec<_> = flown.into_iter().zip(&used).map(|(f, e)| f.filter(|_| e.turns())).collect();
+    let calibrated = posterior::posterior(&res.ranked, &search_region(&area), p.coarse_step_m, used.len(), turned);
     rep.posterior = calibrated.as_ref().map(|c| c.0.clone());
     rep.air = describe_used(&air, best, &tracks, dem.as_ref());
     let (alts, conf) = alternatives(&res.ranked);
     (rep.alternatives, rep.confidence) = (alts, Some(conf));
     let icaos: Vec<u32> = tracks.iter().filter(|t| best.track_ids.contains(&t.id)).map(|t| t.icao24).collect();
     let regs = registrations(&cache.typedb(), &icaos);
-    let t_cpa: Vec<f64> = used.iter().map(|e| e.fit.best.t_cpa_arrive).collect();
+    let t_cpa: Vec<f64> = used.iter().zip(&flown).map(|(e, f)| f.as_ref().map_or(e.fit.best.t_cpa_arrive, |f| f.t_closest_s)).collect();
     rep.aircraft = matched(best, &t_cpa, &tracks, &|icao| regs.get(&icao).cloned());
     rep.clock = Some(Clock { start_unix: best.clock, start_utc: fmt_utc(best.clock), offset_from_given_s: best.clock - prior.nominal });
     let explained = |i: &(usize, &search::score::EventScore)| best.track_ids[i.0] != UNEXPLAINED_ID;
@@ -200,6 +210,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         ranked: &res.ranked,
         coarse_step_m: p.coarse_step_m,
         events: &used,
+        flown: &flown,
         tracks: &tracks,
         window: clock_window,
         spec: Some(&spec),

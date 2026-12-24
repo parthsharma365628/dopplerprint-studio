@@ -82,6 +82,7 @@ fn kappa_narrows_d_for_a_known_speed() {
         f0_range: fit.f0_range,
         t_cpa_halfwidth_s: 0.0,
         kappa_range: fit.kappa_range,
+        tone: None,
     };
     let (lo, hi) = spec.d_range_at(v);
     assert!(lo <= d && d <= hi && hi / lo < fit.d_range.1 / fit.d_range.0, "{lo}..{hi} vs {:?}", fit.d_range);
@@ -256,4 +257,35 @@ fn a_rough_drawn_curve_snaps_to_the_real_line() {
     assert_eq!(err(&[]), DrawError::TooShort);
     assert_eq!(err(&[[10.0, 200.0], [11.0, 190.0]]), DrawError::TooShort);
     assert_eq!(err(&[[10.0, 200.0], [40.0, 5.0]]), DrawError::OutOfRange);
+}
+
+/// A tone that rises and falls, as an aircraft circling nearby sounds, with some noise.
+fn swinging_tone(dur: f64, period_s: f64, depth: f64) -> Audio {
+    let (sr, mut rng, mut phase) = (4000u32, Rng(11), 0.0_f64);
+    let samples = (0..(dur * sr as f64) as usize)
+        .map(|i| {
+            let t = i as f64 / sr as f64;
+            phase += std::f64::consts::TAU * 110.0 * (1.0 + depth * (std::f64::consts::TAU * t / period_s).sin()) / sr as f64;
+            let tone: f64 = (1..=4).map(|h| (h as f64 * phase).sin() / h as f64).sum();
+            (0.1 * tone + 0.05 * rng.gauss()) as f32
+        })
+        .collect();
+    Audio { sample_rate: sr, samples }
+}
+
+#[test]
+fn a_tone_that_rises_and_falls_is_one_event() {
+    let ev = super::discover_audio(&swinging_tone(150.0, 70.0, 0.06), &DiscoverConfig::default());
+    let e = ev.iter().max_by(|a, b| a.snr.total_cmp(&b.snr)).expect("an event");
+    let (a, b) = (e.ridge.t[0], *e.ridge.t.last().unwrap());
+    assert!(a < 15.0 && b > 135.0, "heard {a:.0}-{b:.0} s of 150");
+    assert!(e.turns() && e.fit_span.is_some_and(|(p, q)| p >= a && q <= b && q - p < 100.0), "{:?}", e.fit_span);
+}
+
+#[test]
+fn a_straight_pass_is_not_joined() {
+    let f = Flyover { f0: 110.0, v: 60.0, d: 800.0, ta: 60.0, alt_frac: 0.7, mic_h: 1.5, reflect: 0.0, harmonics: vec![(1, 1.0), (2, 0.6), (3, 0.4)], c: C };
+    let samples = f.render(4000, 120.0, 0.05, &mut Rng(3));
+    let ev = super::discover_audio(&Audio { sample_rate: 4000, samples }, &DiscoverConfig::default());
+    assert!(!ev.is_empty() && ev.iter().all(|e| !e.turns()), "{:?}", ev.iter().map(|e| (e.fit_span, e.fit.rmse_hz)).collect::<Vec<_>>());
 }

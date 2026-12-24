@@ -10,7 +10,7 @@ const STEPS = [
   ["Overtones stacked", "stacked", "A propeller makes a low note and a ladder of overtones that all slide together. Adding them up turns the ladder into one stronger line at the lowest note."],
   ["Lines followed", "even", "The engine follows every line that could be a falling tone. Blue shows each piece it followed."],
   ["Joined and checked", "even", "Pieces that belong together are joined. Lines that are too short, too faint or the wrong shape are turned down: those are dashed. Choose one to see why."],
-  ["Flyby shape fitted", "even", "Each line left gets the curve a passing aircraft would make, in magenta. The search uses these curves, so a mistake here moves the answer."],
+  ["Flyby shape fitted", "even", "Each line left gets the curve a passing aircraft would make, in magenta. A line no straight flyby can make, like a turning plane's, is kept whole and compared with each flight's real path. The search uses these curves, so a mistake here moves the answer."],
 ];
 const LAST = STEPS.length - 1;
 
@@ -208,7 +208,8 @@ export class TraceView extends EventTarget {
         h("div", {},
           act(x.key, "see", name, () => this.pick(on ? null : x.key, true), "name"),
           x.error ? h("p", { className: "error" }, x.error) : x.busy && !d ? h("p", {}, "Fitting…") : d && h("p", {},
-            `Closest at ${clock(d.closest_s)}. Engine note ${Math.round(d.pitch_hz)} Hz. The shape alone puts it ${metresText(d.distance_range_m[0])} to ${metresText(d.distance_range_m[1])} away.`),
+            d.turns ? `Heard from ${clock(d.line[0][0])} to ${clock(d.line.at(-1)[0])}. This is not a straight flyby, so the whole line is compared with each flight's real path, turns included.`
+              : `Closest at ${clock(d.closest_s)}. Engine note ${Math.round(d.pitch_hz)} Hz. The shape alone puts it ${metresText(d.distance_range_m[0])} to ${metresText(d.distance_range_m[1])} away.`),
           !x.error && d?.reason && h("p", { className: "why" }, d.reason),
           on && this.ask && h("p", { className: "row" },
             !x.points && act(x.key, "fix", "Adjust this curve", () => this.adjust(x), ""),
@@ -338,7 +339,7 @@ export class TraceView extends EventTarget {
     };
     if (this.step === 3) T.pieces.forEach((p) => line(p.line, "piece"));
     if (this.step === 4) { T.dropped.forEach((p, i) => line(p.line, "dropped", `x${i}`)); T.passes.forEach((p) => line(p.line, "piece")); }
-    if (last) for (const x of this.items) if (x.data && !x.error) { line(x.data.fit, x.on ? "fit" : "fit off", x.key); line(x.data.line, "heard"); }
+    if (last) for (const x of this.items) if (x.data && !x.error) { line(x.data.turns ? x.data.line : x.data.fit, x.on ? "fit" : "fit off", x.key); line(x.data.line, "heard"); }
     const own = last && this.items.find((x) => x.key === this.picked && x.points);
     if (own) {
       g.append(svg("path", { d: path(own.points), class: "draft" }));

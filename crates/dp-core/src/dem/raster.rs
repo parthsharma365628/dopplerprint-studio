@@ -88,7 +88,7 @@ impl Dem {
                 wsum += w;
             }
         }
-        (wsum > 0.0).then(|| sum / wsum * h.scale_m + h.offset_m)
+        (wsum > 0.0).then_some(sum / wsum * h.scale_m + h.offset_m)
     }
 
     pub fn height_msl_latlon(&self, lat_deg: f64, lon_deg: f64) -> Option<f64> {

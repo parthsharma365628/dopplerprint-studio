@@ -73,7 +73,7 @@ fn probe_case(cfg: &Config, c: &case::Posed) -> Option<Probe> {
     let deltas: Vec<f64> = (0..=(2.0 * span / STEP_S) as usize).map(|i| -span + i as f64 * STEP_S).collect();
     let at = |d: f64| obs0 + dir * (speed * d);
     let z = |t: &Track, window: (f64, f64), f0: (f64, f64), d: f64| {
-        let target = [EventTarget { track: t, window, f0_range: f0 }];
+        let target = [EventTarget { track: t, window, f0_range: f0, wander: false }];
         score_joint(&plane, &target, at(d), &p.atmosphere, c.t_start_true + d, &locked).map_or(0.0, |s| s.total)
     };
     let is_truth = |t: &Track| c.truth_flights.iter().flatten().any(|f| same_flight(&t.id, f));

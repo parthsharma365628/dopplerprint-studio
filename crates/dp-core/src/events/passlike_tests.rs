@@ -5,7 +5,7 @@ use super::*;
 fn event(truth: (f64, f64, f64, f64), t0: f64, t1: f64, snr: f64) -> Event {
     let ridge = ridge_from_model(truth, t0, t1, 0.003 * truth.0, 3);
     let fit = fit_cv(&ridge, 343.0);
-    let mut e = Event { id: 0, ridge, harmonics: vec![1], fit, ridge_harmonic: 1, snr, pass_p: 0.0 };
+    let mut e = Event { id: 0, ridge, harmonics: vec![1], fit, ridge_harmonic: 1, snr, pass_p: 0.0, fit_span: None };
     e.pass_p = pass_likeness(&pass_features(&e));
     e
 }

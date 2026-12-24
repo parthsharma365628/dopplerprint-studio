@@ -237,6 +237,8 @@ fn pass_json(e: &Event) -> Value {
     let line = thin(&e.ridge);
     json!({
         "id": e.id,
+        // Then `fit` and what follows from it describe only part of the line, and the search does not use them.
+        "turns": e.turns(),
         "fit": line.iter().map(|p| [p[0], crate::physics::cv::frequency(b, p[0])]).collect::<Vec<_>>(),
         "line": line,
         "score": e.snr,
