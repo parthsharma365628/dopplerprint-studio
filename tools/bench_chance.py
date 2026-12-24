@@ -174,6 +174,7 @@ def main():
     ap.add_argument("--step", type=float, default=0.0, help="one change of the engine note up or down by this share")
     ap.add_argument("--wind", type=float, default=0.0, help="strongest wind (m/s), which the search is not told")
     ap.add_argument("--rises", type=float, default=0.0, help="keep only flights whose heard pitch climbs again by at least this share")
+    ap.add_argument("--weather", action="store_true", help="use the weather files in CACHE instead of still air")
     ap.add_argument("--n", type=int, default=30)
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--seed", type=int, default=1)
@@ -210,7 +211,7 @@ def main():
             t = c["start"] + 0.5 * tol * math.sin(c["ang"]) + (c["wrong_s"] if arm == "wrong" else 0)
             iso = dt.datetime.fromtimestamp(round(t), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             r = subprocess.run([a.bin, "locate", c["wav"], "--start", iso, "--start-tolerance", f"{tol}s",
-                                "--near", f"{la:.5f},{lo:.5f},{rad}", "--cache", a.cache, "--offline", "--no-weather", "--json",
+                                "--near", f"{la:.5f},{lo:.5f},{rad}", "--cache", a.cache, "--offline", *([] if a.weather else ["--no-weather"]), "--json",
                                 "--quiet", "--out", out / "res" / f.stem], capture_output=True, text=True)
             if r.returncode not in (0, 3):
                 raise SystemExit(f"{f.stem}: exit {r.returncode}: {r.stderr[-400:]}")
