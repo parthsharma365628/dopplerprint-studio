@@ -97,6 +97,7 @@ chance check, so the site shows the count beside the result and in the editor.
 | `POST /api/jobs/{id}/rerun` | A new job on the same audio | Change details and run again |
 | `POST /api/jobs/{id}/trace` | Every step from sound to curves, under `{settings}` (null for the usual ones) | See and fix the curves |
 | `POST /api/jobs/{id}/fit` | The curve that `{settings, points: [[s, Hz]], snap}` gives | Moving or drawing a curve |
+| `POST /api/overhead` | Propeller planes and helicopters about to pass `{near}`: `{area, planes: [{name, type_code, engine, in_s, distance_m, altitude_m}]}`. Asks adsb.lol, which learns the place to about 10 km ([how often it comes true](research/live_passes_2026-12-25.md)) | "Is a plane coming?" |
 | `POST /api/logs` | Keeps a flight log of the user's own and says what it holds: `{id, name, holds: {aircraft, from, to, positions}}`, or 422 with what is wrong. Body is the file, `X-Filename` its name. The form then carries `logs: [{id, name}]`. One that no recording uses is deleted after a day | "Your own flight log" |
 | `DELETE /api/jobs/{id}` | Removes the recording and results. While it is being analysed: stops the search and keeps the recording (202) | Delete, Stop this search |
 | `GET /api/jobs/{id}/audio` | The uploaded file | Player |
@@ -107,7 +108,8 @@ Errors are `{"error": "<sentence>"}` with a 4xx or 5xx status.
 ## What leaves the computer
 
 The recording doesn't. The browser loads map backgrounds from OpenFreeMap, USGS (aerial photos) and AWS (terrain), so
-those services can see which area is on screen. The engine fetches flight logs, place names, terrain and weather. If the
+those services can see which area is on screen. The engine fetches flight logs, place names, terrain and weather. "Is a plane coming?" tells adsb.lol the place to
+about 10 km every 15 seconds while it is on. If the
 map backgrounds can't be reached, the site falls back to a bundled chart of the example area. The allowed hosts are in
 `APP_CSP` in `crates/dp-serve/src/assets.rs`.
 
