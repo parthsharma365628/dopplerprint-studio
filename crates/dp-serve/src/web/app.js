@@ -94,7 +94,8 @@ for (const e of ["dragstart", "zoomstart", "rotatestart", "pitchstart"]) map.map
 map.scene.onframe = () => {
   const l = map.scene.live, p = l && map.s.three && map.scene.project(l.at), c = $("callout");
   c.hidden = !p || tool !== null && phone.matches;
-  if (p) c.style.setProperty("transform", `translate(${Math.min(p[0] + 26, (phone.matches ? $("map").clientWidth : $("hud").offsetLeft) - c.offsetWidth - 8).toFixed(1)}px, ${(p[1] - 34).toFixed(1)}px)`);
+  if (p) { const right = (phone.matches ? $("map").clientWidth : $("hud").offsetLeft) - c.offsetWidth - 8, low = $("map").clientHeight - c.offsetHeight - 8, within = (v, a, b) => Math.max(a, Math.min(b, v)).toFixed(1);
+    c.style.setProperty("transform", `translate(${within(p[0] + 26, 8, right)}px, ${within(p[1] - 34, 8, low)}px)`); }
 };
 /** Height and distance for the whole recording, and the plane's arc across the sky, from the answer or a tried spot. */
 function chart() {
@@ -160,15 +161,16 @@ function empty() { map.clear(); cur = null; $("legend").hidden = true; closeTool
 // ---- map or 3D, camera, and the chart in the dock ----
 let canFly = false;     // whether there is a flight to look at in 3D
 function viewable(on) { canFly = !!on; view(); }
+map.scene.onready = () => { if (map.scene.ok !== map.s.three) view(); };
 function view() {
-  const three = canFly && prefs.get("view") === "3d" && map.scene.ok !== false;
+  const three = canFly && prefs.get("view") === "3d" && map.scene.ok === true;
   map.three(three);
-  document.querySelectorAll("#tools [data-view]").forEach((b) => { b.setAttribute("aria-pressed", (b.dataset.view === "3d") === three); b.disabled = !canFly; });
+  document.querySelectorAll("#tools [data-view]").forEach((b) => { b.setAttribute("aria-pressed", (b.dataset.view === "3d") === three); b.disabled = !canFly || (b.dataset.view === "3d" && map.scene.ok === false); b.title = map.scene.ok === false && b.dataset.view === "3d" ? "This browser or graphics card can't draw the 3D view" : ""; });
   $("cams").hidden = !three;
 }
 $("tools").addEventListener("click", (e) => {
   const v = e.target.closest("button[data-view]")?.dataset.view;
-  if (!v || !canFly) return;
+  if (!v || !canFly || (v === "3d" && !map.scene.ok)) return;
   prefs.set("view", v); view(); flyNow(); frame();
 });
 $("cams").addEventListener("click", (e) => {
@@ -295,7 +297,7 @@ async function preview(blob, mine = route) {
 form.addEventListener("file", (e) => preview(e.detail));
 form.addEventListener("part", ({ detail: on }) => {
   timeline.part = null;
-  if (on) { timeline.part = [timeline.dur * 0.2, timeline.dur * 0.8]; form.part(timeline.part); if (phone.matches) $("dock").scrollIntoView({ block: "end" }); }
+  if (on) { timeline.part = [timeline.dur * 0.05, timeline.dur * 0.95]; form.part(timeline.part); if (phone.matches) $("dock").scrollIntoView({ block: "end" }); }
   timeline.draw();
 });
 form.addEventListener("partedge", ({ detail: i }) => { if (timeline.part) timeline.move(i, player.t); });
@@ -440,7 +442,7 @@ const TOOLS = {
   layers() {
     const n = cur?.events?.length || 0;
     card(h("h2", {}, "Layers"),
-      h("fieldset", {}, h("legend", {}, "Background"), [["chart", "Chart"], ["terrain", "Terrain"], ["imagery", "Aerial photos"]].map(([v, t]) => h("label", { className: "check" }, h("input", { type: "radio", name: "base", checked: map.s.base === v, disabled: v !== "chart" && !map.s[v], onchange: () => map.set({ base: v }) }), h("span", {}, t))),
+      h("fieldset", {}, h("legend", {}, "Background"), [["chart", "Chart"], ["terrain", "Terrain"], ["imagery", "Aerial photos"]].map(([v, t]) => h("label", { className: "check" }, h("input", { type: "radio", name: "base", checked: map.s.base === v, disabled: (v !== "chart" && !map.s[v]) || (v === "terrain" && !map.s.online), onchange: () => map.set({ base: v }) }), h("span", {}, t))),
         !map.s.online ? h("p", { className: "hint" }, "Offline: only the chart around the examples is available.")
           : (!map.s.terrain || !map.s.imagery) && h("p", { className: "hint" }, `${[!map.s.terrain && "Terrain", !map.s.imagery && "Aerial photos"].filter(Boolean).join(" and ")} can't be reached right now.`)),
       check("heat", "Likelihood", "How well each spot explains the sound"), check("region", "90% region", "Should hold the true spot 9 times in 10"), check("tracks", "Flights", "Blue is matched, grey is everything else nearby"),

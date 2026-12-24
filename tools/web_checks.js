@@ -36,7 +36,8 @@ async function open(b, base, api = {}, { outside = {}, ...options } = {}) {
     if (u.origin !== new URL(base).origin) {
       if (/^(blob|data):/.test(q.url())) return route.continue();
       const hit = Object.keys(outside).find((h) => u.host === h);
-      return hit ? route.fulfill(outside[hit]) : route.abort();
+      const v = typeof outside[hit] === "function" ? await outside[hit](u) : outside[hit];
+      return v ? route.fulfill(v) : route.abort();
     }
     if (!u.pathname.startsWith("/api/")) return route.continue();
     let v = all[`${q.method()} ${u.pathname}`];
@@ -46,6 +47,15 @@ async function open(b, base, api = {}, { outside = {}, ...options } = {}) {
   });
   return p;
 }
+/** A ground-height tile as the public service sends it, `metres` high all over. */
+function ground(metres) {
+  const zlib = require("node:zlib"), N = 256, v = metres + 32768, rows = Buffer.concat(Array.from({ length: N }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(N * 3, Buffer.from([v >> 8, v & 255, 0]))])));
+  const chunk = (type, data) => { const b = Buffer.concat([Buffer.from(type), data]), len = Buffer.alloc(4), crc = Buffer.alloc(4); len.writeUInt32BE(data.length); crc.writeUInt32BE(zlib.crc32(b)); return Buffer.concat([len, b, crc]); };
+  const head = Buffer.alloc(13); head.writeUInt32BE(N, 0); head.writeUInt32BE(N, 4); head.set([8, 2, 0, 0, 0], 8);
+  return { status: 200, headers: { "Access-Control-Allow-Origin": "*" }, contentType: "image/png", body: Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", zlib.deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]) };
+}
+/** A sample moved east by some degrees, as another recording from another place. */
+const moved = (d, east) => { const walk = (x, k) => (Array.isArray(x) ? (k === "coordinates" && typeof x[0] === "number" ? [x[0] + east, ...x.slice(1)] : x.map((y) => walk(y, k))) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([n, y]) => [n, walk(y, n)])) : k === "lon" ? x + east : x); return walk(d); };
 const files = (d) => ({ [`GET /api/jobs/${ID}/files/json`]: d.result, [`GET /api/jobs/${ID}/files/geojson`]: d.geojson, [`GET /api/jobs/${ID}/files/spectrogram`]: d.spectrogram });
 const go = async (p, base, hash) => { await p.goto(`${base}#${hash}`); await p.waitForFunction(() => document.querySelector("#engine").textContent && !document.querySelector("#panel .quiet")); };
 
@@ -396,10 +406,10 @@ const CHECKS = {
     await p.check("#part-on"); await p.click("#submit");
     assert.match(await p.textContent("#form-error"), /start time of the whole recording/);
     await p.fill("#start", "2026-09-08T09:23:20"); await p.selectOption("#tz", "America/New_York");
-    // Drag the left edge from 0:24 to 0:30 of the 2:00.
+    // Drag the left edge from 0:06 to 0:30 of the 2:00.
     const c = await (await p.$("#spectrum")).boundingBox(), X = (t) => c.x + 58 + t / 120 * (c.width - 58);
-    await p.mouse.move(X(24), c.y + 60); await p.mouse.down(); await p.mouse.move(X(27), c.y + 60); await p.mouse.move(X(30), c.y + 60); await p.mouse.up();
-    assert.match(await p.textContent("#part-note"), /^0:(29|30) to 1:3[56]\./);
+    await p.mouse.move(X(6), c.y + 60); await p.mouse.down(); await p.mouse.move(X(20), c.y + 60); await p.mouse.move(X(30), c.y + 60); await p.mouse.up();
+    assert.match(await p.textContent("#part-note"), /^0:(29|30) to 1:5[34]\./);
     // The end edge again, without dragging.
     await p.evaluate(() => globalThis.dopplerprint.player.seek(90)); await p.click('#part-set button:has-text("End")');
     assert.match(await p.textContent("#part-note"), /to 1:30\./);
@@ -445,6 +455,61 @@ const CHECKS = {
       const t = await p.evaluate(() => document.querySelector("#even")?.textContent || null); assert.deepEqual(p.problems, []); await p.close(); return t;
     };
     assert.match(await show(0.49), /51% here, 49% there/); assert.equal(await show(0.1), null);
+  },
+
+  async "BUG-20261225-11 heights belong to the place on show"(b, base) {
+    const d = sample("one-pass"), far = moved(d, 3), id2 = "0123456789ab-cdef02", as = (x, id) => Object.fromEntries(Object.entries(files(x)).map(([k, v]) => [k.replace(ID, id), v]));
+    let gate = null, asked = 0; // the first tile asked for only tests whether the service can be reached
+    const j2 = JSON.parse(JSON.stringify(job("found")).replaceAll(ID, id2));
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), [`GET /api/jobs/${id2}`]: j2, ...files(d), ...as(far, id2), [`GET /api/jobs/${id2}/audio`]: { status: 200, body: mp3 } },
+      { outside: { "s3.amazonaws.com": async (u) => { const [z, x] = u.pathname.split("/").slice(-3).map((n) => parseInt(n)), lng = (x + 0.5) / 2 ** z * 360 - 180; if (z < 9) return asked++ ? null : ground(300); if (lng > -81.7) await gate; return ground(lng > -81.7 ? 500 : 300); } } });
+    // Coarse tiles would hold both places, so there are none here.
+    const now = () => p.evaluate(() => { const { map } = globalThis.dopplerprint; return { up: map.scene.live?.at[2], land: map.landed, base: map.scene.base, label: document.querySelector("#hud dt").textContent, height: +document.querySelector("#hud dd").textContent.replace(/\D/g, "") }; });
+    const landed = () => p.waitForFunction(() => globalThis.dopplerprint.map.landed && document.querySelector("#hud dt").textContent === "Above ground", null, { timeout: 20000 });
+    await go(p, base, `job-${ID}`); await landed();
+    const one = await now(); assert.ok(Math.abs(one.up - 300 - one.height) < 6, JSON.stringify(one));
+    let release; gate = new Promise((r) => { release = r; });
+    await p.evaluate((h) => { location.hash = h; }, `job-${id2}`); await p.waitForFunction(() => globalThis.dopplerprint.map.scene.origin?.[0] > -81);
+    await sleep(1800);
+    const between = await now(); assert.equal(between.label, "Above sea level", JSON.stringify(between));
+    release(); await landed();
+    const two = await now(); assert.ok(Math.abs(two.up - 500 - two.height) < 6, JSON.stringify(two));
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261225-13 and 14: a hand on the map keeps its place, and circling starts at the spot"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#cams:not([hidden])"); await p.waitForFunction(() => !globalThis.dopplerprint.map.map.isMoving());
+    const where = () => p.evaluate(() => { const { map } = globalThis.dopplerprint, c = map.map.getCenter(); return { cam: map.camera, zoom: map.map.getZoom(), at: [c.lng, c.lat], pitch: map.map.getPitch(), max: map.map.getMaxPitch() }; });
+    for (const cam of ["follow", "listen"]) {
+      await p.click(`#cams [data-cam=${cam}]`); await sleep(400); const was = await where();
+      await p.mouse.move(700, 350); await p.mouse.down(); await p.mouse.move(712, 354, { steps: 4 }); await p.mouse.up(); await sleep(1500);
+      const s = await where(); assert.equal(s.cam, "free"); assert.equal(s.max, 85);
+      if (cam === "follow") assert.ok(Math.abs(s.zoom - was.zoom) < 0.3, `zoom went from ${was.zoom} to ${s.zoom}`);
+      await p.click('#tools [data-tool="recentre"]'); await sleep(1300);
+    }
+    const spot = await p.evaluate(() => globalThis.dopplerprint.map.map.getCenter().toArray());
+    await p.evaluate(() => globalThis.dopplerprint.map.map.jumpTo({ center: [-83, 40.7], zoom: 9 }));
+    await p.click("#cams [data-cam=circle]"); await sleep(3000);
+    const a = await where(), turn = await p.evaluate(async () => { const { map } = globalThis.dopplerprint.map, x = map.getBearing(); await new Promise((r) => setTimeout(r, 1500)); return Math.abs(map.getBearing() - x); });
+    assert.ok(Math.hypot(a.at[0] - spot[0], a.at[1] - spot[1]) < 0.03 && a.zoom > 11, JSON.stringify([a, spot])); assert.ok(turn > 1, `turned ${turn}`);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261225-15 without WebGL 2, or when a shader fails, the flat map is used"(b, base) {
+    for (const how of ["shader", "webgl2"]) {
+      const p = await open(b, base);
+      await p.addInitScript((kind) => {
+        if (kind === "webgl2") delete globalThis.WebGL2RenderingContext;
+        else { const real = WebGL2RenderingContext.prototype.getProgramParameter, src = WebGL2RenderingContext.prototype.shaderSource, mine = new WeakSet(), at = WebGL2RenderingContext.prototype.attachShader, bad = new WeakSet();
+          WebGL2RenderingContext.prototype.shaderSource = function (x, t) { if (/uniform float dash/.test(t)) mine.add(x); return src.call(this, x, t); };
+          WebGL2RenderingContext.prototype.attachShader = function (q, x) { if (mine.has(x)) bad.add(q); return at.call(this, q, x); };
+          WebGL2RenderingContext.prototype.getProgramParameter = function (q, k) { return bad.has(q) && k === this.LINK_STATUS ? false : real.call(this, q, k); }; }
+      }, how);
+      await go(p, base, "example-one-pass"); await p.waitForSelector(".pin-plane");
+      assert.deepEqual(await p.evaluate(() => { const { map } = globalThis.dopplerprint; return [map.scene.ok, map.s.three, map.map.getLayoutProperty("track", "visibility"), document.querySelector('#tools [data-view="3d"]').disabled]; }), [false, false, "visible", true], how);
+      assert.deepEqual(p.problems, []); await p.close();
+    }
   },
 
   async "The details can be hidden for a bigger map"(b, base) {
