@@ -82,7 +82,7 @@ function details(r) {
   const row = (k, v) => v && [h("dt", {}, k), h("dd", {}, v)];
   if (r.events_found == null) return null;
   return h("details", {}, h("summary", {}, "Search details"), h("dl", {},
-    row("Recording started", r.clock?.start_utc), row("Searched around", r.area && `${r.area.label}, ${r.area.radius_km} km radius`),
+    row("Recording started", r.clock?.start_utc), row("Searched around", r.area && `${r.area.label}, ${metresText(r.area.radius_km * 1000)} radius`),
     row("Passes heard", `${r.events_found}, ${r.events_used} used`), row("Flights compared", String(r.tracks_considered)), row("Spots tested", r.cells_scored?.toLocaleString()),
     row("Ground height", sentence(r.terrain)), row("Air", sentence(r.air)), row("Time taken", r.runtime_s ? secondsText(r.runtime_s) : null)));
 }

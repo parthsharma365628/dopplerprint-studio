@@ -23,6 +23,7 @@ export class LocateForm extends EventTarget {
         h("label", {}, "Date and time", h("input", { id: "start", type: "datetime-local", step: 1, oninput: change })),
         h("label", {}, "Time zone where it was recorded", h("select", { id: "tz", onchange: change })),
         h("label", {}, "Give or take", h("select", { id: "tol", onchange: change }, opt([["10", "10 seconds"], ["30", "30 seconds"], ["60", "1 minute"], ["120", "2 minutes"], ["300", "5 minutes"], ["900", "15 minutes"], ["3600", "1 hour"], ["10800", "3 hours"]], "120"))),
+        h("p", { id: "saved-time", hidden: true }),
         h("p", { className: "hint", id: "start-hint" })),
       h("fieldset", { id: "f-near" }, h("legend", {}, "Roughly where?"),
         h("label", {}, "Place or coordinates", h("input", { id: "near", autocomplete: "off", placeholder: "Livermore, CA, or 37.69, -121.81", oninput: change })),
@@ -31,6 +32,7 @@ export class LocateForm extends EventTarget {
           h("button", { type: "button", id: "here", onclick: () => this.here() }, "Use my location")),
         h("label", {}, "Search within", h("select", { id: "radius", onchange: change }, opt([["2", "2 km"], ["5", "5 km"], ["", "10 km, the usual choice"], ["25", "25 km"], ["50", "50 km"]], ""))),
         h("p", { className: "hint", id: "near-hint" })),
+      h("details", { id: "f-more", hidden: true }, h("summary", {}, "Advanced")), // search options go here; unhide it with the first one
       h("p", { id: "form-error", className: "error", role: "alert" }),
       h("p", { className: "row" }, h("button", { id: "submit", className: "primary" }, "Locate"), h("progress", { id: "upload", max: 1, value: 0, hidden: true, "aria-label": "Upload" })),
       h("p", { className: "hint" }, "The recording stays on this computer. The first search for any day downloads that day's public flight log, about 3.5 GB, and keeps it. Only locate recordings that are yours or that you have permission to use."));
@@ -66,7 +68,20 @@ export class LocateForm extends EventTarget {
     if (!f) return;
     if (f.size > this.maxUpload) { this.error(`That file is ${size(f.size)} and the limit is ${size(this.maxUpload)}. Trim it to the part with aircraft.`); return; }
     this.file = f; this.keep(null); this.show(f.name, size(f.size));
+    this.saved(0);
     this.dispatchEvent(new CustomEvent("file", { detail: f }));
+  }
+  /** Phones save a recording when it stops, so its file time less its length is a fair guess at the start. Copying a file can change it. */
+  saved(seconds) {
+    const el = $("saved-time"), t = this.file?.lastModified;
+    el.hidden = !t || !seconds || Date.now() - t < 120e3;
+    if (el.hidden) return;
+    const start = new Date(t - seconds * 1000), pad = (n) => String(n).padStart(2, "0");
+    el.replaceChildren(`The file was saved ${new Date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} your time, so it may have started ${pad(Math.floor(seconds / 60))}:${pad(Math.floor(seconds % 60))} before that. `,
+      h("button", { type: "button", id: "use-saved", onclick: () => {
+        $("start").value = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}T${pad(start.getHours())}:${pad(start.getMinutes())}:${pad(start.getSeconds())}`;
+        $("tz").value = this.zone; this.hints();
+      } }, "Use that time"));
   }
   show(name, note) { $("file-name").textContent = name; $("file-note").textContent = `${note}. Choose again to change it.`; }
 
@@ -78,7 +93,7 @@ export class LocateForm extends EventTarget {
 
   /** Back to an empty file box once its recording has been handed over. The form must be on the page. */
   forget() {
-    this.reuse = null; this.keep(null); $("file").value = "";
+    this.reuse = null; this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
     $("file-name").textContent = "Drop a file here, or choose one"; $("file-note").textContent = "WAV, MP3, FLAC, OGG or M4A";
   }
 
@@ -87,7 +102,7 @@ export class LocateForm extends EventTarget {
 
   fill(job) {
     const f = job.form;
-    this.file = null; this.reuse = job.id;
+    this.file = null; this.reuse = job.id; $("saved-time").hidden = true;
     this.show(job.file_name, "Already uploaded");
     this.keep(f.settings || f.passes ? { settings: f.settings, passes: f.passes } : null);
     $("start").value = ""; $("tz").value = this.zone;

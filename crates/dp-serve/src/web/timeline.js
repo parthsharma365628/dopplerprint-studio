@@ -2,7 +2,7 @@
 
 export const clock = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
 export const NICE = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
-const LEFT = 52, BOTTOM = 22;
+export const LEFT = 58, BOTTOM = 22;
 export const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 

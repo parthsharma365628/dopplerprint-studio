@@ -27,7 +27,7 @@ cargo test --release -p dp-core --test app_locate      # offline end-to-end loca
 cargo test --release --workspace                       # everything
 cargo test --release -p dp-serve                       # web server and embedded files
 node tools/web_e2e.js <url> <wav>                      # the site in a real browser, see docs/WEB.md
-node tools/web_checks.js                                 # the site alone, engine faked, in seconds
+node tools/web_checks.js [name]                          # the site alone, engine faked; a name runs matching checks
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
@@ -41,7 +41,8 @@ CI runs clippy with `-D warnings` and the full test suite on Linux.
   with a wrong start time. Say which recordings were used for tuning.
 - Don't put unmeasured results in the README.
 - Keep computation in `dp-core`. The server and web app only display it. The one exception is `web/flight.js`, which
-  redraws the flyover and "Try a spot" from results the engine already produced.
+  redraws the flyover and "Try a spot" from results the engine already produced. `web/scene.js` only draws what it is given.
+- Show lengths, heights and speeds in the site through the helpers in `explain.js`, so the units setting applies.
 - In the site, only status `found` may look like an answer. Put engine text on the page as text nodes, never HTML.
 - Every HTTP endpoint must be used by the site and listed in `docs/WEB.md`. `tools/web_e2e.js` checks this.
 - Only the contiguous US is supported for now. That was the owner's choice.
