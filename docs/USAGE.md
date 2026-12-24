@@ -16,7 +16,8 @@ r["status"], r["location"]          # "found", {"lat": ..., "lon": ..., "osm_url
 ## What it needs
 
 <a id="time"></a>**When** (`--start`): the local time the recording started, with its UTC offset.
-`"2026-05-14 10:02 -07:00"`, `"2026-05-14T17:02:00Z"`, `"... UTC-7"` and bare UNIX seconds all work. Add
+`"2026-05-14 10:02 -07:00"`, `"2026-05-14 10:02 am PDT"`, `"2026-05-14T17:02:00Z"`, `"... UTC-7"` and bare UNIX
+seconds or milliseconds all work. Zone names are the US ones (`EST`/`EDT` to `PST`/`PDT`). Add
 `"±10m"` (or `+-10m`, or `--start-tolerance 10m`) when unsure. The default is ±2 min: it covers a time typed
 to the minute plus ordinary phone clock error, and every extra minute lets more unrelated flights fit the
 passes (the search tries every flight whose implied start lands in the window). The fitted start is reported,
@@ -27,7 +28,7 @@ time and a UTC offset. Devices stamp either the start or the end of a recording,
 both. A tag without a time zone is not guessed at; dopplerprint asks for `--start` instead.
 
 <a id="where"></a>**Where** (`--near`): a place name (`"Livermore, CA"`, looked up once on OpenStreetMap
-Nominatim and cached), `lat,lon`, `lat,lon,radius_km`, or a box `west,south,east,north`. The default radius is
+Nominatim and cached), `lat,lon`, coordinates with letters (`37°41'24"N 121°46'W`), `lat,lon,radius_km`, or a box `west,south,east,north`. The default radius is
 10 km (`--radius` to change, max 50): search time grows with the area (a 10 km radius is ~8,000 cells of
 200 m before refinement), and an aircraft is rarely heard from further than that. Coverage is the contiguous
 US for now (the embedded geoid and the EPSG:5070 lattice).
