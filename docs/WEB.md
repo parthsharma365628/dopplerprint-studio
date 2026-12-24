@@ -78,7 +78,7 @@ chance check, so the site shows the count beside the result and in the editor.
 | Endpoint | Returns | Used by |
 |---|---|---|
 | `GET /api/info` | Version and upload limit | Header, form |
-| `GET /api/jobs` | The newest 200 recordings | My recordings |
+| `GET /api/jobs` | The newest 200 recordings, without their files or progress, and how many there are in all | My recordings |
 | `POST /api/jobs` | A new job. Body is the audio; `X-Filename` and `X-Locate` carry the form | Locate |
 | `GET /api/jobs/{id}` | State, progress and outcome | Progress and result |
 | `POST /api/jobs/{id}/rerun` | A new job on the same audio | Change details and run again |

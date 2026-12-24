@@ -139,7 +139,7 @@ export class ChartMap extends EventTarget {
     for (const e of ["dragstart", "zoomstart", "rotatestart", "pitchstart"]) this.map.on(e, (x) => { if (x.originalEvent && this.camera !== "free") this.view("free", true); });
     this.camera = "free";
     this.map.addControl(new gl.AttributionControl({ compact: true, customAttribution: 'Flights: <a href="https://adsb.lol">adsb.lol</a> (ODbL)' }), "bottom-right");
-    this.map.addControl(new gl.ScaleControl({ maxWidth: 110 }), "bottom-right");
+    this.scale = new gl.ScaleControl({ maxWidth: 110 }); this.map.addControl(this.scale, "bottom-right"); this.units();
     this.map.on("click", (e) => this.dispatchEvent(new CustomEvent("pick", { detail: [e.lngLat.lng, e.lngLat.lat] })));
     this.map.on("mousemove", "heat", (e) => this.dispatchEvent(new CustomEvent("cell", { detail: { p: e.features[0].properties, at: e.point } })));
     this.map.on("mouseleave", "heat", () => this.dispatchEvent(new CustomEvent("cell", { detail: null })));
@@ -186,6 +186,9 @@ export class ChartMap extends EventTarget {
     this.map.setStyle(this.style(), { diff: true });
     if (want && have?.exaggeration !== want.exaggeration) { if (this.map.getSource("relief")) { this.map.setTerrain(want); this.seek(); } else this.map.once("styledata", () => this.restyle()); }
   }
+
+  /** Puts the scale in the units chosen in Settings. */
+  units() { this.scale.setUnit(prefs.get("units") === "us" ? "imperial" : "metric"); }
 
   put(name, features) {
     this.data[name] = fc(features);
@@ -269,7 +272,8 @@ export class ChartMap extends EventTarget {
   height(p, up) {
     if (!this.landed) return { height: up, sea: !!this.scene.sea };
     const k = this.s.stretch, land = (q) => this.scene.land(q) / k;
-    return { height: up + (this.scene.sea ? 0 : land(this.scene.origin)) - land(p), sea: false };
+    // The log and the terrain can disagree by a few metres near a runway; a plane is never under the ground.
+    return { height: Math.max(0, up + (this.scene.sea ? 0 : land(this.scene.origin)) - land(p)), sea: false };
   }
 
   // ---- cameras of the 3D view ----

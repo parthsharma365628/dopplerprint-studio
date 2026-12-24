@@ -230,3 +230,4 @@ body.listening .pin-best { display: none; }
   #how { position: static; order: 0; } main:has(#how:not([hidden])) > :is(#stage, #dock), main:has(#how:not([hidden])) #panel { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+.on-air::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--magenta); }

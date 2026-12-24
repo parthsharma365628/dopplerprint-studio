@@ -30,7 +30,7 @@ export class Profile extends EventTarget {
     if (!known.length) { g.fillStyle = muted; g.textAlign = "center"; g.fillText("No matched flight to plot. Open a located recording to see its height and distance.", W / 2, H / 2, W - 20); return; }
     const h = (H - BOTTOM) / 2, at = this.near(this.hover ?? this.t);
     LANES.forEach(([key, name, color, text], i) => {
-      const top = i * h, { max, step } = axis(Math.max(...known.map((r) => r[key])), key === "height"), Y = (v) => top + h - 1 - v / max * (h - 24);
+      const top = i * h, { max, step } = axis(Math.max(...known.map((r) => r[key])), key === "height"), Y = (v) => top + h - 1 - Math.max(0, v) / max * (h - 24);
       g.strokeStyle = css("--line"); g.lineWidth = 1; g.fillStyle = muted; g.textAlign = "right";
       for (let v = 0; v <= max + 1e-6; v += step) { g.beginPath(); g.moveTo(LEFT, Y(v)); g.lineTo(W, Y(v)); g.stroke(); if (v > 0) g.fillText(text(v), LEFT - 6, Y(v), LEFT - 8); }
       let run = [];
