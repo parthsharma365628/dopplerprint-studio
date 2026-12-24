@@ -13,28 +13,46 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
-<header>
-  <a class="brand" href="#home">Dopplerprint</a>
-  <nav aria-label="Main">
-    <a href="#new">Locate a recording</a>
-    <a href="#recordings">My recordings</a>
-    <a href="#how">How it works</a>
-  </nav>
-  <p id="engine" role="status"></p>
-</header>
 <main>
-  <aside id="panel" tabindex="-1" aria-label="Details"><p class="quiet">Loading the map and an example.</p></aside>
+  <div id="side">
+    <header>
+      <a class="brand" href="#home">Dopplerprint</a>
+      <p id="engine" role="status"></p>
+      <button type="button" id="settings" aria-haspopup="dialog" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
+      <nav aria-label="Main">
+        <a href="#new">Locate a recording</a>
+        <a href="#recordings">My recordings</a>
+        <a href="#how">How it works</a>
+      </nav>
+    </header>
+    <aside id="panel" tabindex="-1" aria-label="Details"><p class="quiet">Loading the map and an example.</p></aside>
+  </div>
   <section id="stage" aria-label="Map">
     <div id="map"></div>
-    <div id="tools" role="toolbar" aria-label="Map tools">
-      <button type="button" data-tool="layers" aria-pressed="false">Layers</button>
-      <button type="button" data-tool="try" aria-pressed="false">Try a spot</button>
-      <button type="button" data-tool="measure" aria-pressed="false">Measure</button>
-      <button type="button" data-tool="tilt" aria-pressed="false">3D</button>
-      <button type="button" data-tool="recentre">Recentre</button>
+    <div id="callout" hidden></div>
+    <div id="tools">
+      <div class="seg" role="group" aria-label="Map or 3D">
+        <button type="button" data-view="map" aria-pressed="true">Map</button>
+        <button type="button" data-view="3d" aria-pressed="false">3D</button>
+      </div>
+      <button type="button" id="wide" aria-pressed="false">Hide details</button>
+      <div class="seg" role="toolbar" aria-label="Map tools">
+        <button type="button" data-tool="layers" aria-pressed="false">Layers</button>
+        <button type="button" data-tool="try" aria-pressed="false">Try a spot</button>
+        <button type="button" data-tool="measure" aria-pressed="false">Measure</button>
+        <button type="button" data-tool="save" aria-pressed="false">Save</button>
+        <button type="button" data-tool="recentre">Recentre</button>
+      </div>
+    </div>
+    <div id="cams" class="seg" role="group" aria-label="Camera" hidden>
+      <button type="button" data-cam="free" aria-pressed="true">Free camera</button>
+      <button type="button" data-cam="follow" aria-pressed="false">Follow the plane</button>
+      <button type="button" data-cam="listen" aria-pressed="false">From the microphone</button>
+      <button type="button" data-cam="circle" aria-pressed="false">Circle the spot</button>
     </div>
     <div id="card" hidden></div>
     <div id="tip" hidden></div>
+    <section id="hud" hidden aria-label="The plane right now"></section>
     <section id="trace" hidden aria-label="Curve editor"></section>
     <div id="legend" hidden><span>Less likely</span><i></i><span>Most likely</span></div>
   </section>
@@ -46,9 +64,14 @@
       <button type="button" id="mute" class="plain" aria-pressed="false">Sound on</button>
       <button type="button" id="zoom" class="plain" aria-pressed="false">Zoom to the engine tone</button>
       <p id="live" aria-live="off"></p>
+      <div class="seg" id="dock-tabs" role="group" aria-label="Chart">
+        <button type="button" data-dock="sound" aria-pressed="true">Sound</button>
+        <button type="button" data-dock="flight" aria-pressed="false">Height and distance</button>
+      </div>
     </div>
     <div class="spectrum">
       <canvas id="spectrum" aria-hidden="true"></canvas>
+      <canvas id="profile" aria-hidden="true" hidden></canvas>
       <input type="range" id="scrub" min="0" max="1" step="0.1" value="0" aria-label="Position in the recording">
     </div>
   </section>
