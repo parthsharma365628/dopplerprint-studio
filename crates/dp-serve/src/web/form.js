@@ -32,10 +32,12 @@ export class LocateForm extends EventTarget {
           h("button", { type: "button", id: "here", onclick: () => this.here() }, "Use my location")),
         h("label", {}, "Search within", h("select", { id: "radius", onchange: change }, opt([["2", "2 km"], ["5", "5 km"], ["", "10 km, the usual choice"], ["25", "25 km"], ["50", "50 km"]], ""))),
         h("p", { className: "hint", id: "near-hint" })),
-      h("details", { id: "f-more", hidden: true }, h("summary", {}, "Advanced")), // search options go here; unhide it with the first one
+      h("details", { id: "f-more" }, h("summary", {}, "Advanced"),
+        h("label", {}, "Flight data", h("select", { id: "flights", onchange: change }, opt([["", "Automatic, the usual choice"], ["area", "Only flights near the place"], ["day", "Every flight that day"]], ""))),
+        h("p", { className: "hint", id: "flights-hint" })),
       h("p", { id: "form-error", className: "error", role: "alert" }),
       h("p", { className: "row" }, h("button", { id: "submit", className: "primary" }, "Locate"), h("progress", { id: "upload", max: 1, value: 0, hidden: true, "aria-label": "Upload" })),
-      h("p", { className: "hint" }, "The recording stays on this computer. The first search for any day downloads that day's public flight log, about 3.5 GB, and keeps it. Only locate recordings that are yours or that you have permission to use."));
+      h("p", { className: "hint" }, "The recording stays on this computer. It downloads the public flight data the search needs and keeps it. Only locate recordings that are yours or that you have permission to use."));
     this.ready = false;
   }
 
@@ -46,7 +48,7 @@ export class LocateForm extends EventTarget {
 
   values() {
     const num = (v) => (v === "" ? null : Number(v));
-    return { start: toIso($("start").value, $("tz").value), tolerance_s: num($("tol").value), near: $("near").value.trim() || null, radius_km: num($("radius").value), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
+    return { start: toIso($("start").value, $("tz").value), tolerance_s: num($("tol").value), near: $("near").value.trim() || null, radius_km: num($("radius").value), flights: ($("near").value.trim() && $("flights").value) || null, ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
   }
   center() { const m = COORDS.exec($("near").value); return m ? [+m[2], +m[1]] : null; }
   setCenter([lng, lat]) { $("near").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; this.hints(); this.area(); }
@@ -60,6 +62,10 @@ export class LocateForm extends EventTarget {
     $("near-hint").textContent = out ? "That point is outside the covered area, so there is no flight match to be made there."
       : v.near ? "The true spot must be inside this distance. Smaller is faster and less likely to match by luck."
         : "Leave empty to search the whole country. That takes 15 to 20 minutes and needs two separate aircraft in the clip.";
+    const pick = v.near ? $("flights").value : "day";
+    $("flights-hint").textContent = !v.near ? "A search of the whole country needs every flight that day, about 3.5 GB the first time."
+      : pick === "day" ? "About 3.5 GB once, then every search of that day is ready. Worth it for several recordings from one day."
+        : "0.1 to 0.6 GB for most places, more near big cities. If that day is already on this computer, nothing is downloaded.";
     $("near-hint").classList.toggle("error", !!out);
   }
 
@@ -110,6 +116,7 @@ export class LocateForm extends EventTarget {
     const add = (id, v, t) => { const s = $(id); if (v != null && ![...s.options].some((o) => o.value === String(v))) s.append(new Option(t, v)); s.value = v ?? ""; };
     add("tol", f.tolerance_s ?? 120, `${f.tolerance_s} seconds`);
     add("radius", f.radius_km, `${f.radius_km} km`);
+    $("flights").value = f.flights === "auto" ? "" : f.flights || "";
     $("near").value = f.near || "";
     this.need(job.outcome?.needs || []);
     this.hints(); this.area();

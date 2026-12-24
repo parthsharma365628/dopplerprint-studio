@@ -57,6 +57,7 @@ impl LocateBackend for AppBackend {
             start_tolerance: req.tolerance_s.map(|t| format!("{t:.0}s")),
             near: req.near.clone(),
             radius_km: req.options.radius_km,
+            flights: req.options.flights.as_deref().map(str::parse).transpose().map_err(anyhow::Error::msg)?.unwrap_or_default(),
             cache: self.cache.clone(),
             out: Some(req.out_dir.clone()),
             config: self.config.clone(),

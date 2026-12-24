@@ -22,6 +22,9 @@ pub struct LocateRequest {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct LocateOptions {
     pub radius_km: Option<f64>,
+    /// What to download when it is missing: "auto", "area" or "day".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flights: Option<String>,
     /// Detection settings and hand-picked passes, in the backend's own format; see `trace`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<serde_json::Value>,

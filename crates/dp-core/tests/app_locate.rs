@@ -166,3 +166,39 @@ fn missing_inputs_and_offline_data_need_input() {
     assert!(app::missing_fields(&no_start_req, &quiet).is_empty());
     assert_eq!(quiet.status.exit_code(), 3);
 }
+
+/// Flights fetched for one area answer a search inside it with nothing else in the cache, and not one outside.
+#[test]
+fn searches_flights_fetched_for_one_area() {
+    let fx = Fixture::build();
+    let (day, area) = (civil_date(fx.start), fx.cache.join("adsb/area"));
+    let raw = area.join("raw").join(&day);
+    std::fs::create_dir_all(&raw).unwrap();
+    std::fs::rename(fx.cache.join("adsb/store"), area.join("store")).unwrap();
+    let span = |half: f64| {
+        let bbox = [fx.obs.0 - half, fx.obs.1 - half, fx.obs.0 + half, fx.obs.1 + half];
+        serde_json::json!([{ "bbox": bbox, "t0": fx.start - 4000.0, "t1": fx.start + 4000.0 }]).to_string()
+    };
+    let req = LocateRequest {
+        audio: fx.audio.clone(),
+        start: Some(local_edt(fx.start + 20.0)),
+        near: Some(fx.near()),
+        cache: Some(fx.cache.clone()),
+        config: Some(fx.config.clone()),
+        out: Some(fx.tmp.path().join("out")),
+        offline: true,
+        ..LocateRequest::default()
+    };
+    std::fs::write(raw.join("spans.json"), span(0.1)).unwrap();
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    assert_eq!(rep.status, Status::NeedsInput, "{:?}", rep.message);
+    assert!(rep.message.as_deref().unwrap().contains("this area"));
+
+    std::fs::write(raw.join("spans.json"), span(0.5)).unwrap();
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    assert_eq!(rep.status, Status::Found, "{:?}", rep.message);
+    let loc = rep.location.as_ref().unwrap();
+    assert!(distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1) < 400.0);
+    let flights = rep.flights.as_ref().unwrap();
+    assert_eq!((flights.source, flights.downloaded), (app::flights::Source::Area, 0));
+}

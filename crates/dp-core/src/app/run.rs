@@ -7,7 +7,8 @@ use anyhow::{Context, Result, bail, ensure};
 
 use super::cache::Cache;
 use super::decoy::{self, Outcome, Verdict};
-use super::fetch::{FetchOptions, dates_between, ensure_days};
+use super::fetch::{FetchOptions, dates_between};
+use super::flights::{self, Flights, MAX_ALT_M, Wanted};
 use super::flown::{TURNED_DEG, flown};
 use super::inputs::{given_start, registrations, resolve_area, start_prior, terrain};
 use super::nationwide;
@@ -39,8 +40,6 @@ const TRACK_REACH_M: f64 = 15_000.0;
 const SILENT: f32 = 1.0 / 32768.0;
 /// Below this a recording without a pass is reported as too short.
 const SHORT_S: f64 = 15.0;
-/// Cruising jets never matter acoustically; lower jets are kept and flagged.
-const MAX_ALT_M: f64 = 9_000.0;
 
 pub fn run(req: &LocateRequest, ui: &dyn Ui) -> Result<Report> {
     let started = Instant::now();
@@ -94,7 +93,12 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
 
     let window = (prior.lo - TRACK_MARGIN_S, prior.hi + rep.duration_s + TRACK_MARGIN_S);
     let fo = FetchOptions { offline: req.offline, yes: req.yes, keep_raw: req.keep_raw, max_cache_gb: req.max_cache_gb };
-    ensure_days(&cache, &dates_between(window.0, window.1), &fo, ui)?;
+    let today = dates_between(window.0, window.1);
+    let shifts = decoy::shifts(&prior, rep.duration_s, window, &|w| dates_between(w.0, w.1).iter().all(|d| today.contains(d)), decoy::REGIONAL_SHIFTS);
+    let others: Vec<(f64, f64)> = shifts.iter().map(|d| (window.0 + d, window.1 + d)).collect();
+    let reach = near.as_ref().map(|a| flights::bbox(a, TRACK_REACH_M));
+    let flights = flights::ensure(&cache, &Wanted { source: req.flights, near: reach, max_alt_m: MAX_ALT_M, window, others: &others }, &fo, ui)?;
+    rep.flights = Some(flights.info.clone());
     let nationwide = near.is_none();
     let (area, events) = match near {
         Some(a) => (a, events),
@@ -107,7 +111,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             (a, used.into_iter().map(|i| events[i].clone()).collect())
         }
     };
-    let tracks = load_tracks(&cache, &area, window)?;
+    let tracks = load_tracks(&flights, &area, window)?;
     rep.tracks_considered = tracks.len();
     if tracks.is_empty() {
         let msg = format!("no aircraft in the ADS-B data near {} between {} and {}.", area.label, fmt_utc(window.0), fmt_utc(window.1));
@@ -188,11 +192,11 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         _ => rep.status = Status::Found,
     }
     if rep.status == Status::Found {
-        let shifts = decoy::shifts(&prior, rep.duration_s, window, &cache, decoy::REGIONAL_SHIFTS);
+        let shifts = decoy::shifts(&prior, rep.duration_s, window, &|w| flights.covers(w), decoy::REGIONAL_SHIFTS);
         ui.step("decoys", 0.7, "Checking the match beats chance: same search against flights from other times...");
         let mut watch = Watch::new(ui, "decoys", "Checking other times", (0.7, 0.97), decoy::REGIONAL);
         let mut search_decoy = |d: f64| -> Result<Outcome> {
-            let decoy_tracks = load_tracks(&cache, &area, (window.0 + d, window.1 + d))?;
+            let decoy_tracks = load_tracks(&flights, &area, (window.0 + d, window.1 + d))?;
             if (decoy_tracks.len() as f64) < decoy::MIN_TRAFFIC * tracks.len() as f64 {
                 return Ok(Outcome::Skipped);
             }
@@ -279,17 +283,15 @@ fn default_out(req: &LocateRequest) -> PathBuf {
     PathBuf::from("dopplerprint-results").join(stem)
 }
 
-fn load_tracks(cache: &Cache, a: &Area, window: (f64, f64)) -> Result<Vec<Track>> {
-    let reach = a.radius_km * 1000.0 + TRACK_REACH_M;
-    let (dlat, dlon) = (reach / 111_000.0, reach / (111_000.0 * a.lat.to_radians().cos()));
+fn load_tracks(from: &Flights, a: &Area, window: (f64, f64)) -> Result<Vec<Track>> {
     let q = TrackQuery {
         t_start: window.0,
         t_end: window.1,
-        bbox: Some((a.lat - dlat, a.lon - dlon, a.lat + dlat, a.lon + dlon)),
+        bbox: Some(flights::bbox(a, TRACK_REACH_M)),
         max_alt_m: Some(MAX_ALT_M),
         exclude_engines: Vec::new(),
     };
-    adsb::load_tracks(&cache.store(), &q)
+    adsb::load_tracks(&from.store, &q)
 }
 
 fn search_params(cfg: &Config, prior: &StartPrior, a: &Area) -> SearchParams {

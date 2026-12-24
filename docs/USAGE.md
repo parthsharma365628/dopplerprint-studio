@@ -46,6 +46,12 @@ on real recordings: docs/research/nationwide_app_2026-11-04.md.
 Method: docs/research/global_search_2026-11-03.md. With
 `<cache>/dem/5070/conus_1000m.u16` present (docs/GEO.md), votes use real ground heights instead of 0–800 m.
 
+## What flew over
+
+`dopplerprint flights --near "Livermore, CA" --start "2026-12-20 11:30 -08:00" --hours 2` lists the aircraft that passed
+within `--radius` km, nearest first, with the time, distance and height of the closest approach. It fetches what it
+needs like `locate` does. `--json` and `--geojson FILE` give the same for other programs.
+
 ## Data and the cache
 
 <a id="cache"></a>Everything downloaded lives in one cache: `--cache DIR`, else `$DOPPLERPRINT_CACHE`, else
@@ -54,14 +60,23 @@ Method: docs/research/global_search_2026-11-03.md. With
 | Path | Contents |
 |---|---|
 | `adsb/store/date=YYYY-MM-DD/` | Processed ADS-B days (docs/DATA.md), ~1.5 GB each |
+| `adsb/area/` | Flights fetched for single areas: whole-day tracks of the aircraft that came near, and what they cover. Usually a few MB per area |
 | `adsb/raw/<release>/` | adsb.lol archive parts while downloading (deleted after processing unless `--keep-raw`) |
 | `typedb/` | tar1090-db aircraft types and registry (~8 MB, fetched once) |
 | `geocode.json` | Place-name lookups |
 | `weather/openmeteo-*.json` | Archived hourly weather profiles, one per ~1 km site and UTC day (~10 kB) |
 | `dem/*.u16`, `dem/tiles/` | Ground heights (30 m) for each search area, built from downloaded 1° tiles; `--offline` uses only what is cached |
 
-ADS-B comes from the adsb.lol `globe_history` daily archives (ODbL). A day the cache doesn't have is
-downloaded (~3.5 GB per UTC day the time window touches) after a yes/no question showing its size; `--yes`
+<a id="flights"></a>ADS-B comes from the adsb.lol `globe_history` daily archives (ODbL). `--flights` says what to fetch when the
+cache lacks it:
+
+| `--flights` | Downloads |
+|---|---|
+| `auto` (default) | `area` when `--near` is given, else `day` |
+| `area` | Only the aircraft that came near the search area around that time: 125 to 610 MB in tests, most over big cities (docs/DATA.md) |
+| `day` | The whole day, ~3.5 GB per UTC day the time window touches. Worth it for many recordings of one day |
+
+A day already in the cache is always used. Either way a yes/no question shows the size first; `--yes`
 skips the question, `--offline` never downloads, and `--max-cache-gb` (default 20) refuses a download that
 would grow the cache past it. Downloads resume after an interruption. Ground heights for the search area (~60 MB per 1° tile, USGS or Copernicus)
 are downloaded without asking, up to 1 GB; `--offline`, or `serve` with downloads off, uses only cached ones. Without them the ground is taken as

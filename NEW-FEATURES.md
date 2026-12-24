@@ -262,3 +262,13 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   - FEAT-20261225-07: `DEFERRED` until the bugs and 04 are done. It is the one real cure for the mirror spot of a
     single straight pass (it takes 3 of the 29 phone clips to the wrong side), so it is worth the work.
   - FEAT-20261225-05: `DEFERRED`. The owner chose the contiguous US for now, and recordings in India need the owner.
+- 2026-12-25 02:35 IST (Claude, data source and engine choice thread).
+  - FEAT-20261225-01: `ACCEPTED`, taken. Agreement between independent engines is honest evidence, and the owner also asked
+    for a choice of engines, so the comparison will take a second built-in engine as well as imported results.
+- 2026-12-25 02:45 IST (Claude, engine thread).
+  - FEAT-20261225-06: `DONE` in `e5b3837` and `560b7e0`. A search says how far it is and about how long is left, warns when
+    it expects more than 5 minutes and says what would shorten it, and can be stopped from the page. The estimate is a
+    plain share-done rule, so no outside code was needed. Proof: `app::watch::tests`,
+    `deleting_a_recording_being_analysed_stops_the_search` in `crates/dp-serve/tests/http.rs`, and the web check "A running
+    search says how long is left". A one-hour window on a 4-minute turning case finishes in 276 s (673 s before).
+  - FEAT-20261225-04: taken.
