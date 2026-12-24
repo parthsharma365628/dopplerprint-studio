@@ -136,11 +136,12 @@ pub fn ensure(cache: &Cache, w: &Wanted, o: &FetchOptions, ui: &dyn Ui) -> Resul
             cache: cache.clone(),
             bbox: Some(b),
         };
-        if f.covers(window) {
-            return Ok(f);
-        }
         let mut spans = vec![window];
         spans.extend(others.iter().filter(|w| dates_between(w.0, w.1).iter().all(|d| dates.contains(d))));
+        // Without a connection the search can go ahead on `window` alone, with fewer times for the chance check.
+        if spans.iter().all(|w| f.covers(*w)) || (o.offline && f.covers(window)) {
+            return Ok(f);
+        }
         match fetch_area(cache, &dates, &Near { bbox: b, max_alt_m, spans: &spans }, o, ui)? {
             Some(n) => {
                 f.info.downloaded = n;
@@ -211,20 +212,28 @@ impl Pool {
     }
 
     fn covers(&self, b: Bbox, w: (f64, f64)) -> bool {
+        // Numbers come back from JSON a rounding error off, which must not count as a gap. 1e-6 is 0.1 m or 1 µs.
+        const E: f64 = 1e-6;
         let mut fits: Vec<(f64, f64)> = self
             .spans
             .iter()
-            .filter(|s| s.bbox.0 <= b.0 && s.bbox.1 <= b.1 && s.bbox.2 >= b.2 && s.bbox.3 >= b.3)
+            .filter(|s| s.bbox.0 <= b.0 + E && s.bbox.1 <= b.1 + E && s.bbox.2 >= b.2 - E && s.bbox.3 >= b.3 - E)
             .map(|s| (s.t0, s.t1))
             .collect();
         fits.sort_by(|x, y| x.0.total_cmp(&y.0));
         let mut upto = w.0;
         for (a, z) in fits {
-            if a <= upto {
+            if a <= upto + E {
                 upto = upto.max(z);
             }
         }
-        upto >= w.1 && !self.spans.is_empty()
+        upto >= w.1 - E && !self.spans.is_empty()
+    }
+
+    /// The parts of `spans` on `date`, this pool's day, that still have to be fetched.
+    fn lacks(&self, b: Bbox, spans: &[(f64, f64)], date: &str) -> Vec<(f64, f64)> {
+        let left: Vec<_> = spans.iter().filter(|w| clipped(&[**w], date).iter().any(|c| !self.covers(b, *c))).copied().collect();
+        clipped(&left, date)
     }
 
     fn traces(&self) -> PathBuf {
@@ -329,7 +338,7 @@ struct Near<'a> {
 fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui: &dyn Ui) -> Result<Option<u64>> {
     let spans = near.spans;
     let missing: Vec<&String> =
-        dates.iter().filter(|d| !clipped(spans, d).iter().all(|w| Pool::open(cache, d).covers(near.bbox, *w))).collect();
+        dates.iter().filter(|d| !Pool::open(cache, d).lacks(near.bbox, spans, d).is_empty()).collect();
     let list = missing.iter().map(|d| d.as_str()).collect::<Vec<_>>().join(" and ");
     if o.offline {
         return Err(NeedsInput(format!(
@@ -343,6 +352,7 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
         let day = release(d)?;
         let remote = Remote::open(&day)?;
         let pool = Pool::open(cache, d);
+        let todo = pool.lacks(near.bbox, spans, d);
         let layout = match pool.layout(remote.size) {
             Some(l) => l,
             None => match Layout::read(&remote) {
@@ -351,9 +361,9 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
                 Err(e) => return Err(e).with_context(|| format!("reading the {d} archive")),
             },
         };
-        plan.push((d, remote, pool, layout));
+        plan.push((d, remote, pool, layout, todo));
     }
-    let heat: u64 = plan.iter().map(|(d, _, _, l)| heat_bytes(l, d, spans)).sum();
+    let heat: u64 = plan.iter().map(|(d, _, _, l, todo)| heat_bytes(l, d, todo)).sum();
     let need = heat + TRACES_BYTES * plan.len() as u64;
     let whole: u64 = plan.iter().map(|p| p.1.size).sum();
     let (used, limit) = (cache.size_bytes(), (o.max_cache_gb * 1e9) as u64);
@@ -373,8 +383,8 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
     }
     ensure_typedb(cache, ui)?;
     let mut total = 0;
-    for (d, remote, pool, layout) in plan {
-        fetch_pool(cache, d, &remote, (pool, layout), &Near { spans: &clipped(spans, d), ..*near }, ui)
+    for (d, remote, pool, layout, todo) in plan {
+        fetch_pool(cache, d, &remote, (pool, layout), &Near { spans: &todo, ..*near }, ui)
             .with_context(|| format!("fetching the flights nearby for {d}"))?;
         total += remote.read.load(Ordering::Relaxed);
     }
@@ -400,7 +410,7 @@ fn padded(spans: &[(f64, f64)]) -> Vec<(f64, f64)> {
 }
 
 fn heat_bytes(l: &Layout, date: &str, spans: &[(f64, f64)]) -> u64 {
-    let hours = heatmap::half_hours(day0(date), &padded(&clipped(spans, date)));
+    let hours = heatmap::half_hours(day0(date), &padded(spans));
     hours.iter().filter_map(|h| l.heatmap(*h)).map(|h| h.1).sum()
 }
 
@@ -474,6 +484,31 @@ mod tests {
         assert!(!p.covers(B, (10.0, 310.0)));
         assert!(!p.covers(wide, (100.0, 250.0)));
         assert!(!pool(&[]).covers(B, (0.0, 0.0)));
+    }
+
+    #[test]
+    fn a_pool_read_back_from_disk_still_covers_its_own_box() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = Cache { root: tmp.path().into() };
+        let (date, d) = ("2026-12-20", day0("2026-12-20"));
+        let dir = Pool::open(&cache, date).dir;
+        std::fs::create_dir_all(&dir).unwrap();
+        for i in 0..2000 {
+            let a = Area { lat: 41.49657 + f64::from(i) * 1e-3 / 7.0, lon: -94.09552 - f64::from(i) / 97.0, radius_km: 10.0, label: String::new() };
+            let (b, w) = (bbox(&a, 15_000.0), (d + f64::from(i) / 3.0, d + 9000.0 + f64::from(i) / 7.0));
+            write_whole(&dir.join("spans.json"), &serde_json::to_vec(&[Span { bbox: b, t0: w.0, t1: w.1 }]).unwrap()).unwrap();
+            assert!(Pool::open(&cache, date).covers(b, w), "{b:?}");
+        }
+    }
+
+    /// The chance check's times are fetched even when an earlier search already covers the recording's own.
+    #[test]
+    fn a_pool_lacks_the_times_not_fetched_yet() {
+        let d = day0("2026-09-08");
+        let p = pool(&[(B, d + 1000.0, d + 5000.0)]);
+        let spans = [(d + 2000.0, d + 3000.0), (d + 4000.0, d + 6000.0), (d + 5500.0, d + 7000.0), (d - 900.0, d - 100.0)];
+        assert_eq!(p.lacks(B, &spans, "2026-09-08"), [(d + 4000.0, d + 7000.0)]);
+        assert!(p.lacks(B, &spans[..1], "2026-09-08").is_empty());
     }
 
     #[test]
