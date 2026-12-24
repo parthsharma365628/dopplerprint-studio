@@ -2,6 +2,7 @@
 import { h, $ } from "./dom.js";
 import { fillZones, toIso, fromIso, utcText } from "./when.js";
 import { covered } from "./map.js";
+import { metresText } from "./explain.js";
 
 const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
 const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
@@ -18,6 +19,8 @@ export class LocateForm extends EventTarget {
       h("fieldset", { id: "f-file" }, h("legend", {}, "Recording"),
         h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A")),
         h("input", { id: "file", type: "file", className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.m4a,.aac", onchange: (e) => this.choose(e.target.files[0]) }),
+        h("div", { id: "part-row", hidden: true }, h("label", { className: "check" }, h("input", { type: "checkbox", id: "part-on", onchange: (e) => this.part(e.target.checked ? "ask" : null) }), h("span", {}, "Use only part of it", h("small", { id: "part-note" }, "To leave out long stretches with no plane, or with other loud sounds."))),
+          h("p", { className: "row", id: "part-set", hidden: true }, ["Start", "End"].map((t, i) => h("button", { type: "button", onclick: () => this.dispatchEvent(new CustomEvent("partedge", { detail: i })) }, `${t} at the playhead`)))),
         h("label", { className: "check", id: "keep-row", hidden: true }, h("input", { type: "checkbox", id: "keep-curves", checked: true }), h("span", {}, "Keep my curves and settings", h("small", {}, "Untick to let the engine find the curves again.")))),
       h("fieldset", { id: "f-start" }, h("legend", {}, "When did it start?"),
         h("label", {}, "Date and time", h("input", { id: "start", type: "datetime-local", step: 1, oninput: change })),
@@ -41,9 +44,14 @@ export class LocateForm extends EventTarget {
     this.ready = false;
   }
 
+  /** The distances in the units chosen in Settings. The values stay kilometres. */
+  units() {
+    if (!this.el.isConnected) return;
+    for (const o of $("radius").options) o.textContent = o.value ? metresText(+o.value * 1000) : `${metresText(10000)}, the usual choice`;
+  }
   mounted() {
     if (!this.ready) { fillZones($("tz")); this.zone = $("tz").value; this.ready = true; }
-    this.hints();
+    this.units(); this.hints();
   }
 
   values() {
@@ -56,7 +64,7 @@ export class LocateForm extends EventTarget {
 
   hints() {
     const v = this.values(), c = this.center();
-    $("start-hint").textContent = v.start ? `That is ${utcText(v.start)}. Check the time zone: an hour out is the most common reason for no answer.`
+    $("start-hint").textContent = this.cut && !v.start ? "Needed when you use only part of the recording: the time saved in the file doesn't go with the part." : v.start ? `That is ${utcText(v.start)}. Check the time zone: an hour out is the most common reason for no answer.`
       : "Leave empty to use the time saved in the file, if it has one. A rough time is fine with a wider “give or take”.";
     const out = c && !covered(c);
     $("near-hint").textContent = out ? "That point is outside the covered area, so there is no flight match to be made there."
@@ -73,21 +81,33 @@ export class LocateForm extends EventTarget {
     this.error("");
     if (!f) return;
     if (f.size > this.maxUpload) { this.error(`That file is ${size(f.size)} and the limit is ${size(this.maxUpload)}. Trim it to the part with aircraft.`); return; }
-    this.file = f; this.keep(null); this.show(f.name, size(f.size));
+    this.file = f; this.keep(null); this.offer(false); this.show(f.name, size(f.size));
     this.saved(0);
     this.dispatchEvent(new CustomEvent("file", { detail: f }));
   }
-  /** Phones save a recording when it stops, so its file time less its length is a fair guess at the start. Copying a file can change it. */
+  /** Phones save a recording when it stops, so its file time less its length is a fair guess at the start. Copying a file can change it. `seconds` is null when the length isn't known. */
   saved(seconds) {
     const el = $("saved-time"), t = this.file?.lastModified;
-    el.hidden = !t || !seconds || Date.now() - t < 120e3;
+    el.hidden = !t || seconds === 0;
     if (el.hidden) return;
+    const when = new Date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }), fresh = Date.now() - t < 120e3;
+    if (!seconds) { el.replaceChildren(`The file was saved ${when} your time. If that is when the recording stopped, it started earlier by its length.`); return; }
     const start = new Date(t - seconds * 1000), pad = (n) => String(n).padStart(2, "0");
-    el.replaceChildren(`The file was saved ${new Date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} your time, so it may have started ${pad(Math.floor(seconds / 60))}:${pad(Math.floor(seconds % 60))} before that. `,
+    el.replaceChildren(`${fresh ? "The file was saved just now. If you have only just stopped recording, it" : `The file was saved ${when} your time, so it may have`} started ${pad(Math.floor(seconds / 60))}:${pad(Math.floor(seconds % 60))} before that. `,
       h("button", { type: "button", id: "use-saved", onclick: () => {
         $("start").value = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}T${pad(start.getHours())}:${pad(start.getMinutes())}:${pad(start.getSeconds())}`;
         $("tz").value = this.zone; this.hints();
       } }, "Use that time"));
+  }
+  /** Whether a part can be chosen: only for a new file that this browser could decode. */
+  offer(on) { $("part-row").hidden = !on; $("part-on").checked = false; this.cut = null; $("part-set").hidden = true; $("part-note").textContent = "To leave out long stretches with no plane, or with other loud sounds."; }
+  /** `p` is [from, to] in seconds, null for all of it, or "ask" to have the page mark a first guess on the recording. */
+  part(p) {
+    $("part-set").hidden = !p;
+    if (p === null) this.offer(true);
+    if (p === "ask" || p === null) { this.cut = null; this.dispatchEvent(new CustomEvent("part", { detail: p === "ask" })); }
+    if (Array.isArray(p)) { this.cut = p; const s = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`; $("part-note").textContent = `${s(p[0])} to ${s(p[1])}. Drag the magenta edges on the picture of the sound, or play to a spot and use the buttons. Keep each plane from when you first hear it until it is gone: cutting into a pass can put the answer on the wrong side of its path. The start time stays that of the whole recording.`; }
+    this.hints();
   }
   show(name, note) { $("file-name").textContent = name; $("file-note").textContent = `${note}. Choose again to change it.`; }
 
@@ -99,7 +119,7 @@ export class LocateForm extends EventTarget {
 
   /** Back to an empty file box once its recording has been handed over. The form must be on the page. */
   forget() {
-    this.reuse = null; this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
+    this.reuse = null; this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
     $("file-name").textContent = "Drop a file here, or choose one"; $("file-note").textContent = "WAV, MP3, FLAC, OGG or M4A";
   }
 
@@ -108,14 +128,14 @@ export class LocateForm extends EventTarget {
 
   fill(job) {
     const f = job.form;
-    this.file = null; this.reuse = job.id; $("saved-time").hidden = true;
+    this.file = null; this.reuse = job.id; this.offer(false); $("saved-time").hidden = true;
     this.show(job.file_name, "Already uploaded");
     this.keep(f.settings || f.passes ? { settings: f.settings, passes: f.passes } : null);
     $("start").value = ""; $("tz").value = this.zone;
     if (f.start) fromIso(f.start, $("start"), $("tz"));
     const add = (id, v, t) => { const s = $(id); if (v != null && ![...s.options].some((o) => o.value === String(v))) s.append(new Option(t, v)); s.value = v ?? ""; };
     add("tol", f.tolerance_s ?? 120, `${f.tolerance_s} seconds`);
-    add("radius", f.radius_km, `${f.radius_km} km`);
+    add("radius", f.radius_km, metresText(f.radius_km * 1000));
     $("flights").value = f.flights === "auto" ? "" : f.flights || "";
     $("near").value = f.near || "";
     this.need(job.outcome?.needs || []);
@@ -131,8 +151,9 @@ export class LocateForm extends EventTarget {
   submit() {
     this.error("");
     if (!this.file && !this.reuse) { this.error("Choose a recording first."); $("file").focus(); return; }
+    if (this.cut && !this.values().start) { this.error("Give the start time of the whole recording to use only part of it."); $("start").focus(); return; }
     const c = this.center();
     if (c && !covered(c)) { this.error("Pick a place inside the 48 connected US states."); $("near").focus(); return; }
-    this.dispatchEvent(new CustomEvent("locate", { detail: { file: this.file, reuse: this.reuse, form: this.values() } }));
+    this.dispatchEvent(new CustomEvent("locate", { detail: { file: this.file, reuse: this.reuse, cut: this.cut, form: this.values() } }));
   }
 }
