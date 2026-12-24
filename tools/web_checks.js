@@ -474,6 +474,38 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "FEAT-20261225-01 another program's answer is compared, and only an answer is shown as one"(b, base) {
+    const d = sample("one-pass"), a = d.result.posterior?.answer || d.result.location;
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d) });
+    await go(p, base, `job-${ID}`); await p.waitForSelector("#compare"); await p.click("#compare summary");
+    const say = () => p.evaluate(() => document.querySelector("#compared").innerText.replace(/\s+/g, " ")), pin = () => p.locator(".pin-other").count();
+    const load = async (name, o) => { await p.evaluate(() => document.querySelector("#compared").replaceChildren()); await p.setInputFiles("#other-file", { name, mimeType: "application/json", buffer: Buffer.from(typeof o === "string" ? o : JSON.stringify(o)) }); await p.waitForFunction(() => document.querySelector("#compared").childElementCount); };
+    await load("geodoppler.json", { lat: a.lat, lon: a.lon, confidence: "high", score: 3 });
+    assert.match(await say(), /^They agree\. .*90% region/); assert.match(await say(), /isn't proof/); assert.doesNotMatch(await say(), /high/); assert.equal(await pin(), 1);
+    assert.equal(await p.inputValue("#other-name"), "geodoppler");
+    await load("far.json", { location: { latitude: a.lat + 0.2, longitude: a.lon }, radius_km: 1 });
+    assert.match(await say(), /^They disagree\. The two spots are 22 km apart/); assert.equal(await pin(), 1);
+    for (const [o, want] of [[{ status: "inconclusive", location: null, rejected: { lat: a.lat, lon: a.lon } }, /^Can't tell\. .*inconclusive/], ["not json", /coordinates as latitude/], [{ lat: null, lon: null }, /No latitude/]]) {
+      await load("x.json", o); assert.match(await say(), want); assert.equal(await pin(), 0);
+    }
+    await p.fill("#other-at", `${a.lat}, ${a.lon}`); await p.click("#compare button");
+    assert.match(await say(), /^They agree/);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "FEAT-20261225-01 the other engine is one click away, and agreement between engines is stated"(b, base) {
+    const d = sample("one-pass"), a = d.result.posterior?.answer || d.result.location;
+    const at = (lat, lon) => ({ status: "found", message: "", needs: [], summary: { best: { lat, lon }, confidence: "high" } });
+    const me = job("found", { source: "s", attempt: 1, outcome: at(a.lat, a.lon) }), two = { ...me, id: "aaaaaaaaaaaa-000001", attempt: 2, form: { ...me.form, engine: "geodoppler" }, outcome: at(a.lat + 0.002, a.lon) };
+    const p = await open(b, base, { "GET /api/jobs": { jobs: [me, two] }, [`GET /api/jobs/${ID}`]: me, ...files(d) });
+    await go(p, base, `job-${ID}`); await p.waitForSelector("#second");
+    assert.match(await p.textContent("#second"), /geodoppler engine found a spot 2\d0 m from this one/);
+    assert.match(await p.textContent("#others li"), /geodoppler engine/);
+    await p.click("#swap"); await p.waitForFunction(() => document.querySelector("#method")?.value === "geodoppler");
+    assert.ok(await p.isVisible("#method"));
+    assert.deepEqual(p.problems, []);
+  },
+
   async "Two spots that fit about equally are both named at the top"(b, base) {
     const d = sample("one-pass"), modes = structuredClone(d.result.posterior.modes), id = `GET /api/jobs/${ID}`;
     assert.ok(modes.length > 1);

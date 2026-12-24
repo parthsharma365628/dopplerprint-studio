@@ -148,6 +148,7 @@ body.wide main { grid-template-columns: 0 minmax(0, 1fr); } body.wide #side { vi
 .p-ring { fill: none; stroke: var(--magenta); stroke-width: 3; } .p-dot { fill: var(--magenta); stroke: var(--halo); stroke-width: 2; } .p-tick { stroke: var(--magenta); stroke-width: 3; }
 .p-alt { fill: var(--halo); stroke: var(--magenta); stroke-width: 3; }
 .p-job { fill: var(--magenta); stroke: var(--halo); stroke-width: 2.5; } .pin-job { --s: 24px; cursor: pointer; } .pin-job span { display: none; } .pin-job:is(:hover, .on, :focus-visible) { --s: 32px; z-index: 5; } .pin-job:is(:hover, .on, :focus-visible) span { display: block; }
+.p-other { fill: var(--halo); stroke: var(--ink); stroke-width: 3; } .pin-other { --s: 22px; z-index: 4; }
 .p-guess { fill: var(--halo); stroke: var(--muted); stroke-width: 2; stroke-dasharray: 4 3; } .pin-guess text { fill: var(--muted); font: 600 16px Barlow, sans-serif; }
 .p-truth { fill: var(--ink); stroke: var(--halo); stroke-width: 2; }
 .p-test { fill: var(--blue); stroke: var(--halo); stroke-width: 1.5; } .p-hole { fill: var(--halo); }
