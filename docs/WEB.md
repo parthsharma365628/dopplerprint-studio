@@ -9,11 +9,17 @@
 |---|---|
 | Locate a recording | Choose a file, time and place. The sound is drawn and playable before it is uploaded |
 | Result | The location, confidence, other possible areas, aircraft heard, and the chance check |
-| Map | Likelihood heatmap (flat or 3D), 90% region, flights, and the flyover replayed with its sound waves at real speed |
+| Map | Likelihood heatmap, 90% region, flights, and the flyover replayed with its sound waves at real speed |
+| 3D | The same flyover at true height over real terrain: the plane banking and climbing, sound spreading as spheres, and four cameras (free, behind the plane, from the microphone, circling the spot) |
+| Instruments | Where in the sky to look, height, ground speed, direction, climb, distance, how late the sound is, and pitch shift |
+| Height and distance | Both through the recording, on the same time axis as the spectrogram |
 | Spectrogram | Click to play from there. Shows the pitch curve that was fitted |
 | See and fix the curves | How each pitch curve was found, step by step. Curves can be left out, moved, redrawn, or found again with other settings, and then searched again |
 | Try a spot | Drag a pin to see the pitch a microphone there would have heard |
 | Measure | Distance from the answer to a known spot |
+| My recordings | Search and filter; every located recording is a dot on the map |
+| Save | The view as a picture, or the flyover as a film with its sound, both with the map credits |
+| Settings | Metric or US units, day or night colours, keyboard shortcuts. Kept in the browser |
 | Examples | Three bundled results that work with no data and no internet |
 
 Only status `found` is drawn as an answer. For `inconclusive`, "What it considered" says how far the search got. When
@@ -36,6 +42,23 @@ older field in the last column.
 
 `passes_from` says who chose the curves: `engine`, `tuned` (settings were changed) or `edited` (picked or drawn by hand).
 
+## The 3D view
+
+`scene.js` is a MapLibre custom layer in plain WebGL 2, with no extra library. Positions are metres east, north and up
+from the microphone. `map.js` turns a moment of a flight into what the scene draws, and moves the cameras. Without
+WebGL 2 the site stays on the flat map.
+
+- Heights in `track` features are above the ellipsoid, and `run.ground_h_ell_m` is the ground the engine used. When the
+  engine had no terrain (`terrain` begins "flat ground at the local geoid height") that ground is sea level. The
+  instruments then say "above sea level" until the browser has loaded real terrain, and "above ground" after that.
+- The bank angle is worked out from how fast the plane turns; flight logs don't carry it. The plane is drawn larger than
+  life so it can be seen. Its path, height and the sound spheres are to scale unless "Heights" is changed in Layers.
+- Public terrain tiles contain a few broken heights, some at ±32,768 m, which tore the ground into white stripes.
+  `relief.js` mends each tile before the map uses it.
+- MapLibre 5.24 can't add or remove terrain inside a style change, so `restyle()` does it separately.
+
+New search options belong in the form's `#f-more` section in `form.js`, which stays hidden while it is empty.
+
 ## Correcting curves
 
 `rerun` accepts two extra form fields. `settings` is the whole settings object from `trace`. `passes` is a list of
@@ -52,7 +75,7 @@ chance check, so the site shows the count beside the result and in the editor.
 | Endpoint | Returns | Used by |
 |---|---|---|
 | `GET /api/info` | Version and upload limit | Header, form |
-| `GET /api/jobs` | The newest 20 recordings | My recordings |
+| `GET /api/jobs` | The newest 200 recordings | My recordings |
 | `POST /api/jobs` | A new job. Body is the audio; `X-Filename` and `X-Locate` carry the form | Locate |
 | `GET /api/jobs/{id}` | State, progress and outcome | Progress and result |
 | `POST /api/jobs/{id}/rerun` | A new job on the same audio | Change details and run again |
