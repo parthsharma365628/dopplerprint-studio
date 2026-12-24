@@ -6,13 +6,15 @@ import { Timeline, clock } from "./timeline.js";
 import { Player } from "./player.js";
 import { fromEngine, fromFile } from "./spectrum.js";
 import { LocateForm } from "./form.js";
-import { resultPanel, answer, guess } from "./result.js";
+import { resultPanel, others, answer, guess } from "./result.js";
 import { howPage } from "./how.js";
 import { TraceView } from "./trace.js";
 import { Hud } from "./hud.js";
 import { Profile } from "./profile.js";
 import { library, spotOf } from "./library.js";
 import { still as picture, film, canFilm } from "./picture.js";
+import { cut } from "./trim.js";
+import { later } from "./when.js";
 import { prefs, applyTheme } from "./prefs.js";
 import { STAGES, coordText, metresText, heightText, sentence } from "./explain.js";
 
@@ -26,15 +28,16 @@ const phone = matchMedia("(max-width: 820px)");
 
 applyTheme();
 const map = new ChartMap($("map"));
-globalThis.dopplerprint = { map }; // for the browser checks
 const timeline = new Timeline($("spectrum"), $("scrub"));
 const profile = new Profile($("profile"));
 const hud = new Hud($("hud"));
 const player = new Player();
+globalThis.dopplerprint = { map, player }; // for the browser checks
 const form = new LocateForm();
 const tracer = new TraceView($("trace"));
 let engine = null;      // /api/info, or null when the page has no engine behind it
 let cur = null;         // what is on the map: {result, geojson, flights, mic, ground, ...}
+let repaint = null;     // writes the panel of the result on show
 let route = 0;          // bumps on every navigation; stale async work compares and stops
 let tool = null, test = null, measured = [], window_ = 25, pass = -1;
 
@@ -44,6 +47,7 @@ for (const x of [timeline, profile]) x.addEventListener("seek", (e) => player.se
 const normal = () => { player.loop = false; setSpeed(1); player.setSilent(false); };
 $("play").onclick = () => { if (player.loop && !player.playing) normal(); player.toggle(); };
 $("mute").onclick = () => player.setSilent(!player.silent);
+$("only").onclick = () => { player.engineOnly(!player.only); if (player.only && player.silent) player.setSilent(false); };
 $("speed").onchange = (e) => player.setSpeed(+e.target.value);
 $("zoom").onclick = () => { timeline.zoom = !timeline.zoom; $("zoom").setAttribute("aria-pressed", timeline.zoom); timeline.draw(); };
 const setSpeed = (x) => { player.setSpeed(x); $("speed").value = String(x); };
@@ -52,6 +56,7 @@ player.addEventListener("state", () => {
   $("play-icon").setAttribute("d", player.playing ? "M6 4h4v16H6zM14 4h4v16h-4z" : "M7 4v16l13-8z");
   $("play").setAttribute("aria-label", player.playing ? "Pause" : "Play"); $("play").disabled = !player.dur; $("zoom").hidden = !timeline.events.length || !$("profile").hidden;
   $("mute").hidden = !player.has; $("mute").textContent = player.silent ? "Sound off" : "Sound on"; $("mute").setAttribute("aria-pressed", player.silent);
+  $("only").hidden = !player.has || !player.tone; $("only").setAttribute("aria-pressed", player.only); $("only").disabled = !!filming;
 });
 let drawn = 0;
 player.addEventListener("tick", () => {
@@ -90,7 +95,8 @@ for (const e of ["dragstart", "zoomstart", "rotatestart", "pitchstart"]) map.map
 map.scene.onframe = () => {
   const l = map.scene.live, p = l && map.s.three && map.scene.project(l.at), c = $("callout");
   c.hidden = !p || tool !== null && phone.matches;
-  if (p) c.style.setProperty("transform", `translate(${Math.min(p[0] + 26, (phone.matches ? $("map").clientWidth : $("hud").offsetLeft) - c.offsetWidth - 8).toFixed(1)}px, ${(p[1] - 34).toFixed(1)}px)`);
+  if (p) { const right = (phone.matches ? $("map").clientWidth : $("hud").offsetLeft) - c.offsetWidth - 8, low = $("map").clientHeight - c.offsetHeight - 8, within = (v, a, b) => Math.max(a, Math.min(b, v)).toFixed(1);
+    c.style.setProperty("transform", `translate(${within(p[0] + 26, 8, right)}px, ${within(p[1] - 34, 8, low)}px)`); }
 };
 /** Height and distance for the whole recording, and the plane's arc across the sky, from the answer or a tried spot. */
 function chart() {
@@ -133,26 +139,39 @@ async function show(data) {
   const dur = r?.duration_s || spec?.t1 || 0;
   timeline.load({ spec, events, duration: dur });
   player.load(data.blob || null, dur);
+  player.tone = toneOf(events); player.emit("state");
   chart(); dock();
+}
+/** The engine's lowest note over time, from the fitted curves: that of the nearest curve in time. */
+function toneOf(events) {
+  const c = events.map((e) => e.curve && { fit: e.curve.fit, k: e.curve.harmonic || 1 }).filter((x) => x?.fit?.length > 1);
+  if (!c.length) return null;
+  const away = ({ fit }, t) => Math.max(0, fit[0][0] - t, t - fit.at(-1)[0]);
+  return (t) => {
+    const { fit, k } = c.reduce((a, b) => (away(b, t) < away(a, t) ? b : a)), i = fit.findIndex((p) => p[0] >= t);
+    if (i <= 0) return fit[i < 0 ? fit.length - 1 : 0][1] / k;
+    const [a, b] = [fit[i - 1], fit[i]]; return (a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0] || 1)) / k;
+  };
 }
 const regions = () => (cur.geojson?.features || []).filter((f) => f.properties.kind === "region" && f.properties.region !== "ellipse");
 function heat() { map.put("heat", cur?.geojson ? heatCells(cur.geojson, window_, pass) : []); }
 
 /** Nothing on the map: before a result, and behind the form. */
-function empty() { map.clear(); cur = null; $("legend").hidden = true; closeTool(); viewable(false); profile.load([], 0); hud.show(null); $("callout").hidden = true; dock(); }
+function empty() { map.clear(); cur = null; repaint = null; $("legend").hidden = true; closeTool(); viewable(false); profile.load([], 0); hud.show(null); $("callout").hidden = true; dock(); }
 
 // ---- map or 3D, camera, and the chart in the dock ----
 let canFly = false;     // whether there is a flight to look at in 3D
 function viewable(on) { canFly = !!on; view(); }
+map.scene.onready = () => { if (map.scene.ok !== map.s.three) view(); };
 function view() {
-  const three = canFly && prefs.get("view") === "3d" && map.scene.ok !== false;
+  const three = canFly && prefs.get("view") === "3d" && map.scene.ok === true;
   map.three(three);
-  document.querySelectorAll("#tools [data-view]").forEach((b) => { b.setAttribute("aria-pressed", (b.dataset.view === "3d") === three); b.disabled = !canFly; });
+  document.querySelectorAll("#tools [data-view]").forEach((b) => { b.setAttribute("aria-pressed", (b.dataset.view === "3d") === three); b.disabled = !canFly || (b.dataset.view === "3d" && map.scene.ok === false); b.title = map.scene.ok === false && b.dataset.view === "3d" ? "This browser or graphics card can't draw the 3D view" : ""; });
   $("cams").hidden = !three;
 }
 $("tools").addEventListener("click", (e) => {
   const v = e.target.closest("button[data-view]")?.dataset.view;
-  if (!v || !canFly) return;
+  if (!v || !canFly || (v === "3d" && !map.scene.ok)) return;
   prefs.set("view", v); view(); flyNow(); frame();
 });
 $("cams").addEventListener("click", (e) => {
@@ -243,7 +262,7 @@ async function example(id, mine) {
   const data = await sampleData(id);
   if (mine !== route) return;
   const ready = show(data);
-  panel(resultPanel(cur, actions()), h("section", {}, h("h2", {}, "Other examples"), examples(), madeOf()));
+  repaint = () => panel(resultPanel(cur, actions()), h("section", {}, h("h2", {}, "Other examples"), examples(), madeOf())); repaint();
   await ready;
 }
 
@@ -269,24 +288,33 @@ async function preview(blob, mine = route) {
     const spec = blob.size > DECODE_MAX ? null : await fromFile(blob, (k) => { if (!stale()) $("live").textContent = `Drawing the sound, ${Math.round(k * 100)}%`; });
     if (stale()) return;
     timeline.load({ spec, duration: spec?.t1 || 0 }); player.load(blob, spec?.t1 || 0);
-    if (form.file === blob && form.el.isConnected) form.saved(spec?.t1 || 0);
+    if (form.file === blob && form.el.isConnected) { form.saved(spec?.t1 || null); form.offer(!!spec && spec.t1 > 20); }
     $("live").textContent = spec ? "Lines that step down from left to right are aircraft going by." : "Too long to preview here. It can still be located.";
   } catch {
+    if (!stale() && form.file === blob && form.el.isConnected) form.saved(null);
     if (!stale()) $("live").textContent = "This browser can't preview that format. The engine may still read it.";
   }
 }
 
 form.addEventListener("file", (e) => preview(e.detail));
+form.addEventListener("part", ({ detail: on }) => {
+  timeline.part = null;
+  if (on) { timeline.part = [timeline.dur * 0.05, timeline.dur * 0.95]; form.part(timeline.part); if (phone.matches) $("dock").scrollIntoView({ block: "end" }); }
+  timeline.draw();
+});
+form.addEventListener("partedge", ({ detail: i }) => { if (timeline.part) timeline.move(i, player.t); });
+timeline.addEventListener("part", ({ detail: p }) => { if (form.el.isConnected) form.part(p); });
 form.addEventListener("pickarea", () => { map.set({ picking: true }); toast("Click the map where the recording was made"); if (phone.matches) $("stage").scrollIntoView(); });
 form.addEventListener("area", ({ detail: { center, km } }) => {
   if (!form.el.isConnected) return;
   map.area(center, km * 1000);
   if (center) map.fit([[center[0] - km / 85, center[1] - km / 111], [center[0] + km / 85, center[1] + km / 111]], 50, 13);
 });
-form.addEventListener("locate", async ({ detail: { file, reuse, form: f } }) => {
+form.addEventListener("locate", async ({ detail: { file, reuse, cut: part, form: f } }) => {
   if (!engine) { form.error("There is no engine behind this page. See the note below."); return; }
-  form.busy(file ? "Uploading…" : "Starting…");
+  form.busy(part ? "Cutting…" : file ? "Uploading…" : "Starting…");
   try {
+    if (part) { file = await cut(file, ...part); f = { ...f, start: later(f.start, part[0]) }; form.busy("Uploading…"); }
     const job = file ? await api.upload(file, f, (k) => { $("upload").value = k; }) : await api.rerun(reuse, f);
     form.file = null; form.reuse = job.id;
     location.hash = `job-${job.id}`;
@@ -348,7 +376,10 @@ async function finish(job, mine) {
   const [data, blob] = await Promise.all([api.loadResult(job), api.audioBlob(job.audio_url).catch(() => null)]);
   if (mine !== route) return;
   const ready = show({ ...data, blob, job, id: job.id, title: job.file_name });
-  panel(data.missing.length > 0 && h("p", { className: "note", role: "status" }, `Some of this result couldn't be read: ${data.missing.join(", ")}. Run it again to rebuild ${data.missing.length > 1 ? "them" : "it"}.`), resultPanel(cur, actions(job)));
+  repaint = () => panel(data.missing.length > 0 && h("p", { className: "note", role: "status" }, `Some of this result couldn't be read: ${data.missing.join(", ")}. Run it again to rebuild ${data.missing.length > 1 ? "them" : "it"}.`), resultPanel(cur, actions(job)));
+  repaint();
+  const more = (all) => { const o = mine === route && others(job, all, distance); if (o) $("panel").lastElementChild.previousElementSibling.before(o); };
+  api.jobs().then(({ jobs: all }) => { const first = repaint; more(all); repaint = () => { first(); more(all); }; }).catch(() => {});
   await ready;
 }
 
@@ -388,13 +419,13 @@ tracer.addEventListener("search", async ({ detail }) => {
 async function recordings(mine) {
   empty(); timeline.load({}); player.load(null, 0); map.set({ showCoverage: false, picking: false });
   if (!engine) { panel(h("h1", {}, "My recordings"), h("p", {}, "Recordings you locate are kept on your own computer. This page has no engine behind it, so there is nothing to list."), h("h2", {}, "Examples"), examples()); return; }
-  const jobs = await api.jobs();
+  const { jobs, total } = await api.jobs();
   if (mine !== route) return;
   if (!jobs.length) {
     panel(h("h1", {}, "My recordings"), h("p", {}, "Nothing here yet. Recordings you locate are listed here, newest first, and stay on this computer."), h("p", {}, h("a", { className: "button primary", href: "#new" }, "Locate a recording")));
     return;
   }
-  let pins = [];
+  let pins = [], settle = 0, first = true;
   panel(h("h1", {}, "My recordings"), library(jobs, {
     remove: confirmRemove,
     show: (list) => {
@@ -402,10 +433,11 @@ async function recordings(mine) {
       const at = list.map((j) => [j, spotOf(j)]).filter(([, p]) => p);
       for (const [j, p] of at) { pins.push(`job-${j.id}`); map.pin(`job-${j.id}`, "job", p, { label: j.file_name, onclick: () => { location.hash = `job-${j.id}`; } }); }
       $("live").textContent = at.length ? `${at.length} located recording${at.length > 1 ? "s" : ""} on the map. Choose one to open it.` : "Located recordings appear on the map.";
-      if (at.length) map.fit(at.map(([, p]) => p), phone.matches ? 50 : 110, 13); else map.fit([[-124, 25], [-67, 49]], 30, 6);
+      // The list changes with every letter typed in the search box, so move the map once it settles.
+      clearTimeout(settle); settle = setTimeout(() => { if (mine !== route) return; if (at.length) map.fit(at.map(([, p]) => p), phone.matches ? 50 : 110, 13); else map.fit([[-124, 25], [-67, 49]], 30, 6); }, first ? 0 : 500); first = false;
     },
     point: (j) => { for (const [id, m] of map.pins) m.getElement().classList.toggle("on", !!j && id === `job-${j.id}`); },
-  }, 200));
+  }, total));
 }
 
 // ---- tools ----
@@ -422,7 +454,7 @@ const TOOLS = {
   layers() {
     const n = cur?.events?.length || 0;
     card(h("h2", {}, "Layers"),
-      h("fieldset", {}, h("legend", {}, "Background"), [["chart", "Chart"], ["terrain", "Terrain"], ["imagery", "Aerial photos"]].map(([v, t]) => h("label", { className: "check" }, h("input", { type: "radio", name: "base", checked: map.s.base === v, disabled: v !== "chart" && !map.s[v], onchange: () => map.set({ base: v }) }), h("span", {}, t))),
+      h("fieldset", {}, h("legend", {}, "Background"), [["chart", "Chart"], ["terrain", "Terrain"], ["imagery", "Aerial photos"]].map(([v, t]) => h("label", { className: "check" }, h("input", { type: "radio", name: "base", checked: map.s.base === v, disabled: (v !== "chart" && !map.s[v]) || (v === "terrain" && !map.s.online), onchange: () => map.set({ base: v }) }), h("span", {}, t))),
         !map.s.online ? h("p", { className: "hint" }, "Offline: only the chart around the examples is available.")
           : (!map.s.terrain || !map.s.imagery) && h("p", { className: "hint" }, `${[!map.s.terrain && "Terrain", !map.s.imagery && "Aerial photos"].filter(Boolean).join(" and ")} can't be reached right now.`)),
       check("heat", "Likelihood", "How well each spot explains the sound"), check("region", "90% region", "Should hold the true spot 9 times in 10"), check("tracks", "Flights", "Blue is matched, grey is everything else nearby"),
@@ -472,13 +504,21 @@ const TOOLS = {
       canFly && canFilm() && [h("p", {}, "Or film the flyover from here on, at the speed you play it. Choose a camera first."),
         h("button", { type: "button", id: "film", onclick: run(async () => {
           if (filming) { await stopFilm(); return; }
-          filming = film(map, words, name, player.sounding ? player.audio : null); player.loop = false; player.play(); TOOLS.save();
-        }) }, filming ? "Stop and save the film" : "Film the flyover"), filming && h("p", { id: "film-on", role: "status" }, "Filming. It stops by itself at the end.")]);
+          if (player.t >= player.dur) player.seek(0);
+          filming = film(map, words, name, player.stream()); player.loop = false; player.play(); filmSign(); TOOLS.save();
+        }) }, filming ? "Stop and save the film" : "Film the flyover"), filming && h("p", { id: "film-on", role: "status" }, "Filming. Pausing the flyover pauses the film. It stops by itself at the end.")]);
   },
 };
-let filming = null;     // stops the film being made and saves it
-async function stopFilm() { const stop = filming; filming = null; if (!stop) return; await stop(); toast("Film saved"); if (tool === "save") TOOLS.save(); }
-player.addEventListener("state", () => { if (filming && !player.playing) stopFilm(); });
+let filming = null;     // the film being made: {pause, resume, stop}
+/** While filming, the Save button says so wherever the page is, and stops it. */
+function filmSign() { const b = document.querySelector('#tools [data-tool="save"]'); b.textContent = filming ? "Stop filming" : "Save"; b.classList.toggle("on-air", !!filming); $("only").disabled = !!filming; }
+async function stopFilm() {
+  const f = filming; filming = null; filmSign();
+  if (!f) return;
+  try { await f.stop(); toast("Film saved"); } catch (e) { toast(e.message); }
+  if (tool === "save") TOOLS.save();
+}
+player.addEventListener("state", () => { if (!filming) return; if (player.playing) filming.resume(); else if (player.t >= player.dur) stopFilm(); else filming.pause(); });
 /** What a saved picture says under the map. */
 const words = () => ({
   title: cur?.mic ? `Recorded near ${coordText(cur.mic[1], cur.mic[0])}` : cur?.result ? "Can't tell where this was recorded" : "Dopplerprint",
@@ -492,6 +532,7 @@ $("tools").addEventListener("click", (e) => {
   const b = e.target.closest("button"), t = b?.dataset.tool;
   if (!t) return;
   if (t === "recentre") { frame(); return; }
+  if (t === "save" && filming) { stopFilm(); return; }
   const was = tool;
   dropTool();
   if (was === t) return;
@@ -504,7 +545,7 @@ map.addEventListener("pick", ({ detail: p }) => {
 map.addEventListener("cell", ({ detail: d }) => {
   $("tip").hidden = !d;
   if (!d) return;
-  $("tip").textContent = `Match score ${Math.round(d.p.score)}, ${d.p.step} m square${d.p.in90 ? ", inside the 90% region" : ""}`;
+  $("tip").textContent = `Match score ${Math.round(d.p.score)}, ${heightText(d.p.step)} square${d.p.in90 ? ", inside the 90% region" : ""}`;
   $("tip").style.setProperty("left", `${d.at.x + 14}px`); $("tip").style.setProperty("top", `${d.at.y + 14}px`);
 });
 
@@ -522,8 +563,16 @@ $("settings").onclick = () => {
 };
 prefs.addEventListener("change", ({ detail: k }) => {
   if (k === "theme") { applyTheme(); timeline.draw(); profile.draw(); tracer.draw(); }
-  if (k === "units") { profile.draw(); flyNow(); if (tool === "layers") TOOLS.layers(); if (cur?.result && ["example", "job"].includes(document.body.dataset.view)) go(); }
+  if (k === "units") { profile.draw(); flyNow(); if (tool === "layers") TOOLS.layers(); again(); map.units(); form.units(); }
 });
+
+/** Writes the result again in other units, with the page left as it is. */
+function again() {
+  if (!repaint || !cur) return;
+  const p = $("panel"), at = p.scrollTop, open = [...p.querySelectorAll("details")].map((d) => d.open);
+  repaint(); p.querySelectorAll("details").forEach((d, i) => { d.open = !!open[i]; }); p.scrollTop = at;
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { timeline.draw(); profile.draw(); tracer.draw(); });
 
 // ---- whole-page behaviour ----
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("over"); });
@@ -536,23 +585,26 @@ addEventListener("drop", (e) => {
 });
 addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
-  const typing = e.target.closest("input,select,textarea");
+  // Letters work wherever nothing is being typed. Space and the arrows are left to a control or map that uses them itself.
+  const typing = e.target.closest('textarea,input:not([type="range"],[type="checkbox"],[type="radio"])'), taken = e.target.closest("input,select,textarea,button,a,summary");
+  if (typing) return;
   if (e.key === "Escape") {
     if (!$("how").hidden) location.hash = "home"; else if (tracer.pen) tracer.drawing(false); else if (tool) dropTool(); else if (map.camera !== "free") map.view("free"); else dropTool();
   }
-  if (typing || e.target.closest(".maplibregl-canvas-container,.chart")) { if (e.key !== " " || typing) return; }
-  if (e.key === " " && !e.target.closest("button,a,summary")) { e.preventDefault(); $("play").click(); }
-  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && player.dur) { e.preventDefault(); player.seek(player.t + (e.key === "ArrowLeft" ? -5 : 5)); }
-  const cam = { f: "follow", m: "listen", c: "circle" }[e.key];
-  if (e.key === "d" && !phone.matches) $("wide").click();
-  if (e.key === "v" && canFly) $("tools").querySelector(`[data-view=${map.s.three ? "map" : "3d"}]`).click();
+  const arrow = e.key === "ArrowLeft" || e.key === "ArrowRight";
+  if (e.key === " " && !taken) { e.preventDefault(); if (!e.repeat) $("play").click(); }
+  if (arrow && player.dur && !e.target.closest("input,select,.maplibregl-canvas-container,.chart")) { e.preventDefault(); player.seek(player.t + (e.key === "ArrowLeft" ? -5 : 5)); }
+  if (e.repeat || (e.target.closest("select") && e.key.length === 1)) return; // a list jumps to the entry with that letter
+  const key = e.key.toLowerCase(), cam = { f: "follow", m: "listen", c: "circle" }[key];
+  if (key === "d" && !phone.matches) $("wide").click();
+  if (key === "v" && canFly) $("tools").querySelector(`[data-view=${map.s.three ? "map" : "3d"}]`).click();
   if (cam && map.s.three) $("cams").querySelector(`[data-cam=${map.camera === cam ? "free" : cam}]`).click();
 });
 
 async function go() {
   const mine = ++route, name = location.hash.slice(1) || "home", [view, ...rest] = name.split("-"), id = rest.join("-");
   if (!["job", "example"].includes(view) && document.body.classList.contains("wide")) $("wide").click();
-  player.pause(); normal(); $("live").textContent = "";
+  stopFilm(); repaint = null; player.pause(); normal(); $("live").textContent = "";
   document.querySelectorAll("nav a").forEach((a) => { if (a.hash === `#${name}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   $("how").hidden = view !== "how"; $("trace").hidden = view !== "trace"; tracer.close(); document.body.dataset.view = view;
   if (view === "how") { $("how").replaceChildren(...howPage({ close: () => { location.hash = "home"; } })); $("how").scrollTop = 0;

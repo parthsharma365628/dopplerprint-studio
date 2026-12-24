@@ -3,6 +3,7 @@
 
 pub mod adsb;
 pub mod app;
+pub mod array;
 pub mod audio;
 pub mod config;
 pub mod dem;

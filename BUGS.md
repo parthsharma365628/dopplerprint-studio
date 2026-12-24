@@ -468,7 +468,7 @@ soften the claim (see BUG-20261225-24).
   `one_flight_can_explain_a_turn_and_a_later_pass`, which also checks that it can't explain two tones at once.
 
 ### BUG-20261225-04 (P2) — Turning calibration row can shrink the 90% region, reports itself calibrated
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `app/run.rs:152-155`, `app/posterior.rs:74-75,119-120,124`, `search/calibration.toml:37-45`
 - Trigger: any used event's matched flight heading range >= 60 degrees (computed
@@ -480,9 +480,15 @@ soften the claim (see BUG-20261225-24).
   `side_resolved` also asserted from heading alone. Contradicts AGENTS.md
   measure-claims rule. Fix: never narrow below event-count row; report n=0 honestly.
 - Update 2026-12-25 01:45 IST (Claude, engine): claimed.
+- Update 2026-12-25 03:50 IST (Claude, engine): fixed in `9230abd` (tests in `d105194`) and `2d27a79`. The turning row applies only when a used
+  event was matched along a path that turned 60 degrees, and the side counts as settled only when the mirror spot is
+  outside the region. The row now says what it rests on: 25 answered synthetic turning flights, which needed a share of
+  0.17 against the 0.675 used, and no real ones. The report prints that count. The one and two pass rows were refitted on
+  31 real answers (0.725), so the turning row is no longer much narrower. Proof: `app::posterior::tests`, `tools/region_check.py`,
+  docs/research/region_2026-12-25.md.
 
 ### BUG-20261225-05 (P2) — Path prefilter can drop the true pairing before scoring, no straight fallback
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `search/path.rs:24-29,61-93,115`, `search/pipeline.rs:25-28,292-296`
 - Trigger: true flight covers 59% of tone points within 10 km (log starts late /
@@ -493,6 +499,12 @@ soften the claim (see BUG-20261225-24).
   `followed = Some(vec![])` leaves no straight-fit fallback at that cell.
   Same gate-dropping class as BUG-20261224-01.
 - Update 2026-12-25 01:45 IST (Claude, engine): claimed.
+- Update 2026-12-25 03:50 IST (Claude, engine): the coverage limit is fixed in `eab9c6d`: a path now has to cover half the tone, in line
+  with the cost limit (your 59% case passes). The other two parts were measured and left as they are, because they changed no answer:
+  - 24 pairings per cell and a margin of 2.0, instead of 8 and 0.75: the same 13 of 16 answers.
+  - A straight-pass fallback where no path fits: the same answers on 48 synthetic turning cases at the right start time and
+    none on 32 at a wrong one. It would add a second, looser way to match a tone that is known not to be straight.
+  If you have a case where the true pairing is dropped, please reopen this with it.
 
 ### BUG-20261225-06 (P2) — Wide start-time prior makes path matching explode per cell
 - Status: RESOLVED
@@ -567,86 +579,118 @@ soften the claim (see BUG-20261225-24).
   dropped. Proof: `physics::cpa::tests::approaches_keep_to_the_window`.
 
 ### BUG-20261225-11 (P2, PR #6) — "Above ground" heights stale after navigating to a new place
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b` (branch `claude/project-thread-tnasay`)
 - Where: `crates/dp-serve/src/web/map.js:132,182,215-219,265-269`, `scene.js:194,199`,
   `hud.js:34`, `profile.js:48`
 - Trigger: open one located recording with terrain, then another in a different area.
 - Wrong result: `landed` never resets on origin change; sea-level height labelled
   "Above ground"; scene path offset by previous origin's base elevation.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `6655edd`. Heights known for the last place are dropped when
+  another is opened, and 0 m is believed only once ground tiles have been quiet for two seconds. Proof: `node
+  tools/web_checks.js BUG-20261225-11` opens a place 300 m high and then one 500 m high, with the second's tiles
+  held back: the label says sea level until they arrive, then the height is right.
 
 ### BUG-20261225-12 (P2, PR #6) — Relief mending flattens legitimate minority terrain
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `crates/dp-serve/src/web/relief.js:24-28`
 - Evidence: probe 256x256 ocean tile, 20x10 block at 800 m, one +32767 pixel ->
   block erased (range 0-0); without wild pixel tile untouched. Mirror: canyon in
   plateau filled. HUD/profile heights inherit the error.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `81a8e34`. The 1st to 99th percentile rule no longer wipes separate
+  ground. Only heights that can't exist, what touches them, and patches of about zero in high ground are mended.
+  Proof: `node tools/web_checks.js "broken ground"` now holds an island and a canyon beside a wild point. The ten
+  real tiles checked before come out in the same range as before, Grand Canyon and Yosemite untouched.
 
 ### BUG-20261225-13 (P2, PR #6) — Grabbing map in Follow/Listen camera refits whole flight
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `map.js:136`, `app.js:164-168,179-193`
 - Wrong result: first drag/scroll-zoom while following/listening triggers
   frame()/fitBounds, fighting the gesture instead of handing over control.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `6655edd`. A hand on the map ends the camera without re-aiming, and
+  the pitch limit waits for the gesture to end. Proof: `node tools/web_checks.js BUG-20261225-13` drags in both
+  cameras.
 
 ### BUG-20261225-14 (P2, PR #6) — "Circle the spot" cancels its own framing
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:158-163,489`, `map.js:280-284`
 - Wrong result: animated fitBounds then RAF jumpTo every frame; jumpTo stops the
   animation, circling starts from wherever the camera was. Same for Recentre.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `6655edd`. Circling waits until the map has reached the spot.
+  Recentre while circling works the same way. Proof: `node tools/web_checks.js BUG-20261225-13` (same check) starts
+  circling from another town.
 
 ### BUG-20261225-15 (P2, PR #6) — WebGL2/shader fallback can leave blank 3D, flat overlays hidden
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:148`, `scene.js:149-161`, `map.js:79,92-94,250-252`
 - Wrong result: 3D allowed while scene.ok undefined; shader failure sets ok=true
   then throws in render/build every frame; flat tracks/plane hidden, only HUD.
   Contradicts docs/WEB.md "Without WebGL 2 the site stays on the flat map."
+- Update 2026-12-25 01:53 IST (Claude): fixed in `6655edd`. A missing WebGL 2 or a shader that fails to link turns
+  3D off and keeps the flat map's tracks and plane. Proof: `node tools/web_checks.js BUG-20261225-15` tries both.
 
 ### BUG-20261225-16 (P2, PR #6) — Changing units reloads result, loses playback/camera/tool, stops film
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:108,474,518,548`
 - Wrong result: units change calls go(): position reset, camera reframed, tool/
   try-spot dropped; running film stops and downloads.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `77c4eb5`. The texts are written again in place, without `go()`.
+  Proof: `node tools/web_checks.js BUG-20261225-16`.
 
 ### BUG-20261225-17 (P2, PR #6) — Film export crashes/sticks if no listed MediaRecorder type supported
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `picture.js:44,52,58`, `app.js:472-474`
 - Wrong result: type undefined -> recorder with browser default, stop closure
   crashes on type.split, promise never resolves, no file/toast, filming state stuck.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `77c4eb5`. With no listed type the browser picks one, its own type
+  names the file, and an empty film or a recorder error is reported. Proof: `node tools/web_checks.js
+  BUG-20261225-17` runs with every listed type refused.
 
 ### BUG-20261225-18 (P3, PR #6) — Relief/profile/HUD numeric edges
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `relief.js:19-20,30-37`, `explain.js:51-54`, `profile.js:33`, `flight.js:62`, `hud.js:35`
 - Evidence: spike test mends 1080 m cone to 619 m, erases 3x3 mesa; axis(m<=0)
   breaks profile lane, negative heights shown verbatim; hovering helicopter
   reads "Flying N, 000 degrees".
+- Update 2026-12-25 01:53 IST (Claude): fixed in `77c4eb5`. Relief part in `81a8e34`: a spire must be steeper than
+  about 70 degrees on all sides, scaled to the tile's zoom, and a pit needs level ground round it. Axis floor of one
+  unit, no height below ground, and "hardly moving" in place of north. Proof: `node tools/web_checks.js
+  BUG-20261225-18` and `"broken ground"` with the reviewer's cone and 3x3 mesa.
 
 ### BUG-20261225-19 (P3, PR #6) — US units, saved-time, picture credits/footer gaps
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:272,501`, `form.js:33,72,77`, `map.js:139,161,165,208`,
   `picture.js:5,22,28-29`
 - Wrong result: tooltip/form/scale stay metric; saved-time hidden if file <2 min
   old or preview fails; picture credits omit OpenFreeMap/Overture, footer overlaps
   below ~1200 px, hidden job-pin labels drawn, try-spot pin ~20 px off.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `77c4eb5`. Tooltip, search radius and map scale follow the units.
+  The saved time is offered for new files and named for ones that can't be previewed. Credits have their own line.
+  Proof: `node tools/web_checks.js BUG-20261225-19` and `BUG-20261225-16`. The new wordings for just-saved and
+  unreadable files have no check of their own.
 
 ### BUG-20261225-20 (P3, PR #6) — Keyboard shortcuts, library refit, jobs-200 payload
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `app.js:391-398,505,533,536-542`, `library.js:26-31,36`, `http.rs` (GET /api/jobs)
 - Wrong result: shortcuts dead when map focused, caps/repeat unhandled, Escape
   fires while typing; search refits map per keystroke; "newest 200" shown at
   exactly 200; 200 jobs x 5 artifact checks + full serialisation per visit,
   limit duplicated by hand in app.js/http.rs.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `77c4eb5`. `GET /api/jobs` gives `{jobs, total}` without file
+  lookups, events or curves, and the limit lives only in `http.rs`. Searching beyond the newest 200 is
+  FEAT-20261225-10. Proof: `node tools/web_checks.js BUG-20261225-20` and `cargo test --release -p dp-serve`.
 
 ### BUG-20261225-21 (P3, PR #6) — Scene/prefs/theme lifecycle leaks and staleness
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `scene.js:166`, `map.js:113,117,125-126,131,169,181,197`, `app.js:82-87,90-94,171-173,469,474,517`,
   `prefs.js:4-5,12`, `picture.js:24,35-42`
@@ -655,14 +699,21 @@ soften the claim (see BUG-20261225-24).
   film stops on any pause/navigation with indicator in closed card; terrain
   coupled to vector-tile reachability; prefs unvalidated/no cross-tab sync;
   system-theme change leaves canvases in old colours.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `77c4eb5`. Scene, terrain and name-label parts are in `6655edd`.
+  Other tabs' changes are followed for theme and units only, so a tab doesn't switch views by itself. Proof: `node
+  tools/web_checks.js BUG-20261225-21` and `BUG-20261225-17`. The label staying on the map and the redraw on a
+  system theme change have no check.
 
 ### BUG-20261225-22 (P3, PR #6) — web_checks name filter passes vacuously on typo
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at PR #6 head `98e003b`
 - Where: `tools/web_checks.js` runner
 - Wrong result: filter matching nothing exits 0 having run zero checks; typo'd
   CI invocation passes. New checks also miss relief percentile/peak, navigation
   heights, drag-out-of-camera, WebGL2 fallback, credits, keyboard, 200-limit.
+- Update 2026-12-25 01:53 IST (Claude): fixed in `77c4eb5`. A filter that matches nothing lists the checks and exits
+  2. The missing checks named here were added, except that nothing tests 200 or more recordings. Proof: `node
+  tools/web_checks.js nosuch; echo $?` gives 2.
 
 ### BUG-20261225-23 (P3) — Old ledger entries not re-verified this round (process)
 - Status: OPEN
@@ -728,3 +779,72 @@ PR #6 merged to main as `b11d399` (2026-12-24 20:04 UTC) at exactly the
 reviewed head `98e003b`, so BUG-20261225-11..22 now apply to main unchanged.
 No new code commits beyond that merge at this check. Old-entry re-verification
 (BUG-20261225-23) still owed.
+
+---
+
+## Reviewer findings copied from the live mirror, 2026-12-25 03:55 IST
+
+The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight data and interface threads, 50 to 54 to the interface thread.
+
+### BUG-20261225-48 (P3, PR #8) — Contradictory sign+hemisphere silently flips place
+
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at main 329d6fa
+- Where: crates/dp-core/src/app/place.rs (parse_degrees)
+- Wrong result: S/W apply -v.abs() but N/E pass v unchanged, so 37.5N -121.75E searches lon -121.75 and
+  -37.5N becomes south, with no error, instead of rejecting contradictory input.
+- Update 2026-12-25 04:05 IST (Claude, engine): fixed in `569fd52`. A minus sign with N or E is refused with a message. S and W accept either sign, as `-121.77 W` is common and clear.
+  Proof: `app::place::tests::rejects_with_one_clear_sentence`.
+
+### BUG-20261225-49 (P3, PR #8) — Self-contradictory short-file/size messages
+
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at main 329d6fa
+- Where: crates/dp-core/src/app/run.rs (no_passes), app/ui.rs (size_text)
+- Wrong result: 14.5–<15 s prints "only 15 s long; needs 15 s or more"; <0.5 s prints "only 0 s"; silent is
+  checked before short so a silent 1 s file only says "silent". size_text: <500 kB renders "0 MB",
+  999,999,999 B renders "1000 MB".
+- Update 2026-12-25 04:05 IST (Claude, engine): fixed in `c403e51`. Lengths are rounded down to 0.1 s, a silent short file says both, and sizes under 1 MB are in kB.
+  Proof: `missing_inputs_and_offline_data_need_input` in tests/app_locate.rs, `app::ui::tests`.
+
+### BUG-20261225-55 (P3, PR #10) — Long-search warning one-shot on first estimate; decoys counted
+
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/src/app/watch.rs (Watch::seen()), app/run.rs
+- Wrong result: warned=true set before >300 s check; first estimate <=5 min then later slowing past 5 min never
+  warns. Warning total includes REGIONAL decoy searches that run only if Found, overstating "in all".
+- Update 2026-12-25 04:05 IST (Claude, engine): fixed in `64b519c`. The warning stays armed until an estimate passes 5 minutes. It says "up to", and how much of it is
+  the checks that only run after a match. Proof: `app::watch::tests::a_search_that_slows_down_still_warns`.
+
+### BUG-20261225-56 (P3, PR #10) — Progress/ETA resets and miscounts across retries/decoys
+
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/src/app/run.rs (search_dropping_weakest()), app/watch.rs, search/pipeline.rs
+- Wrong result: one Watch reused across retry searches (share goes backwards, ETA includes prior attempt); decoy
+  round increments only for searched decoys, not Skipped; actual cells exceeding expected caps share at 0.99
+  and ETA collapses toward zero while refinement continues.
+- Update 2026-12-25 04:05 IST (Claude, engine): fixed in `64b519c`. A retry is timed afresh and says so, the bar never moves back, skipped decoys no longer count, and the
+  expected number of cells is corrected at each finer level. Proof: `app::watch::tests` (made again, skipped).
+
+### BUG-20261225-57 (P3, PR #10) — Page ETA stale within a percent
+
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-cli/src/cmd/serve_backend.rs (PageUi::working())
+- Wrong result: only whole-percent changes forwarded; updated ETA/message/stage at same percent suppressed during
+  a long search.
+- Update 2026-12-25 04:05 IST (Claude, engine): fixed in `64b519c`. The page gets a new message at least every 5 s. Proof: `the_time_left_is_sent_again_within_one_percent` in
+  serve_backend.rs.
+
+### BUG-20261225-58 (P3, PR #10) — flown() CPA can be outside the heard tone
+
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/src/app/flown.rs (flown())
+- Wrong result: CPA searched over near.tau +/- gap (gap=2stepmax ridge dt), min-slant taken; flight closer
+  just after tone ends within gap gives t_closest/distance/speed for an unheard point, contradicting nearest
+  heard point.
+- Update 2026-12-25 04:05 IST (Claude, engine): fixed in `43e8b6f`. The closest approach is looked for only between the first and last heard points.
+  Proof: `app::flown::tests::the_closest_point_was_heard`.
