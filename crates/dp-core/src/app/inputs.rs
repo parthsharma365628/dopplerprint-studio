@@ -14,7 +14,7 @@ use super::report::{Report, Status};
 use super::ui::Ui;
 use super::when::{DEFAULT_TOLERANCE_S, ParsedStart, StartPrior, missing_start, parse_start, parse_tolerance};
 use super::{LocateRequest, NeedsInput};
-use crate::dem::Dem;
+use crate::dem::{Dem, DemFetchOptions, DemProgress, ensure_dem};
 
 pub enum Given {
     User(ParsedStart),
@@ -87,11 +87,27 @@ pub fn resolve_area(req: &LocateRequest, cache: &Cache, ui: &dyn Ui) -> Result<A
     Ok(area(&near, label.as_deref(), req.radius_km)?)
 }
 
-/// `--dem`, else the first DEM in `<cache>/dem/` covering the area centre, else flat ground at the geoid.
-pub fn terrain(req: &LocateRequest, cache: &Cache, a: &Area) -> Result<(Option<Dem>, String)> {
+/// Metres per degree of latitude.
+const M_PER_DEG: f64 = 111_000.0;
+
+/// `--dem`, else ground heights for the whole search area (cached, or downloaded unless offline), else the first
+/// DEM in `<cache>/dem/` covering the area centre, else flat ground at sea level.
+pub fn terrain(req: &LocateRequest, cache: &Cache, a: &Area, ui: &dyn Ui) -> Result<(Option<Dem>, String)> {
     if let Some(p) = &req.dem {
         return Ok((Some(Dem::open(p)?), format!("DEM {}", p.display())));
     }
+    let dlat = a.radius_km * 1000.0 / M_PER_DEG;
+    let dlon = dlat / a.lat.to_radians().cos();
+    let progress = |p: DemProgress<'_>| {
+        if let DemProgress::Download { file, done, total: Some(total) } = p {
+            ui.progress(&format!("ground heights {file}"), done, total);
+        }
+    };
+    let opts = DemFetchOptions { offline: req.offline, progress: Some(&progress), ..Default::default() };
+    let err = match ensure_dem([a.lon - dlon, a.lat - dlat, a.lon + dlon, a.lat + dlat], &cache.root, &opts) {
+        Ok(d) => return Ok((Some(d), "ground heights from the 30 m elevation model".into())),
+        Err(e) => e,
+    };
     let mut found: Vec<_> = std::fs::read_dir(cache.dem_dir())
         .into_iter()
         .flatten()
@@ -106,7 +122,10 @@ pub fn terrain(req: &LocateRequest, cache: &Cache, a: &Area) -> Result<(Option<D
             return Ok((Some(d), format!("DEM {}", p.display())));
         }
     }
-    Ok((None, "flat ground at the local geoid height (no DEM in the cache)".into()))
+    if !req.offline {
+        ui.info(&format!("Could not get ground heights ({err:#})."));
+    }
+    Ok((None, "flat ground at sea level, because no ground heights were available; on high ground the location can be far off".into()))
 }
 
 /// Registrations for `icaos` from the cached tar1090-db registry (`ICAO;reg;type;...`), if present.

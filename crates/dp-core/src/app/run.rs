@@ -109,7 +109,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         return stop(rep, Code::NoFlights, &msg);
     }
 
-    let (dem, terrain_note) = terrain(req, &cache, &area)?;
+    let (dem, terrain_note) = terrain(req, &cache, &area, ui)?;
     rep.terrain = terrain_note;
     let mut p = search_params(&cfg, &prior, &area);
     let air = model_atmosphere(req, &cache, &area, dem.as_ref(), prior.nominal + 0.5 * rep.duration_s, p.atmosphere, ui);
