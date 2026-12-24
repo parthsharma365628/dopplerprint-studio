@@ -35,8 +35,8 @@ export class LocateForm extends EventTarget {
       h("details", { id: "f-more" }, h("summary", {}, "Advanced"),
         h("label", {}, "Flight data", h("select", { id: "flights", onchange: change }, opt([["", "Automatic, the usual choice"], ["area", "Only flights near the place"], ["day", "Every flight that day"]], ""))),
         h("p", { className: "hint", id: "flights-hint" }),
-        h("label", {}, "Engine", h("select", { id: "engine", onchange: change }, opt([["", "Standard, the usual choice"], ["geodoppler", "Geodoppler method"]], ""))),
-        h("p", { className: "hint", id: "engine-hint" })),
+        h("label", {}, "Engine", h("select", { id: "method", onchange: change }, opt([["", "Standard, the usual choice"], ["geodoppler", "Geodoppler method"]], ""))),
+        h("p", { className: "hint", id: "method-hint" })),
       h("p", { id: "form-error", className: "error", role: "alert" }),
       h("p", { className: "row" }, h("button", { id: "submit", className: "primary" }, "Locate"), h("progress", { id: "upload", max: 1, value: 0, hidden: true, "aria-label": "Upload" })),
       h("p", { className: "hint" }, "The recording stays on this computer. It downloads the public flight data the search needs and keeps it. Only locate recordings that are yours or that you have permission to use."));
@@ -50,7 +50,7 @@ export class LocateForm extends EventTarget {
 
   values() {
     const num = (v) => (v === "" ? null : Number(v));
-    return { start: toIso($("start").value, $("tz").value), tolerance_s: num($("tol").value), near: $("near").value.trim() || null, radius_km: num($("radius").value), flights: ($("near").value.trim() && $("flights").value) || null, engine: $("engine").value || null, ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
+    return { start: toIso($("start").value, $("tz").value), tolerance_s: num($("tol").value), near: $("near").value.trim() || null, radius_km: num($("radius").value), flights: ($("near").value.trim() && $("flights").value) || null, engine: $("method").value || null, ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
   }
   center() { const m = COORDS.exec($("near").value); return m ? [+m[2], +m[1]] : null; }
   setCenter([lng, lat]) { $("near").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; this.hints(); this.area(); }
@@ -68,11 +68,11 @@ export class LocateForm extends EventTarget {
     $("flights-hint").textContent = !v.near ? "A search of the whole country needs every flight that day, about 3.5 GB the first time."
       : pick === "day" ? "About 3.5 GB once, then every search of that day is ready. Worth it for several recordings from one day."
         : "0.1 to 0.6 GB for most places, more near big cities. If that day is already on this computer, nothing is downloaded.";
-    const other = $("engine").value === "geodoppler";
-    $("engine-hint").textContent = !other ? "To double-check an answer, search again with the other engine and see if it picks the same spot."
+    const other = $("method").value === "geodoppler";
+    $("method-hint").textContent = !other ? "To double-check an answer, search again with the other engine and see if it picks the same spot."
       : v.near ? "A separate way to match the sound to flights. It gives a spot but no 90% area."
         : "This engine needs a place to search near. Fill in “Roughly where?” or choose the standard engine.";
-    $("engine-hint").classList.toggle("error", other && !v.near);
+    $("method-hint").classList.toggle("error", other && !v.near);
     $("near-hint").classList.toggle("error", !!out);
   }
 
@@ -124,7 +124,7 @@ export class LocateForm extends EventTarget {
     add("tol", f.tolerance_s ?? 120, `${f.tolerance_s} seconds`);
     add("radius", f.radius_km, `${f.radius_km} km`);
     $("flights").value = f.flights === "auto" ? "" : f.flights || "";
-    $("engine").value = f.engine === "standard" ? "" : f.engine || "";
+    $("method").value = f.engine === "standard" ? "" : f.engine || "";
     $("near").value = f.near || "";
     this.need(job.outcome?.needs || []);
     this.hints(); this.area();
