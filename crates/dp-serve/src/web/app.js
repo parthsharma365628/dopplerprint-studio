@@ -15,6 +15,7 @@ import { library, spotOf } from "./library.js";
 import { still as picture, film, canFilm } from "./picture.js";
 import { comparison } from "./compare.js";
 import { cut } from "./trim.js";
+import { spots } from "./record.js";
 import { later } from "./when.js";
 import { prefs, applyTheme } from "./prefs.js";
 import { STAGES, coordText, metresText, heightText, sentence } from "./explain.js";
@@ -23,6 +24,12 @@ const SAMPLES = [
   { id: "two-passes", title: "Two legs of one flight", note: "The plane curves around the spot, so only one place fits.", audio: "two-passes" },
   { id: "one-pass", title: "One straight pass", note: "The sound fits two mirror-image spots. See how that looks.", audio: "one-pass" },
   { id: "wrong-hour", title: "The wrong start time", note: "Same sound, clock half an hour out. The right answer is “can't tell”.", audio: "one-pass" },
+];
+/** The guided first look: an example that is found, one that can't settle the side, and one where the right answer is no answer. */
+const TOUR = [
+  ["two-passes", "A recording that gives its spot away", "Press play. The magenta lines below are the engine note, and it drops as the plane goes by. The search tried every spot in the area and kept the ones where the logged flight would make exactly these curves. The plane curved around the microphone, so only one place fits."],
+  ["one-pass", "One straight pass fits two places", "This time the plane flew straight past once. A microphone the same distance away on the other side would have heard the same thing, so the outline covers both sides and the confidence is lower. A second plane on another path usually settles it."],
+  ["wrong-hour", "Sometimes the right answer is no answer", "The same sound again, but the start time given is half an hour out. No flight in the log explains the curves well enough, so no location is given. With your own recordings, check the start time and time zone first."],
 ];
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const phone = matchMedia("(max-width: 820px)");
@@ -235,7 +242,7 @@ const actions = (job) => ({
 function confirmRemove(job) {
   const d = h("dialog", { onclose: () => d.remove() }, h("h2", {}, "Delete this recording?"), h("p", {}, `“${job.file_name}” and its results will be removed from this computer. This can't be undone.`),
     h("p", { className: "row" }, h("button", { type: "button", className: "danger", onclick: async () => {
-      try { await api.remove(job.id); d.close(); toast("Recording deleted"); if (location.hash === "#recordings") go(); else location.hash = "recordings"; }
+      try { await api.remove(job.id); spots.set(job.id, null); d.close(); toast("Recording deleted"); if (location.hash === "#recordings") go(); else location.hash = "recordings"; }
       catch (e) { d.close(); toast(e.message); }
     } }, "Delete"), h("button", { type: "button", onclick: () => d.close() }, "Keep it")));
   document.body.append(d); d.showModal();
@@ -253,7 +260,7 @@ const madeOf = () => h("p", { className: "hint" }, "Examples use a real logged f
 async function home(mine) {
   panel(h("h1", {}, "Find where a recording was made from the planes you can hear in it"),
     h("p", {}, "A passing plane's engine note falls in a way that depends on where you stand. Compare that with public flight logs and the recording gives away its spot."),
-    h("p", { className: "row" }, h("a", { className: "button primary", href: "#new" }, "Locate a recording"), h("a", { href: "#how" }, "How it works")),
+    h("p", { className: "row" }, h("a", { className: "button primary", href: "#new" }, "Locate a recording"), h("a", { className: "button", href: "#tour-1" }, "Show me with examples")),
     h("section", {}, h("h2", {}, "Explore an example"), examples(), madeOf()));
   const data = await sampleData("two-passes");
   if (mine !== route) return;
@@ -263,12 +270,20 @@ async function home(mine) {
   if (map.s.three) setTimeout(() => { if (mine === route && map.camera === "free") map.view("circle"); }, 1000);
 }
 
-async function example(id, mine) {
+/** One step of the guided look: an example with what to notice above it. */
+async function tour(n, mine) {
+  const [id, title, text] = TOUR[n - 1] || [], next = n < TOUR.length;
+  if (!id) { location.hash = "home"; return; }
+  await example(id, mine, () => h("section", { id: "tour" }, h("p", { className: "file" }, `Step ${n} of ${TOUR.length}`), h("h2", {}, title), h("p", {}, text),
+    h("p", { className: "row" }, h("a", { className: "button primary", href: next ? `#tour-${n + 1}` : "#new" }, next ? "Next" : "Locate your own recording"), n > 1 && h("a", { href: `#tour-${n - 1}` }, "Back"), h("a", { href: "#home" }, "Leave"))));
+}
+
+async function example(id, mine, lead) {
   if (!SAMPLES.some((s) => s.id === id)) { location.hash = "home"; return; }
   const data = await sampleData(id);
   if (mine !== route) return;
   const ready = show(data);
-  repaint = () => panel(resultPanel(cur, actions()), h("section", {}, h("h2", {}, "Other examples"), examples(), madeOf())); repaint();
+  repaint = () => panel(lead?.(), resultPanel(cur, actions()), !lead && h("section", {}, h("h2", {}, "Other examples"), examples(), madeOf())); repaint();
   await ready;
 }
 
@@ -317,12 +332,13 @@ form.addEventListener("area", ({ detail: { center, km } }) => {
   map.area(center, km * 1000);
   if (center) map.fit([[center[0] - km / 85, center[1] - km / 111], [center[0] + km / 85, center[1] + km / 111]], 50, 13);
 });
-form.addEventListener("locate", async ({ detail: { file, reuse, cut: part, form: f } }) => {
+form.addEventListener("locate", async ({ detail: { file, reuse, cut: part, spot, form: f } }) => {
   if (!engine) { form.error("There is no engine behind this page. See the note below."); return; }
   form.busy(part ? "Cutting…" : file ? "Uploading…" : "Starting…");
   try {
     if (part) { file = await cut(file, ...part); f = { ...f, start: later(f.start, part[0]) }; form.busy("Uploading…"); }
     const job = file ? await api.upload(file, f, (k) => { $("upload").value = k; }) : await api.rerun(reuse, f);
+    const at = spot || (reuse && spots.get(reuse)); if (at) spots.set(job.id, spot || [at.lon, at.lat]);
     form.file = null; form.reuse = job.id;
     location.hash = `job-${job.id}`;
   } catch (e) { form.error(e.message); }
@@ -382,7 +398,7 @@ async function finish(job, mine) {
   }
   const [data, blob] = await Promise.all([api.loadResult(job), api.audioBlob(job.audio_url).catch(() => null)]);
   if (mine !== route) return;
-  const ready = show({ ...data, blob, job, id: job.id, title: job.file_name });
+  const ready = show({ ...data, truth: spots.get(job.id), blob, job, id: job.id, title: job.file_name });
   repaint = () => panel(data.missing.length > 0 && h("p", { className: "note", role: "status" }, `Some of this result couldn't be read: ${data.missing.join(", ")}. Run it again to rebuild ${data.missing.length > 1 ? "them" : "it"}.`), resultPanel(cur, actions(job)));
   repaint();
   const more = (all) => { const o = mine === route && others(job, all, distance); if (o) $("panel").lastElementChild.previousElementSibling.before(o); };
@@ -426,14 +442,20 @@ tracer.addEventListener("search", async ({ detail }) => {
 async function recordings(mine) {
   empty(); timeline.load({}); player.load(null, 0); map.set({ showCoverage: false, picking: false });
   if (!engine) { panel(h("h1", {}, "My recordings"), h("p", {}, "Recordings you locate are kept on your own computer. This page has no engine behind it, so there is nothing to list."), h("h2", {}, "Examples"), examples()); return; }
-  const { jobs, total } = await api.jobs();
+  let { jobs, total } = await api.jobs();
   if (mine !== route) return;
   if (!jobs.length) {
     panel(h("h1", {}, "My recordings"), h("p", {}, "Nothing here yet. Recordings you locate are listed here, newest first, and stay on this computer."), h("p", {}, h("a", { className: "button primary", href: "#new" }, "Locate a recording")));
     return;
   }
   let pins = [], settle = 0, first = true;
-  panel(h("h1", {}, "My recordings"), library(jobs, {
+  const draw = () => panel(h("h1", {}, "My recordings"), library(jobs, {
+    more: async () => {
+      const words = $("find")?.value, next = await api.jobs(jobs.at(-1).id).catch((e) => toast(e.message));
+      if (!next || mine !== route) return;
+      jobs = [...jobs, ...next.jobs]; total = next.jobs.length ? next.total : jobs.length; draw();
+      if (words) { $("find").value = words; $("find").dispatchEvent(new Event("input")); }
+    },
     remove: confirmRemove,
     show: (list) => {
       pins.forEach((id) => map.unpin(id)); pins = [];
@@ -445,6 +467,7 @@ async function recordings(mine) {
     },
     point: (j) => { for (const [id, m] of map.pins) m.getElement().classList.toggle("on", !!j && id === `job-${j.id}`); },
   }, total));
+  draw();
 }
 
 // ---- tools ----
@@ -610,7 +633,7 @@ addEventListener("keydown", (e) => {
 
 async function go() {
   const mine = ++route, name = location.hash.slice(1) || "home", [view, ...rest] = name.split("-"), id = rest.join("-");
-  if (!["job", "example"].includes(view) && document.body.classList.contains("wide")) $("wide").click();
+  if (!["job", "example", "tour"].includes(view) && document.body.classList.contains("wide")) $("wide").click();
   stopFilm(); repaint = null; player.pause(); normal(); $("live").textContent = "";
   document.querySelectorAll("nav a").forEach((a) => { if (a.hash === `#${name}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   $("how").hidden = view !== "how"; $("trace").hidden = view !== "trace"; tracer.close(); document.body.dataset.view = view;
@@ -623,6 +646,7 @@ async function go() {
     if (view === "new") newForm(mine);
     else if (view === "recordings") await recordings(mine);
     else if (view === "example") await example(id, mine);
+    else if (view === "tour") await tour(+id, mine);
     else if (view === "job") await openJob(id, mine);
     else if (view === "trace") await curves(id, mine);
     else if (view === "again") { const job = await api.getJob(id); if (mine === route) newForm(mine, job); }

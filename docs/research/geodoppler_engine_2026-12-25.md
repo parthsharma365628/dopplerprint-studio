@@ -34,7 +34,7 @@ weather data (`tools/bench_chance.py --clips … --setups tight --engine geodopp
 | 16 May 2026, 11 clips (used to set the 0.85) | 7 | 7 | 4 | 0 of 11 |
 | 17 May 2026, 18 clips (not used for it) | 13 | 8 | 5 | 1 of 18 |
 | Both | 20 | 15 | 9 | 1 of 29 |
-| Standard engine, both days ([ground heights note](ground_heights_2026-12-25.md)) | 25 | 20 | 4 | 2 of 29 |
+| Standard engine, both days, run the same way | 25 | 19 | 4 | 2 of 29 |
 
 19 of the 20 answers name the right aircraft; the other (N231DT_R57) names one 2.7 km off. The other four answers beyond 1 km are
 1.06 to 2.3 km off with the right aircraft. No answer had more than "medium"
@@ -46,8 +46,20 @@ confidence.
 |---|---|---|---|---|
 | Seconds (`tight`) | 6 of 14 | 6 | 8 | 2 of 14 |
 | Minutes (`rough`) | 6 of 14 | 6 | 8 | 1 of 14 |
+| Seconds, standard engine | 9 of 14 | 8 | 5 | 1 of 14 |
 
 So the wrong-time rate was 3 of 28 here and 1 of 29 on real clips. These counts are too small to tell apart.
+
+**When both engines are asked** (the clips and the `tight` simulations above, 43 recordings):
+
+| | True start time | Wrong start time |
+|---|---|---|
+| Both answer, within 1 km of each other | 20, of which the standard engine is within 1 km of the truth in 16 | 1 |
+| Both answer, further apart | 3 | 0 |
+| Only one answers | 14 | 4 |
+
+Agreement makes an answer more likely to be right, but does not prove it: once they agreed on a wrong start time. On a single
+straight pass both can also pick the same wrong side of the path. That one engine stays silent says little.
 
 A search took 3 s in the middle and 43 s at most on the simulated recordings, with other work running on the machine.
 

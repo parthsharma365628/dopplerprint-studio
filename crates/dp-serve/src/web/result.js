@@ -1,6 +1,7 @@
 // The panel for one finished recording. Only status "found" is ever shown as an answer.
 import { h, copy, save } from "./dom.js";
 import { clock } from "./timeline.js";
+import { truthText } from "./record.js";
 import { STATUS, TIPS, ENGINE, confidenceText, metresText, areaText, coordText, sentence, secondsText } from "./explain.js";
 
 const osm = (lat, lon) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=15/${lat}/${lon}`;
@@ -127,7 +128,7 @@ export function resultPanel(cur, on) {
       h("p", { className: "row" }, h("button", { type: "button", onclick: () => copy(coordText(at[1], at[0])) }, "Copy coordinates"), link(osm(at[1], at[0]), "Open in OpenStreetMap")),
       h("section", {}, h("h2", {}, `Confidence: ${r.confidence?.level || "not rated"}`), h("p", {}, confidenceText(r.confidence)),
         all != null && h("p", {}, `The outlined region should hold the true spot 9 times in 10. It covers ${areaText(all)}${area && area < all * 0.95 ? ` in total, ${areaText(area)} of it around the best spot` : ""}.`),
-        cur.distance && h("p", { className: "truth" }, `This is an example with a known answer: the microphone was ${metresText(cur.distance(at))} from here, at the diamond on the map.`)),
+        cur.distance && h("p", { className: "truth" }, truthText(truth, cur.distance(at), true))),
       spots(r, on), aircraft(r, on),
       h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)),
       off != null && Math.abs(off) > 1 && h("section", {}, h("h2", {}, "Clock"), h("p", {}, `The recording fits best if it started ${secondsText(off)} ${off < 0 ? "earlier" : "later"} than the time given.`)));
@@ -139,7 +140,7 @@ export function resultPanel(cur, on) {
       !failed && h("p", {}, "That is a real result: the evidence isn't strong enough, so no location is given."),
       h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, [...new Set(codes(r).map((c) => TIPS[c]).filter(Boolean))].map((t) => h("li", {}, t)))));
     if (r && !failed) out.push(considered(r, on));
-    if (truth) out.push(h("p", { className: "truth" }, "This is an example with a known answer: the microphone was at the diamond on the map, but the time given was half an hour out. Saying nothing is the right result."));
+    if (truth) out.push(h("p", { className: "truth" }, truthText(truth)));
   }
   if (r && (r.events_found > 0 || r.events_found === 0) && job?.outcome?.status !== "error") out.push(h("section", {}, h("h2", {}, "The curves behind this"),
     h("p", {}, FROM[r.passes_from] || "The answer rests on the pitch curves traced from the sound."),
