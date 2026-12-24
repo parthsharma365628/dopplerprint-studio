@@ -53,6 +53,8 @@ WebGL 2 the site stays on the flat map.
   instruments then say "above sea level" until the browser has loaded real terrain, and "above ground" after that.
 - The bank angle is worked out from how fast the plane turns; flight logs don't carry it. The plane is drawn larger than
   life so it can be seen. Its path, height and the sound spheres are to scale unless "Heights" is changed in Layers.
+- Public terrain tiles contain a few broken heights, some at ±32,768 m, which tore the ground into white stripes.
+  `relief.js` mends each tile before the map uses it.
 - MapLibre 5.24 can't add or remove terrain inside a style change, so `restyle()` does it separately.
 
 New search options belong in the form's `#f-more` section in `form.js`, which stays hidden while it is empty.

@@ -2,9 +2,11 @@
 import { circle, distance, lngLat, C } from "./flight.js";
 import { Scene } from "./scene.js";
 import { prefs } from "./prefs.js";
+import { TERRAIN, serveRelief } from "./relief.js";
 
 const gl = globalThis.maplibregl;
 gl.setWorkerUrl(new URL("vendor/maplibre-gl-csp-worker.js", import.meta.url).href);
+serveRelief(gl);
 
 const DAY = {
   land: "#eaedd3", wood: "#d2deb4", urban: "#f5e6a3", park: "#dbe6bd", water: "#acd4ea", waterText: "#1f6d96",
@@ -26,7 +28,7 @@ export const COVERAGE = [-125.5, 24, -66, 50];
 
 const TILES = "https://tiles.openfreemap.org/planet";
 const IMAGERY = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}";
-const TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+const RELIEF = { type: "raster-dem", tiles: ["relief://{z}/{x}/{y}"], encoding: "terrarium", tileSize: 256, maxzoom: 14, attribution: "Terrain: Mapzen, USGS" };
 
 const w = (...s) => ["interpolate", ["exponential", 1.5], ["zoom"], ...s];
 
@@ -157,7 +159,7 @@ export class ChartMap extends EventTarget {
       layers = [{ id: "land", type: "background", paint: { "background-color": c.land } }, { id: "img", type: "raster", source: "img" }];
     } else if (s.online) {
       sources.base = { type: "vector", url: TILES, attribution: `<a href="https://openfreemap.org">OpenFreeMap</a> ${credit}` };
-      if (s.terrain && s.base === "terrain") sources.dem = { type: "raster-dem", tiles: [TERRAIN], encoding: "terrarium", tileSize: 256, maxzoom: 14, attribution: "Terrain: Mapzen, USGS" };
+      if (s.terrain && s.base === "terrain") sources.dem = RELIEF;
       layers = background(c, REMOTE, s.terrain && s.base === "terrain");
     } else {
       sources.base = { type: "geojson", data: s.local || EMPTY, attribution: `<a href="https://overturemaps.org">Overture Maps</a> ${credit}` };
@@ -166,7 +168,7 @@ export class ChartMap extends EventTarget {
     for (const [k, v] of Object.entries(this.data)) sources[k] = { type: "geojson", data: v };
     this.scene?.set({ on: s.three && s.tracks, stretch: s.stretch, colors: { blue: over.blue, magenta: over.magenta, grey: over.grey, halo: over.halo, ink: over.text } });
     const three = s.three ? { sky: { "sky-color": c.sky, "horizon-color": c.haze, "fog-color": c.haze, "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.85, "atmosphere-blend": 0 } } : {};
-    if (s.terrain) sources.relief = { type: "raster-dem", tiles: [TERRAIN], encoding: "terrarium", tileSize: 256, maxzoom: 14, attribution: "Terrain: Mapzen, USGS" };
+    if (s.terrain) sources.relief = RELIEF;
     const land = this.map?.getTerrain();
     if (land) three.terrain = land;
     return { version: 8, sources, ...three, layers: [...layers, ...overlays(over, s)] };
