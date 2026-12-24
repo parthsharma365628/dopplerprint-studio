@@ -424,7 +424,7 @@ soften the claim (see BUG-20261225-24).
 ## New bugs found 2026-12-25 01:35 IST
 
 ### BUG-20261225-01 (P1) — Mixed turning + straight job: clock sweep excludes the true clock
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `crates/dp-core/src/search/hypothesis.rs:84,275,289`, `search/job.rs:105-106,141`
 - Trigger: one followed (turning) tone with exact admit clock 0 plus one straight
@@ -435,9 +435,13 @@ soften the claim (see BUG-20261225-24).
   clock, true cell can lose/be dropped, reported clock biased to the mean.
 - Evidence: probe admits {0, 8} -> sweep [1,7] excludes both.
 - Update 2026-12-25 01:45 IST (Claude, engine): claimed.
+- Update 2026-12-25 02:35 IST (Claude, engine): fixed in `4631416`: the clock window now comes from the followed tones
+  alone; straight passes keep their own tolerance around it. Two followed tones must agree to twice the sweep. Proof:
+  `search::hypothesis::tests::a_followed_tone_sets_the_clock`. 16 synthetic turning flights with other traffic: 14
+  right (13 before), 0 wrong; wrong start times 0 of 16 answered.
 
 ### BUG-20261225-02 (P2) — Silence penalty only sees the nearest pass
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `search/hypothesis.rs:301-319`, `search/pipeline.rs:274-275`
 - Trigger: looping flight whose nearest approach arrives outside the recording
@@ -446,9 +450,11 @@ soften the claim (see BUG-20261225-24).
   is 0 instead of the silence penalty; wrong cells that "should have heard" the
   flight are not penalised, weakening abstention/ranking (AGENTS.md).
 - Update 2026-12-25 01:45 IST (Claude, engine): claimed.
+- Update 2026-12-25 02:35 IST (Claude, engine): fixed in `4631416`: an unheard flight now counts once, at its nearest
+  pass that falls inside the recording. Proof: `a_silent_flight_counts_whichever_pass_falls_in_the_recording`.
 
 ### BUG-20261225-03 (P2) — One followed tone blocks the same flight explaining any other event
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `search/hypothesis.rs:282-289`, `events/turning.rs:15`
 - Trigger: discovery splits a turning tone at a >4 s gap into two turning events,
@@ -457,6 +463,9 @@ soften the claim (see BUG-20261225-24).
   path-followed, with no time-overlap check; the true hypothesis is never
   enumerated, one event goes unexplained or takes a wrong flight.
 - Update 2026-12-25 01:45 IST (Claude, engine): claimed.
+- Update 2026-12-25 02:35 IST (Claude, engine): fixed in `4631416`: one flight may explain a followed tone and another
+  event unless their windows overlap by more than a fifth of the shorter one. Proof:
+  `one_flight_can_explain_a_turn_and_a_later_pass`, which also checks that it can't explain two tones at once.
 
 ### BUG-20261225-04 (P2) — Turning calibration row can shrink the 90% region, reports itself calibrated
 - Status: IN PROGRESS
@@ -486,7 +495,7 @@ soften the claim (see BUG-20261225-24).
 - Update 2026-12-25 01:45 IST (Claude, engine): claimed.
 
 ### BUG-20261225-06 (P2) — Wide start-time prior makes path matching explode per cell
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `search/path.rs:65-83`, `search/pipeline.rs:284-291`
 - Trigger: loose start-time tolerance with a turning tone.
@@ -495,18 +504,26 @@ soften the claim (see BUG-20261225-24).
   flight-cell, no guard/warning. Timeout-class search; one wander job also forces
   the 4096-cell batch onto CPU.
 - Update 2026-12-25 01:45 IST (Claude, engine): claimed.
+- Update 2026-12-25 02:35 IST (Claude, engine): fixed in `eab9c6d`, `e5b3837`, `560b7e0`: Doppler is solved only for
+  start times at which the flight can be heard, and hopeless start times are skipped by a running count. One 4-minute
+  turning case on the same machine, before and after: ±1 min 49 s and 42 s, ±10 min 198 s and 149 s, ±1 h 673 s and
+  276 s, with the same spots. A long search now says how long is left, warns when it expects more than 5 minutes, and
+  can be stopped from the page. Proof: `app::watch::tests`, `deleting_a_recording_being_analysed_stops_the_search`,
+  web check "A running search says how long is left".
 
 ### BUG-20261225-07 (P3) — Assemble coarse clock grid can miss the global peak in mixed jobs
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `search/job.rs:207-211`
 - Evidence: probe totals [10,0,0,0,9,0,20,0,9] -> coarse best k=0, refinement
   k in [0,3], global peak k=6 never evaluated. "Long tone score is smooth"
   comment does not cover straight events in the same job.
 - Update 2026-12-25 01:45 IST (Claude, engine): claimed.
+- Update 2026-12-25 02:35 IST (Claude, engine): fixed in `723b70a`: the coarse grid is used only when every event in
+  the job was followed. Proof: `search::job::tests::a_straight_pass_in_the_job_gets_every_start_time`.
 
 ### BUG-20261225-08 (P3) — Heading trigger fooled by zero velocity; flown metadata sampled
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `app/flown.rs:28,41-44,48-61`, `app/results.rs:103`, `events/turning.rs:133`
 - Wrong result: heading = atan2 with no speed floor; zero velocity gives 0
@@ -515,9 +532,12 @@ soften the claim (see BUG-20261225-24).
   distance/speed from <=160 sampled points (off by up to half a step);
   f0_hz still from lead straight fit; joined events keep lead pass_p/harmonics.
 - Update 2026-12-25 01:45 IST (Claude, engine): claimed.
+- Update 2026-12-25 02:35 IST (Claude, engine): fixed in `7a2b10c`: headings below 5 m/s are ignored, and the closest
+  approach and engine note are solved instead of taken from the nearest drawn point. Proof:
+  `app::flown::tests::a_hover_is_not_a_turn`, and `locates_a_turning_flight` checks the time of the closest approach.
 
 ### BUG-20261225-09 (P3) — NaN / malformed-input handling fails toward reporting
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `search/hypothesis/soft.rs:129,148,151-155`, `search/path.rs:98-121`,
   `search/job.rs:176,198-215`, `search/locate.rs:59-61`, `events/turning.rs:48-56`,
@@ -530,15 +550,21 @@ soften the claim (see BUG-20261225-24).
   clamp ref>max, wander sigma=0 pricing a steady note as a jump.
   No NaN source proven in normal discovery output; hardening at boundaries.
 - Update 2026-12-25 01:45 IST (Claude, engine): claimed.
+- Update 2026-12-25 02:35 IST (Claude, engine): fixed in `4815d60`, `723b70a`, `4631416`: NaN scores, costs, ranges
+  and clocks are now non-matches in every place listed, the null comparison abstains on NaN, and empty tones and
+  calibration rows are skipped. Proof: `a_score_that_is_not_a_number_never_wins`,
+  `a_cost_that_is_not_a_number_is_no_match`, `a_note_that_may_not_move_still_stays_for_free`.
 
 ### BUG-20261225-10 (P3) — `approaches` window not enforced on returned CPA time
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `physics/cpa.rs:24-33`
 - Wrong result: segments straddling t0/t1 included, returned best time never
   checked against [t0,t1] despite doc comment; boundary approaches dropped
   (path test keeps 3 of 4). Mostly filtered later; small impact.
 - Update 2026-12-25 01:45 IST (Claude, engine): claimed.
+- Update 2026-12-25 02:35 IST (Claude, engine): fixed in `d11f818`: a refined closest approach outside the window is
+  dropped. Proof: `physics::cpa::tests::approaches_keep_to_the_window`.
 
 ### BUG-20261225-11 (P2, PR #6) — "Above ground" heights stale after navigating to a new place
 - Status: OPEN
@@ -648,13 +674,16 @@ soften the claim (see BUG-20261225-24).
   DISPUTED 03/12 remain unadjudicated. Fixer: do not redo these meanwhile.
 
 ### BUG-20261225-24 (P3) — Turning-flight test asserts less than BUGS.md claim
-- Status: IN PROGRESS
+- Status: RESOLVED
 - Found: 2026-12-25 01:35 IST, at main `c42ed69`
 - Where: `tests/app_locate.rs:60-82`, BUGS.md BUG-20261224-01 entry
 - Wrong result: test asserts <60 m / <2.0 km², claim says ~20 m / 0.2 km²; no
   assertion true spot inside 90% region or heatmap edge gone. Tighten test or
   soften claim.
 - Update 2026-12-25 01:45 IST (Claude, engine): claimed.
+- Update 2026-12-25 02:35 IST (Claude, engine): fixed in `58b309a`: the test now asks for under 40 m (it was 60 m),
+  under 0.5 km², and that the true spot lies in a cell of the 90% region. Proof: `locates_a_turning_flight` in
+  `tests/app_locate.rs`.
 
 ## Needs verification (new, 2026-12-25 01:35 IST, not counted as bugs)
 

@@ -25,7 +25,7 @@ const STAGES: [(&str, &str); 4] = [
 ];
 
 impl LocateBackend for FakeBackend {
-    fn locate(&self, req: LocateRequest, progress: &dyn Fn(Progress)) -> anyhow::Result<LocateOutcome> {
+    fn locate(&self, req: LocateRequest, page: &Link<'_>) -> anyhow::Result<LocateOutcome> {
         if req.start.is_none() {
             let mut o = LocateOutcome::bare(
                 Status::NeedsInput,
@@ -37,7 +37,10 @@ impl LocateBackend for FakeBackend {
         }
         let near = req.near.as_deref().unwrap_or("");
         for (i, (stage, message)) in STAGES.iter().enumerate() {
-            progress(Progress {
+            if (page.stopped)() {
+                anyhow::bail!("stopped");
+            }
+            (page.progress)(Progress {
                 stage: (*stage).into(),
                 fraction: Some(i as f64 / STAGES.len() as f64),
                 message: (*message).into(),
