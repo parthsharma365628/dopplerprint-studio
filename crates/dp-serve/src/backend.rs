@@ -25,11 +25,17 @@ pub struct LocateOptions {
     /// What to download when it is missing: "auto", "area" or "day".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flights: Option<String>,
+    /// Search method: "standard" or "geodoppler".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
     /// Detection settings and hand-picked passes, in the backend's own format; see `trace`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passes: Option<serde_json::Value>,
+    /// The user's own flight logs, searched along with the public flights.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flight_logs: Vec<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -160,5 +166,10 @@ pub trait LocateBackend: Send + Sync + 'static {
     /// The pass a hand-drawn curve gives: `draw` is `{points: [[s, Hz]], snap}`.
     fn fit(&self, _audio: &Path, _settings: &serde_json::Value, _draw: &serde_json::Value) -> anyhow::Result<serde_json::Value> {
         anyhow::bail!("This engine can't use drawn curves.")
+    }
+
+    /// What a flight log of the user's own holds: `{aircraft, from, to, positions}`, times in UNIX s.
+    fn read_log(&self, _path: &Path) -> anyhow::Result<serde_json::Value> {
+        anyhow::bail!("This engine can't read flight logs.")
     }
 }

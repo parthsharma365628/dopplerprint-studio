@@ -20,7 +20,7 @@ fn baro_rows_take_the_neighbour_offset_and_borrow_it_from_the_cells_around() {
     let lonely = off_key(DAY0 + 3600.0, 41.2, -83.2, 500.0, DAY0);
     agg.add(&[(lonely, 99.0)]);
     let grid = agg.into_grid();
-    assert_eq!(grid.len(), 1);
+    assert_eq!(grid.full_bins(), 1);
 
     let rows = [row(450.0, AltSource::Baro, 40.5), row(450.0, AltSource::Geometric, 40.5), row(450.0, AltSource::Baro, 41.5), row(450.0, AltSource::Baro, 45.5)];
     let out = grid.apply_points(points_batch(&rows), DAY0).unwrap();

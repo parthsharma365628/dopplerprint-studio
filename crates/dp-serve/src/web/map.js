@@ -84,6 +84,7 @@ function overlays(c, s) {
     { id: "heat3d", type: "fill-extrusion", source: "heat", layout: show(s.heat && s.three && s.hills),
       paint: { "fill-extrusion-color": color, "fill-extrusion-opacity": 0.85, "fill-extrusion-height": ["*", ["^", ["get", "t"], 2], 420 * s.stretch], "fill-extrusion-height-transition": { duration: 0 } } },
     { id: "region", type: "line", source: "region", layout: show(s.region), paint: { "line-color": c.magenta, "line-width": 1.8, "line-dasharray": [3, 2] } },
+    { id: "other", type: "line", source: "other", paint: { "line-color": c.text, "line-width": 1.6, "line-dasharray": [1, 2] } },
     { id: "area-fill", type: "fill", source: "area", paint: { "fill-color": c.blue, "fill-opacity": s.picking ? 0.08 : 0 } },
     { id: "area", type: "line", source: "area", paint: { "line-color": c.blue, "line-width": 1.6, "line-dasharray": [2, 2], "line-opacity": 0.7 } },
     { id: "track-other", type: "line", source: "tracks", filter: ["!", ["get", "hit"]], layout: show(flat), paint: { "line-color": c.grey, "line-width": 1.5, "line-opacity": 0.8 } },
@@ -102,6 +103,7 @@ const PIN = {
   alt: '<svg viewBox="0 0 28 28"><circle cx="14" cy="14" r="10" class="p-alt"/></svg>',
   job: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" class="p-job"/></svg>',
   guess: '<svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="12" class="p-guess"/><text x="15" y="20.5" text-anchor="middle">?</text></svg>',
+  other: '<svg viewBox="0 0 26 26"><path d="M4 4h18v18H4z" class="p-other"/></svg>',
   truth: '<svg viewBox="0 0 26 26"><path d="M13 3l9 10-9 10L4 13z" class="p-truth"/></svg>',
   test: '<svg viewBox="0 0 30 40"><path d="M15 39C6 26 2 21 2 14a13 13 0 0 1 26 0c0 7-4 12-13 25z" class="p-test"/><circle cx="15" cy="14" r="5" class="p-hole"/></svg>',
   plane: '<svg viewBox="-20 -20 40 40"><path d="M0-17c2 0 2.6 3 2.6 6v4L18-1v4L2.6 1.5V10l5 3.5V16L0 14l-7.6 2v-2.500l5-3.500V1.500L-18 3v-4L-2.600-7v-4c0-3 .6-6 2.600-6z" class="p-plane"/></svg>',
@@ -111,7 +113,7 @@ export class ChartMap extends EventTarget {
   constructor(el) {
     super();
     this.s = { base: "chart", heat: true, region: true, tracks: true, three: false, hills: false, stretch: prefs.get("stretch"), picking: false, showCoverage: false, local: null, online: false, terrain: false, imagery: false };
-    this.data = { heat: EMPTY, region: EMPTY, tracks: EMPTY, area: EMPTY, fly: EMPTY, measure: EMPTY, coverage: outside() };
+    this.data = { heat: EMPTY, region: EMPTY, tracks: EMPTY, area: EMPTY, fly: EMPTY, measure: EMPTY, other: EMPTY, coverage: outside() };
     this.pins = new Map();
     this.dark = matchMedia("(prefers-color-scheme: dark)");
     this.dark.addEventListener("change", () => this.restyle());
@@ -223,7 +225,7 @@ export class ChartMap extends EventTarget {
   clear() {
     for (const id of [...this.pins.keys()]) this.unpin(id);
     this.last = null; this.landed = false; this.scene.load({ origin: null, paths: [] }); this.view("free");
-    for (const k of ["heat", "region", "tracks", "area", "fly", "measure"]) this.put(k, []);
+    for (const k of ["heat", "region", "tracks", "area", "fly", "measure", "other"]) this.put(k, []);
   }
 
   area(center, radiusM) { this.put("area", center ? [feat("Polygon", [circle(center, radiusM)])] : []); }

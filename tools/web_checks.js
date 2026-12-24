@@ -137,6 +137,44 @@ const CHECKS = {
     assert.match(await p.innerText("#flights-hint"), /whole country/);
   },
 
+  async "the engine choice explains itself, needs a place for the second engine, and is sent"(b, base) {
+    const again = job("needs_input", { form: { start: null, tolerance_s: null, near: "40.4246, -83.2120", radius_km: null, engine: "geodoppler" }, files: {} });
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: again });
+    await go(p, base, `again-${ID}`);
+    await p.waitForFunction(() => document.querySelector("#method")?.value === "geodoppler");
+    await p.click("text=Advanced");
+    assert.match(await p.innerText("#method-hint"), /no 90% area/);
+    await p.fill("#near", "");
+    assert.match(await p.innerText("#method-hint"), /needs a place/);
+    await p.fill("#near", "40.4246, -83.2120");
+    const [sent] = await Promise.all([p.waitForRequest((r) => r.method() === "POST" && /\/api\/jobs/.test(r.url())), p.click("#submit")]);
+    assert.match(sent.postData() || "", /"engine":"geodoppler"/);
+    await p.selectOption("#method", "");
+    assert.match(await p.innerText("#method-hint"), /double-check/);
+  },
+
+  async "a flight log says what it holds, needs a place, is sent, and comes back when searching again"(b, base) {
+    const log = { id: "aaaaaaaaaaaa-000001", name: "mine.gpx" }, form = { start: null, tolerance_s: null, near: "40.4246, -83.2120", radius_km: null, engine: "geodoppler", logs: [log] };
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("needs_input", { form, files: {} }),
+      "POST /api/logs": (q) => (/bad/.test(q.headers()["x-filename"]) ? { status: 422, contentType: "application/json", body: '{"error":"the flight log can\'t be used: <b>no times</b>."}' } : { ...log, id: "aaaaaaaaaaaa-000002", holds: { aircraft: "N1<i>", from: 1788873325, to: 1788875125, positions: 1800 } }) });
+    await go(p, base, `again-${ID}`);
+    await p.waitForFunction(() => document.querySelector("#logs li"));
+    assert.match(await p.innerText("#logs"), /mine\.gpx/);
+    const put = (name) => p.setInputFiles("#log", { name, mimeType: "text/plain", buffer: Buffer.from("x") });
+    await put("mine.gpx");
+    await p.waitForFunction(() => document.querySelectorAll("#logs li").length === 2);
+    assert.match(await p.innerText("#logs"), /N1<i>, 2026-09-08 13:15 to 13:45 UTC, 1,800 positions/);
+    await put("bad.gpx");
+    await p.waitForFunction(() => /no times/.test(document.querySelector("#log-hint").textContent));
+    assert.match(await p.innerText("#log-hint"), /bad\.gpx: .*<b>no times/);
+    await p.click("#logs li button");
+    await p.fill("#near", "");
+    assert.match(await p.innerText("#log-hint"), /needs a place/);
+    await p.fill("#near", "40.4246, -83.2120");
+    const [sent] = await Promise.all([p.waitForRequest((r) => r.method() === "POST" && /\/api\/jobs/.test(r.url())), p.click("#submit")]);
+    assert.deepEqual(JSON.parse(sent.postData()).logs, [{ id: "aaaaaaaaaaaa-000002", name: "mine.gpx" }]);
+  },
+
   async "curves can be opened when a search failed or still needs something"(b, base) {
     for (const [status, then] of [["needs_input", /isn't downloaded yet/], ["error", /Search/]]) {
       const j = job(status, { files: {}, outcome: { status, message: "The flight data isn't downloaded yet.", needs: [], summary: {} } });
@@ -515,6 +553,38 @@ const CHECKS = {
     const rows = await p.$$eval("#others li", (x) => x.map((e) => e.innerText.replace(/\s+/g, " ")));
     assert.equal(rows.length, 2); assert.match(rows[0], /^Search 3 .*Can't tell/); assert.match(rows[1], /^Search 1 .*11(\.\d)? km from this answer/);
     assert.match(await p.textContent("#others .note"), /different places/);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "FEAT-20261225-01 another program's answer is compared, and only an answer is shown as one"(b, base) {
+    const d = sample("one-pass"), a = d.result.posterior?.answer || d.result.location;
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d) });
+    await go(p, base, `job-${ID}`); await p.waitForSelector("#compare"); await p.click("#compare summary");
+    const say = () => p.evaluate(() => document.querySelector("#compared").innerText.replace(/\s+/g, " ")), pin = () => p.locator(".pin-other").count();
+    const load = async (name, o) => { await p.evaluate(() => document.querySelector("#compared").replaceChildren()); await p.setInputFiles("#other-file", { name, mimeType: "application/json", buffer: Buffer.from(typeof o === "string" ? o : JSON.stringify(o)) }); await p.waitForFunction(() => document.querySelector("#compared").childElementCount); };
+    await load("geodoppler.json", { lat: a.lat, lon: a.lon, confidence: "high", score: 3 });
+    assert.match(await say(), /^They agree\. .*90% region/); assert.match(await say(), /isn't proof/); assert.doesNotMatch(await say(), /high/); assert.equal(await pin(), 1);
+    assert.equal(await p.inputValue("#other-name"), "geodoppler");
+    await load("far.json", { location: { latitude: a.lat + 0.2, longitude: a.lon }, radius_km: 1 });
+    assert.match(await say(), /^They disagree\. The two spots are 22 km apart/); assert.equal(await pin(), 1);
+    for (const [o, want] of [[{ status: "inconclusive", location: null, rejected: { lat: a.lat, lon: a.lon } }, /^Can't tell\. .*inconclusive/], ["not json", /coordinates as latitude/], [{ lat: null, lon: null }, /No latitude/]]) {
+      await load("x.json", o); assert.match(await say(), want); assert.equal(await pin(), 0);
+    }
+    await p.fill("#other-at", `${a.lat}, ${a.lon}`); await p.click("#compare button");
+    assert.match(await say(), /^They agree/);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "FEAT-20261225-01 the other engine is one click away, and agreement between engines is stated"(b, base) {
+    const d = sample("one-pass"), a = d.result.posterior?.answer || d.result.location;
+    const at = (lat, lon) => ({ status: "found", message: "", needs: [], summary: { best: { lat, lon }, confidence: "high" } });
+    const me = job("found", { source: "s", attempt: 1, outcome: at(a.lat, a.lon) }), two = { ...me, id: "aaaaaaaaaaaa-000001", attempt: 2, form: { ...me.form, engine: "geodoppler" }, outcome: at(a.lat + 0.002, a.lon) };
+    const p = await open(b, base, { "GET /api/jobs": { jobs: [me, two] }, [`GET /api/jobs/${ID}`]: me, ...files(d) });
+    await go(p, base, `job-${ID}`); await p.waitForSelector("#second");
+    assert.match(await p.textContent("#second"), /geodoppler engine found a spot 2\d0 m from this one/);
+    assert.match(await p.textContent("#others li"), /geodoppler engine/);
+    await p.click("#swap"); await p.waitForFunction(() => document.querySelector("#method")?.value === "geodoppler");
+    assert.ok(await p.isVisible("#method"));
     assert.deepEqual(p.problems, []);
   },
 

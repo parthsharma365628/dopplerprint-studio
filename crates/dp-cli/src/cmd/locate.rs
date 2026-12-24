@@ -22,6 +22,12 @@ pub struct Args {
     /// Flight data to download when the cache lacks it: auto (only flights nearby when --near is given), area or day.
     #[arg(long, value_name = "SOURCE", default_value = "auto")]
     pub flights: dp_core::app::flights::Source,
+    /// Your own log of an aircraft, searched along with the public flights: GPX, KML, CSV or readsb trace (repeatable).
+    #[arg(long, value_name = "FILE")]
+    pub flight_log: Vec<PathBuf>,
+    /// Search method: standard, or geodoppler (a separate method for a second opinion; needs --near).
+    #[arg(long, value_name = "ENGINE", default_value = "standard")]
+    pub engine: dp_core::app::engine::Engine,
     /// Start-time uncertainty, e.g. 90s or 10m (overrides "±..." in --start).
     #[arg(long, value_name = "DUR")]
     pub start_tolerance: Option<String>,
@@ -75,6 +81,8 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
         near: a.near,
         radius_km: a.radius,
         flights: a.flights,
+        engine: a.engine,
+        flight_logs: a.flight_log,
         cache: a.cache,
         out: a.out,
         dem: a.dem,

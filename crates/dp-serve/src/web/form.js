@@ -4,6 +4,7 @@ import { fillZones, toIso, fromIso, utcText } from "./when.js";
 import { covered } from "./map.js";
 import { metresText } from "./explain.js";
 import { recorder } from "./record.js";
+import { sendLog } from "./api.js";
 
 const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
 const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
@@ -11,7 +12,7 @@ const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
 export class LocateForm extends EventTarget {
   constructor() {
     super();
-    Object.assign(this, { file: null, reuse: null, maxUpload: Infinity });
+    Object.assign(this, { file: null, reuse: null, maxUpload: Infinity, logs: [] });
     const opt = (rows, sel) => rows.map(([v, t]) => new Option(t, v, v === sel, v === sel));
     const change = () => { this.hints(); this.area(); };
     this.el = h("form", { noValidate: true, onsubmit: (e) => { e.preventDefault(); this.submit(); } },
@@ -40,7 +41,12 @@ export class LocateForm extends EventTarget {
         h("p", { className: "hint", id: "near-hint" })),
       h("details", { id: "f-more" }, h("summary", {}, "Advanced"),
         h("label", {}, "Flight data", h("select", { id: "flights", onchange: change }, opt([["", "Automatic, the usual choice"], ["area", "Only flights near the place"], ["day", "Every flight that day"]], ""))),
-        h("p", { className: "hint", id: "flights-hint" })),
+        h("p", { className: "hint", id: "flights-hint" }),
+        h("label", {}, "Engine", h("select", { id: "method", onchange: change }, opt([["", "Standard, the usual choice"], ["geodoppler", "Geodoppler method"]], ""))),
+        h("p", { className: "hint", id: "method-hint" }),
+        h("label", {}, "Your own flight log", h("input", { id: "log", type: "file", multiple: true, accept: ".gpx,.kml,.csv,.json,.gz", onchange: (e) => this.addLogs([...e.target.files]) })),
+        h("ul", { id: "logs", className: "logs" }),
+        h("p", { className: "hint", id: "log-hint", role: "status" })),
       h("p", { id: "form-error", className: "error", role: "alert" }),
       h("p", { className: "row" }, h("button", { id: "submit", className: "primary" }, "Locate"), h("progress", { id: "upload", max: 1, value: 0, hidden: true, "aria-label": "Upload" })),
       h("p", { className: "hint" }, "The recording stays on this computer. It downloads the public flight data the search needs and keeps it. Only locate recordings that are yours or that you have permission to use."));
@@ -59,7 +65,7 @@ export class LocateForm extends EventTarget {
 
   values() {
     const num = (v) => (v === "" ? null : Number(v));
-    return { start: toIso($("start").value, $("tz").value), tolerance_s: num($("tol").value), near: $("near").value.trim() || null, radius_km: num($("radius").value), flights: ($("near").value.trim() && $("flights").value) || null, ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
+    return { start: toIso($("start").value, $("tz").value), tolerance_s: num($("tol").value), near: $("near").value.trim() || null, radius_km: num($("radius").value), flights: ($("near").value.trim() && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
   }
   center() { const m = COORDS.exec($("near").value); return m ? [+m[2], +m[1]] : null; }
   setCenter([lng, lat]) { $("near").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; this.hints(); this.area(); }
@@ -77,7 +83,30 @@ export class LocateForm extends EventTarget {
     $("flights-hint").textContent = !v.near ? "A search of the whole country needs every flight that day, about 3.5 GB the first time."
       : pick === "day" ? "About 3.5 GB once, then every search of that day is ready. Worth it for several recordings from one day."
         : "0.1 to 0.6 GB for most places, more near big cities. If that day is already on this computer, nothing is downloaded.";
+    const other = $("method").value === "geodoppler";
+    $("method-hint").textContent = !other ? "To double-check an answer, search again with the other engine and see if it picks the same spot."
+      : v.near ? "A separate way to match the sound to flights. It gives a spot but no 90% area."
+        : "This engine needs a place to search near. Fill in “Roughly where?” or choose the standard engine.";
+    $("method-hint").classList.toggle("error", other && !v.near);
     $("near-hint").classList.toggle("error", !!out);
+    const lost = this.logs.length > 0 && !v.near;
+    $("log-hint").textContent = this.badLog || (lost ? "Your own flight log needs a place to search near. Fill in “Roughly where?”."
+      : "For a flight the public data misses. GPX, KML, a CSV from a tracking site, or a readsb trace, with times and heights. It stays on this computer.");
+    $("log-hint").classList.toggle("error", !!this.badLog || lost);
+  }
+
+  async addLogs(files) {
+    this.badLog = "";
+    for (const f of files) {
+      if (this.logs.length >= 5) { this.badLog = "At most 5 flight logs can be searched at once."; break; }
+      try { this.logs.push(await sendLog(f)); } catch (e) { this.badLog = `${f.name}: ${e.message}`; }
+    }
+    if (this.el.isConnected) { $("log").value = ""; this.listLogs(); this.hints(); }
+  }
+  listLogs() {
+    const at = (t) => utcText(new Date(t * 1000).toISOString()).slice(0, 16);
+    $("logs").replaceChildren(...this.logs.map((l) => h("li", {}, h("span", {}, l.holds ? `${l.holds.aircraft}, ${at(l.holds.from)} to ${at(l.holds.to).slice(11)} UTC, ${l.holds.positions.toLocaleString()} positions` : l.name), " ",
+      h("button", { type: "button", "aria-label": `Leave out ${l.name}`, onclick: () => { this.logs = this.logs.filter((x) => x !== l); this.badLog = ""; this.listLogs(); this.hints(); } }, "Remove"))));
   }
 
   choose(f) {
@@ -138,7 +167,7 @@ export class LocateForm extends EventTarget {
 
   /** Back to an empty file box once its recording has been handed over. The form must be on the page. */
   forget() {
-    this.reuse = null; this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
+    this.reuse = null; this.logs = []; this.badLog = ""; this.listLogs(); this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
     $("file-name").textContent = "Drop a file here, or choose one"; $("file-note").textContent = "WAV, MP3, FLAC, OGG or M4A";
   }
 
@@ -156,10 +185,15 @@ export class LocateForm extends EventTarget {
     add("tol", f.tolerance_s ?? 120, `${f.tolerance_s} seconds`);
     add("radius", f.radius_km, metresText(f.radius_km * 1000));
     $("flights").value = f.flights === "auto" ? "" : f.flights || "";
+    $("method").value = f.engine === "standard" ? "" : f.engine || "";
+    this.logs = f.logs || []; this.badLog = ""; this.listLogs();
+    if (this.logs.length) $("f-more").open = true;
     $("near").value = f.near || "";
     this.need(job.outcome?.needs || []);
     this.hints(); this.area();
   }
+  /** Sets the engine and shows where that is chosen. */
+  use(name) { $("method").value = name === "standard" ? "" : name; $("f-more").open = true; this.hints(); $("submit").focus(); }
   need(fields) {
     for (const k of ["start", "near"]) $(`f-${k}`).classList.toggle("need", fields.includes(k));
     if (fields[0]) $(fields[0])?.focus();
