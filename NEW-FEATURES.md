@@ -334,5 +334,5 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
     `locates_with_the_geodoppler_engine` in `crates/dp-core/tests/app_locate.rs` and the two FEAT-20261225-01 web checks.
     Numbers, right and wrong, with controls: `docs/research/geodoppler_engine_2026-12-25.md`.
   - New: `locate --flight-log FILE` searches the user's own GPX, KML, CSV or readsb log along with the public flights.
-    Command line only for now. Proof: `searches_the_users_own_flight_log` and `adsb::flightlog::tests`. Tried on the KML of
+    In the site it is "Your own flight log" under Advanced. Proof: `searches_the_users_own_flight_log` and `adsb::flightlog::tests`. Tried on the KML of
     real clip N86LP_R01: 0.2 km from the truth.
