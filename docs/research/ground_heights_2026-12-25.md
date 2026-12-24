@@ -17,7 +17,19 @@ no weather data. Same engine, with and without ground heights. No setting was tu
 One straight pass sounds the same from either side of the flight path, so the search often can't tell a spot from its
 mirror image. "Best spot or its mirror" is the distance from the truth to the nearer of the two.
 
-@TABLE@
+| 29 clips, 16 and 17 May 2026 | Sea level | Real heights |
+|---|---|---|
+| Right (within 1 km) | 17 | 20 |
+| Over 1 km off | 6 | 5 |
+| Don't know | 6 | 4 |
+| Median error of the answers | 0.43 km | 0.49 km |
+| Median error, best spot or its mirror | 0.52 km | 0.42 km |
+| Over 1 km off, best spot or its mirror | 9 | 4 |
+
+The plain median did not improve, because three clips now have the best spot on the wrong side of the path. Allowing for the
+side, answers over 1 km off fell from 9 to 4.
+
+@WRONG@
 
 Every answer named the right aircraft in both runs.
 

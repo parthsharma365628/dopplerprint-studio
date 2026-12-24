@@ -66,10 +66,12 @@ passes, so they check that nothing got worse. Every answer named the right aircr
 | 17 May 2026, 18 clips, used to set the drift size | new | 9 | 6 | 3 | 0.75 km | 48 s |
 | | old | 8 | 6 | 4 | 0.78 km | 77 s |
 | 16 May 2026, 11 clips; only their engine drift was used in tuning | new | 8 | 0 | 3 | 0.33 km | 47 s |
+| | old | 8 | 0 | 3 | 0.33 km | 97 s |
 
 With a start time that was wrong on purpose, the new engine answered none of the 11 clips of 16 May.
 
-@OLD16@
+On the 17 May clips it answered 2 of 18, about what the chance check allows (1 in 10). The old engine was not run with
+wrong start times on these clips.
 
 ## Limits
 
