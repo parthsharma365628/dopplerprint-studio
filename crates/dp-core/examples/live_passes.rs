@@ -8,6 +8,9 @@ use dp_core::app::live::{AHEAD_S, Moving, NEAR_M, closest};
 use dp_core::geo::{Geodetic, ecef_to_geodetic, east_north, geodetic_to_ecef};
 use dp_core::track::{EngineClass, Track};
 
+/// Seconds ahead when named, passed within `NEAR_M`, within twice that, seconds early or late.
+type Named = (f64, bool, bool, f64);
+
 fn moving(t: &Track, at: f64) -> Option<(Moving, f64)> {
     let s = t.state_at(at)?;
     let g = ecef_to_geodetic(s.pos);
@@ -20,8 +23,7 @@ fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let day0 = dp_core::app::when::parse_start(&format!("{}T00:00Z", a[1]))?.t;
     let places: usize = a.get(2).map_or(Ok(200), |n| n.parse())?;
-    // (seconds ahead when named, passed within NEAR_M, within twice that, seconds early or late)
-    let mut seen: Vec<(f64, bool, bool, f64)> = Vec::new();
+    let mut seen: Vec<Named> = Vec::new();
     let mut x = 88_172_645_463_325_252_u64;
     let mut rnd = || {
         x ^= x << 13;
@@ -56,7 +58,7 @@ fn main() -> anyhow::Result<()> {
     println!("{places} places, {} passes named", seen.len());
     for (lo, hi) in [(0.0, 60.0), (60.0, 120.0), (120.0, 180.0), (180.0, 300.0)] {
         let v: Vec<_> = seen.iter().filter(|s| s.0 >= lo && s.0 < hi).collect();
-        let share = |f: &dyn Fn(&&&(f64, bool, bool, f64)) -> bool| 100.0 * v.iter().filter(f).count() as f64 / v.len().max(1) as f64;
+        let share = |f: &dyn Fn(&&&Named) -> bool| 100.0 * v.iter().filter(f).count() as f64 / v.len().max(1) as f64;
         let mut off: Vec<f64> = v.iter().filter(|s| s.1).map(|s| s.3.abs()).collect();
         off.sort_by(f64::total_cmp);
         let p = |q: f64| off.get((q * (off.len().max(1) - 1) as f64) as usize).copied().unwrap_or(f64::NAN);
