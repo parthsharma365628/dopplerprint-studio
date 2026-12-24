@@ -20,6 +20,8 @@ struct Cli {
 enum Command {
     /// Find where a recording was made (downloads and caches the ADS-B it needs).
     Locate(cmd::locate::Args),
+    /// List the aircraft that flew near a place, fetching their tracks if needed.
+    Flights(cmd::flights::Args),
     /// Open a drag-and-drop page in your browser that runs locate (local web app).
     Serve(cmd::serve::Args),
     /// Convert an adsb.lol day archive into the Parquet track store.
@@ -56,6 +58,7 @@ where
     };
     let done = match cli.command {
         Command::Locate(a) => cmd::locate::run(a),
+        Command::Flights(a) => cmd::flights::run(a),
         Command::Serve(a) => cmd::serve::run(a),
         Command::Ingest(a) => cmd::ingest::run(a).map(|_| 0),
         Command::Tracks(a) => cmd::tracks::run(a).map(|_| 0),
