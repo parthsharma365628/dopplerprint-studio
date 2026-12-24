@@ -767,3 +767,19 @@ PR #6 merged to main as `b11d399` (2026-12-24 20:04 UTC) at exactly the
 reviewed head `98e003b`, so BUG-20261225-11..22 now apply to main unchanged.
 No new code commits beyond that merge at this check. Old-entry re-verification
 (BUG-20261225-23) still owed.
+
+---
+
+## Found by the data source thread, 2026-12-25
+
+### BUG-20261225-25 (P2) — Two searches fetching flights at once can break each other
+
+- Status: `RESOLVED` in `1254dff`
+- Where: `crates/dp-core/src/app/flights.rs`, `write_whole` and `fetch_area`
+- Evidence: with two `locate` runs on one cache, downloading flights near two places on the same day, one ended with
+  "No such file or directory (os error 2)". Both wrote `spans.json.part`, and the first rename took the file away from
+  the second. Processing a day also replaces its folder, which a search reading it at that moment would miss.
+- Fix: a lock file in the area cache. Searches read together; one that adds flights waits for them, says so, and then
+  looks again at what is still missing. Temporary names carry the process id.
+- Proof: `a_change_to_the_area_store_waits_for_searches_reading_it` in `flights.rs`; the two real recordings that failed
+  were run again at the same time into an empty cache.
