@@ -39,7 +39,7 @@ pub fn parse_near(s: &str) -> Result<Near, NeedsInput> {
     if s.is_empty() {
         return Err(missing_near());
     }
-    if let Some((lat, lon)) = parse_degrees(s) {
+    if let Some((lat, lon)) = parse_degrees(s)? {
         return point(lat, lon, None);
     }
     let nums: Option<Vec<f64>> = s.split(',').map(|x| x.trim().parse::<f64>().ok()).collect();
@@ -60,7 +60,17 @@ pub fn parse_near(s: &str) -> Result<Near, NeedsInput> {
 
 /// Coordinates as phones and maps write them: `37.68 -121.77`, `37.68° N, 121.77° W`, `37°41'24"N 121°48'W`,
 /// `N 37 41.4 W 121 48.2`. `None` for anything else, so place names pass through.
-fn parse_degrees(s: &str) -> Option<(f64, f64)> {
+/// A sign that contradicts its letter, as in `-37.5 N`, is an error: either could be the mistake.
+fn parse_degrees(s: &str) -> Result<Option<(f64, f64)>, NeedsInput> {
+    let Some([lat, lon]) = signed_degrees(s) else { return Ok(None) };
+    if lat.1 || lon.1 {
+        return Err(NeedsInput(format!("--near \"{s}\" has a minus sign with N or E; leave out one of the two.")));
+    }
+    Ok(Some((lat.0, lon.0)))
+}
+
+/// Latitude and longitude, each with whether its sign contradicts its letter.
+fn signed_degrees(s: &str) -> Option<[(f64, bool); 2]> {
     let mut text = String::new();
     for c in s.chars() {
         match c {
@@ -78,7 +88,7 @@ fn parse_degrees(s: &str) -> Option<(f64, f64)> {
     if !words.iter().any(is_letter) {
         // With commas it is lat,lon,radius or a box.
         let [lat, lon] = words.as_slice() else { return None };
-        return if s.contains(',') { None } else { lat.parse().ok().zip(lon.parse().ok()) };
+        return if s.contains(',') { None } else { Some([(lat.parse().ok()?, false), (lon.parse().ok()?, false)]) };
     }
     // Letters before the numbers read like letters after them, back to front.
     let leading = is_letter(words.first()?);
@@ -95,13 +105,13 @@ fn parse_degrees(s: &str) -> Option<(f64, f64)> {
         }
         let v = degrees(nums)?;
         // "-121.77 W" already carries its sign.
-        let v = if matches!(letter, "S" | "W") { -v.abs() } else { v };
+        let v = if matches!(letter, "S" | "W") { (-v.abs(), false) } else { (v, v < 0.0) };
         let slot = if matches!(letter, "N" | "S") { &mut lat } else { &mut lon };
         if slot.replace(v).is_some() {
             return None;
         }
     }
-    lat.zip(lon)
+    Some([lat?, lon?])
 }
 
 /// Degrees, degrees and minutes, or degrees, minutes and seconds.
@@ -185,6 +195,9 @@ mod tests {
         let bbox = parse_near("-121.6,37.6,-121.9,37.8").unwrap_err().0;
         assert!(bbox.contains("west,south,east,north"), "{bbox}");
         assert!(parse_near("1,2,3,4,5").unwrap_err().0.contains("lat,lon,radius_km"));
+        for s in ["37.5N -121.75E", "-37.5N 121.75W", "N -37.5 W 121.75"] {
+            assert!(parse_near(s).unwrap_err().0.contains("minus sign"), "{s}");
+        }
         let missing = missing_near().0;
         assert!(missing.contains("--near") && missing.contains("whole country") && !missing.contains('\n'));
     }
