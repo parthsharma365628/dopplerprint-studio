@@ -88,7 +88,7 @@ fn next_header(r: &dyn RangeRead, off: u64) -> Result<Option<Header>> {
     while at + BLOCK <= stop {
         let n = (stop - at).min(SCAN_READ as u64) as usize;
         let b = r.read(at, n)?;
-        if let Some(h) = b.chunks_exact(BLOCK as usize).enumerate().find_map(|(i, c)| parse(c, at + i as u64 * BLOCK)) {
+        if let Some(h) = b.as_chunks::<{ BLOCK as usize }>().0.iter().enumerate().find_map(|(i, c)| parse(c, at + i as u64 * BLOCK)) {
             return Ok(Some(h));
         }
         at += n as u64;

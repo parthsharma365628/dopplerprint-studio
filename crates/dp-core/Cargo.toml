@@ -16,7 +16,7 @@ cuda = ["dep:cudarc"]
 
 [dependencies]
 cudarc = { version = "0.19", default-features = false, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-12000"], optional = true }
-ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"], optional = true }
 tiff = { version = "0.10", default-features = false, features = ["deflate", "lzw"] }
 anyhow.workspace = true
 thiserror.workspace = true

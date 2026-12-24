@@ -21,7 +21,6 @@ mod imp {
 
     use anyhow::{Context, Result, bail, ensure};
     use ureq::ResponseExt;
-    use ureq::tls::{PemItem, RootCerts, TlsConfig, parse_pem};
 
     use super::Progress;
 
@@ -30,36 +29,26 @@ mod imp {
         NotFound,
     }
 
+    /// Trusts the certificates the computer trusts, so downloads also work behind antivirus or company proxies that
+    /// re-sign HTTPS with a certificate of their own.
+    pub fn tls() -> ureq::tls::TlsConfig {
+        ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build()
+    }
+
     /// One pool of connections for the whole process.
     fn agent() -> &'static ureq::Agent {
         static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
         AGENT.get_or_init(|| {
-            let mut tls = TlsConfig::builder();
-            if let Some(roots) = extra_roots() {
-                tls = tls.root_certs(roots);
-            }
             ureq::Agent::config_builder()
                 .user_agent(super::user_agent())
                 .timeout_connect(Some(Duration::from_secs(20)))
                 .timeout_per_read(Some(Duration::from_secs(60)))
                 .max_idle_connections(2 * super::MAX_PARALLEL)
                 .max_idle_connections_per_host(super::MAX_PARALLEL)
-                .tls_config(tls.build())
+                .tls_config(tls())
                 .build()
                 .into()
         })
-    }
-
-    /// `$SSL_CERT_FILE`, as curl and OpenSSL read it: networks that inspect HTTPS need their own certificate.
-    fn extra_roots() -> Option<RootCerts> {
-        let pem = std::fs::read(std::env::var_os("SSL_CERT_FILE").filter(|v| !v.is_empty())?).ok()?;
-        let certs: Vec<_> = parse_pem(&pem)
-            .filter_map(|i| match i {
-                Ok(PemItem::Certificate(c)) => Some(c),
-                _ => None,
-            })
-            .collect();
-        (!certs.is_empty()).then(|| RootCerts::new_with_certs(&certs))
     }
 
     /// Where `url` ends up after redirects, and its size; `None` for 404.
@@ -170,6 +159,8 @@ mod imp {
 }
 
 pub use imp::{Fetched, range, resolve};
+#[cfg(feature = "net")]
+pub(crate) use imp::tls;
 
 /// Most requests made at once.
 pub const MAX_PARALLEL: usize = 16;

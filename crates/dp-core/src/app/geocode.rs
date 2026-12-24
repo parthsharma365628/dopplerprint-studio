@@ -60,7 +60,8 @@ pub fn geocode(query: &str, cache_file: &Path, offline: bool) -> Result<Place> {
     if wait > 0.0 {
         std::thread::sleep(std::time::Duration::from_secs_f64(wait.min(1.0)));
     }
-    let fetched = http::get_json(URL, &[("q", query), ("format", "jsonv2"), ("limit", "1")]);
+    // Only the US is covered, so "Athens" should be the one in Georgia.
+    let fetched = http::get_json(URL, &[("q", query), ("format", "jsonv2"), ("limit", "1"), ("countrycodes", "us")]);
     store.last_request_unix = now();
     save(cache_file, &store)?;
     let place = match fetched.context("looking up the place name on OpenStreetMap Nominatim")? {

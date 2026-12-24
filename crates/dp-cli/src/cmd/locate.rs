@@ -52,7 +52,8 @@ pub struct Args {
     /// Search in still air instead of archived winds aloft and temperature (Open-Meteo).
     #[arg(long, help_heading = "Data")]
     pub no_weather: bool,
-    /// Ground model (dp-dem-u16 .u16 file); default: one in <cache>/dem, else flat ground.
+    /// Ground model (dp-dem-u16 .u16 file); default: downloaded for the search area
+    /// and cached.
     #[arg(long, value_name = "FILE", help_heading = "Advanced")]
     pub dem: Option<PathBuf>,
     /// Notch mains hum at this frequency (50 or 60) and its harmonics.

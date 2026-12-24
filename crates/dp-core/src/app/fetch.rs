@@ -155,7 +155,7 @@ fn fetch_day(cache: &Cache, d: &Day, keep_raw: bool, ui: &dyn Ui) -> Result<()> 
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let n = d.parts.len();
     for (i, a) in d.parts.iter().enumerate() {
-        let label = format!("{} part {}/{n}", d.date, i + 1);
+        let label = format!("flight data, {} part {}/{n}", d.date, i + 1);
         http::download(&a.url, &dir.join(&a.name), Some(a.size), &mut |done, total| ui.progress(&label, done, total))?;
     }
     ui.info(&format!("Processing {} into the track store (about a minute, ~2.5 GB RAM)...", d.date));
