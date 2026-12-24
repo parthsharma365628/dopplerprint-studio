@@ -46,7 +46,8 @@ without a recording or any downloads. On Windows the program is
 ./target/release/dopplerprint locate clip.wav --start "2026-05-14 10:02 -07:00" --near "Livermore, CA"
 ```
 
-The first search of each date downloads about 3.5 GB of flight data and keeps about 1.5 GB. Every option is in
+A search near a known place downloads only the flights around it, 0.1 to 0.6 GB. A search of the whole country needs the
+whole day: about 3.5 GB, of which it keeps about 1.5 GB. Every option is in
 [docs/USAGE.md](docs/USAGE.md).
 
 ## The web app
