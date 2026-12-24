@@ -60,7 +60,8 @@ Method: docs/research/global_search_2026-11-03.md. With
 ADS-B comes from the adsb.lol `globe_history` daily archives (ODbL). A day the cache doesn't have is
 downloaded (~3.5 GB per UTC day the time window touches) after a yes/no question showing its size; `--yes`
 skips the question, `--offline` never downloads, and `--max-cache-gb` (default 20) refuses a download that
-would grow the cache past it. Downloads resume after an interruption. Without a DEM the ground is taken as
+would grow the cache past it. Downloads resume after an interruption. Ground heights for the search area (~60 MB per 1° tile, USGS or Copernicus)
+are downloaded without asking, up to 1 GB; `--offline`, or `serve` with downloads off, uses only cached ones. Without them the ground is taken as
 flat at the local geoid height, and the report says so.
 
 <a id="weather"></a>**Weather.** The search models sound with the wind and temperature at the recording's time

@@ -87,6 +87,9 @@ pub fn resolve_area(req: &LocateRequest, cache: &Cache, ui: &dyn Ui) -> Result<A
     Ok(area(&near, label.as_deref(), req.radius_km)?)
 }
 
+/// Most ground-height data fetched for one search (about 16 one-degree tiles).
+const MAX_DEM_BYTES: u64 = 1_000_000_000;
+
 /// Metres per degree of latitude.
 const M_PER_DEG: f64 = 111_000.0;
 
@@ -103,7 +106,12 @@ pub fn terrain(req: &LocateRequest, cache: &Cache, a: &Area, ui: &dyn Ui) -> Res
             ui.progress(&format!("ground heights {file}"), done, total);
         }
     };
-    let opts = DemFetchOptions { offline: req.offline, progress: Some(&progress), ..Default::default() };
+    let opts = DemFetchOptions {
+        offline: req.offline || !ui.may_download(),
+        max_download_bytes: MAX_DEM_BYTES,
+        progress: Some(&progress),
+        ..Default::default()
+    };
     let err = match ensure_dem([a.lon - dlon, a.lat - dlat, a.lon + dlon, a.lat + dlat], &cache.root, &opts) {
         Ok(d) => return Ok((Some(d), "ground heights from the 30 m elevation model".into())),
         Err(e) => e,

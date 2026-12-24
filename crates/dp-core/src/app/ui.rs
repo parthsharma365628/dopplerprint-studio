@@ -13,6 +13,15 @@ pub trait Ui {
     /// Ask a yes/no question; `false` when nobody can answer.
     fn confirm(&self, question: &str) -> bool;
     fn progress(&self, label: &str, done: u64, total: u64);
+    /// Whether small extra files, such as ground heights, may be downloaded without asking.
+    fn may_download(&self) -> bool {
+        true
+    }
+}
+
+/// "3.52 GB", or "61 MB" for small files.
+pub fn size_text(bytes: u64) -> String {
+    if bytes >= 1_000_000_000 { format!("{:.2} GB", bytes as f64 / 1e9) } else { format!("{:.0} MB", bytes as f64 / 1e6) }
 }
 
 pub struct ConsoleUi {
@@ -54,7 +63,7 @@ impl Ui for ConsoleUi {
             return;
         }
         let end = if done >= total { "\n" } else { "" };
-        eprint!("\r  {label}: {pct:>3}% of {:.2} GB{end}", total as f64 / 1e9);
+        eprint!("\r  {label}: {pct:>3}% of {}{end}", size_text(total));
         let _ = std::io::stderr().flush();
     }
 }
@@ -68,4 +77,15 @@ impl Ui for QuietUi {
         false
     }
     fn progress(&self, _: &str, _: u64, _: u64) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::size_text;
+
+    #[test]
+    fn small_files_are_not_shown_as_zero_gigabytes() {
+        assert_eq!(size_text(3_521_000_000), "3.52 GB");
+        assert_eq!(size_text(61_200_000), "61 MB");
+    }
 }
