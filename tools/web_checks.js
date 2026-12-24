@@ -392,9 +392,12 @@ const CHECKS = {
     const c = await (await p.$("#spectrum")).boundingBox(), X = (t) => c.x + 58 + t / 120 * (c.width - 58);
     await p.mouse.move(X(24), c.y + 60); await p.mouse.down(); await p.mouse.move(X(27), c.y + 60); await p.mouse.move(X(30), c.y + 60); await p.mouse.up();
     assert.match(await p.textContent("#part-note"), /^0:(29|30) to 1:3[56]\./);
+    // The end edge again, without dragging.
+    await p.evaluate(() => globalThis.dopplerprint.player.seek(90)); await p.click('#part-set button:has-text("End")');
+    assert.match(await p.textContent("#part-note"), /to 1:30\./);
     await p.click("#submit"); await p.waitForFunction(() => location.hash.startsWith("#job"));
     assert.match(sent.form.start, /^2026-09-08T09:23:(49|50|51)-04:00$/); assert.equal(sent.name, "walk (part).wav");
-    const seconds = sent.wav.readUInt32LE(40) / 96000; assert.ok(Math.abs(seconds - 66) < 1.5, `${seconds} s`); assert.equal(sent.wav.toString("latin1", 0, 4), "RIFF");
+    const seconds = sent.wav.readUInt32LE(40) / 96000; assert.ok(Math.abs(seconds - 60) < 1.5, `${seconds} s`); assert.equal(sent.wav.toString("latin1", 0, 4), "RIFF");
     let loud = 0; for (let i = 44; i < sent.wav.length - 1; i += 1000) loud = Math.max(loud, Math.abs(sent.wav.readInt16LE(i & ~1))); assert.ok(loud > 100, "the part is silent");
     assert.deepEqual(p.problems, []);
   },
