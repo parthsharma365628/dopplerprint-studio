@@ -340,3 +340,9 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   already records with an exact start and a kept spot, so what is missing is knowing when to press the button. The page will
   say which propeller planes should pass in the next minutes, only while the person has asked it to. How often that comes true
   is measured on logged traffic first. No notifications, no following of a chosen aircraft.
+- 2026-12-25 05:20 IST, FEAT-20261225-02: `DONE` as the smaller slice, in `d700df8`. "Is a plane coming?" beside "Record here" names
+  propeller planes and helicopters that will pass within 2.5 km in the next 5 minutes, and says when to start recording. Checked on
+  logged traffic: of forecasts 1 to 2 minutes ahead 83 % came that near, 2 to 3 minutes 76 %, 3 to 5 minutes 50 % (worded as
+  "may"). See `docs/research/live_passes_2026-12-25.md`. Proof: `app::live::tests`, `asking_for_planes_needs_json_and_a_place` and the
+  web check "FEAT-20261225-02". **Not tried against the live service**, which can't be reached from here; that needs one press
+  of the button on a computer with normal internet access.
