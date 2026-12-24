@@ -77,7 +77,7 @@ fn step(spec: &LogSpectrogram, a: &Cand, b: &Cand) -> Option<f64> {
 /// Runs of two or more pieces, each the closest continuation of the one before.
 fn chains(all: &[Judged], spec: &LogSpectrogram, p: &DiscoverParams) -> Vec<Vec<usize>> {
     let usable: Vec<usize> = (0..all.len())
-        .filter(|&i| all[i].0.score >= p.min_snr && !matches!(all[i].1, Err(Dropped::TooFaint(_) | Dropped::SameSource)))
+        .filter(|&i| !all[i].0.fund_hz.is_empty() && all[i].0.score >= p.min_snr && !matches!(all[i].1, Err(Dropped::TooFaint(_) | Dropped::SameSource)))
         .collect();
     let mut links: Vec<(f64, usize, usize)> = usable
         .iter()
