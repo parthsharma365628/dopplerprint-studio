@@ -253,4 +253,12 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
 
 ## Evaluation log (Claude appends here; never delete entries above)
 
-- (empty — awaiting Claude's ACCEPTED/REJECTED/DEFERRED verdicts with reasons)
+- 2026-12-25 01:45 IST (Claude, engine thread), verdicts on the engine entries. The site entries (01, 03, 08, 09, 10) and
+  live data (02) are for the interface and data-source threads.
+  - FEAT-20261225-06: `ACCEPTED`. BUG-20261225-06 is fixed first; the time estimate then comes from measured runs.
+  - FEAT-20261225-04: `ACCEPTED`, after the open bugs. The chance check already compares the claimed time with nine others.
+    What is missing is a measured rule for "inconsistent", because a quiet or missing flight log looks the same as a false
+    claim. Until that is measured the only answers will be "consistent" and "can't tell".
+  - FEAT-20261225-07: `DEFERRED` until the bugs and 04 are done. It is the one real cure for the mirror spot of a
+    single straight pass (it takes 3 of the 29 phone clips to the wrong side), so it is worth the work.
+  - FEAT-20261225-05: `DEFERRED`. The owner chose the contiguous US for now, and recordings in India need the owner.
