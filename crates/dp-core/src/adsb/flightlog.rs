@@ -144,6 +144,10 @@ fn xml(bytes: &[u8]) -> Result<(Option<String>, Vec<Fix>)> {
         match r.read_event_into(&mut buf).context("the file is not well-formed XML")? {
             Event::Start(e) => {
                 text.clear();
+                if e.local_name().as_ref() == b"Track" {
+                    // Times and places pair up within one track only; a placemark can have times of its own.
+                    (times, coords) = (Vec::new(), Vec::new());
+                }
                 if e.local_name().as_ref() == b"trkpt" {
                     let get = |k: &str| e.try_get_attribute(k).ok().flatten().and_then(|a| std::str::from_utf8(&a.value).ok()?.trim().parse().ok());
                     (at, ele, time) = (get("lat").zip(get("lon")), None, None);
@@ -163,6 +167,10 @@ fn xml(bytes: &[u8]) -> Result<(Option<String>, Vec<Fix>)> {
                     }
                     b"when" => times.push(when(s)),
                     b"coord" => coords.push(s.split_whitespace().map(|v| v.parse().ok()).collect::<Option<Vec<f64>>>().filter(|v| v.len() == 3)),
+                    b"Track" if times.len() == coords.len() => fixes.extend(
+                        times.drain(..).zip(coords.drain(..)).filter_map(|(t, c)| c.zip(t).map(|(c, t)| Fix { t, lat: c[1], lon: c[0], alt_m: c[2] })),
+                    ),
+                    b"Track" => bail!("a track in this KML has {} times for {} places, so they can't be paired", times.len(), coords.len()),
                     b"coordinates" => lines = true,
                     _ => {}
                 }
@@ -172,9 +180,6 @@ fn xml(bytes: &[u8]) -> Result<(Option<String>, Vec<Fix>)> {
             _ => {}
         }
         buf.clear();
-    }
-    if !times.is_empty() && times.len() == coords.len() {
-        fixes.extend(times.into_iter().zip(coords).filter_map(|(t, c)| c.zip(t).map(|(c, t)| Fix { t, lat: c[1], lon: c[0], alt_m: c[2] })));
     }
     if fixes.is_empty() && lines {
         bail!("this KML draws the path without times, so it can't be matched to a recording; export a track with times (gx:Track) or a CSV");
@@ -287,6 +292,13 @@ mod tests {
     }
 
     #[test]
+    fn kml_times_outside_a_track_are_left_alone() {
+        let track = |s: u32, lat: f64| format!("<Track><when>2026-09-08T13:15:0{s}Z</when><when>2026-09-08T13:15:0{}Z</when><coord>-83.2 {lat} 500</coord><coord>-83.2 {} 500</coord></Track>", s + 2, lat + 0.001);
+        let kml = format!("<kml><TimeStamp><when>2026-09-08T10:00:00Z</when></TimeStamp>{}{}</kml>", track(0, 40.5), track(4, 40.502));
+        assert_eq!(read(kml.as_bytes(), "a.kml", 0).unwrap().tracks[0].points.len(), 4);
+    }
+
+    #[test]
     fn says_what_is_wrong() {
         let err = |s: &str| read(s.as_bytes(), "a.csv", 0).unwrap_err().to_string();
         assert!(err("time,lat,lon,altitude\n1788873300,40,-83,1000\n").contains("feet or metres"));
@@ -294,6 +306,7 @@ mod tests {
         assert!(err("<kml><LineString><coordinates>1,2,3</coordinates></LineString></kml>").contains("without times"));
         assert!(err("time,lat,lon,alt_ft\n1788873300,40,-83,1000\n1788873900,40.1,-83,1000\n").contains("60 s apart"));
         assert!(err("time,icao24,lat,lon,alt_ft\n1788873300,a00001,40,-83,1000\n1788873301,a00002,40.1,-83,1000\n").contains("more than one aircraft"));
+        assert!(err("<kml><Track><when>2026-09-08T13:15:00Z</when></Track></kml>").contains("can't be paired"));
         assert!(err("{\"a\":1}").contains("not a readsb"));
     }
 

@@ -206,7 +206,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   (Phase 1+) without PARTH's go-ahead after seeing synthetic results.
 
 ### FEAT-20261225-08 — Privacy audit before sharing ("does my clip leak my location?")
-- Status: PROPOSED
+- Status: DEFERRED
 - Necessity: OPTIONAL (note: earwitness already does audit mode incl. thunder;
   differentiate or defer)
 - Problem/user: creators post clips without knowing a flyover can locate them.
@@ -219,6 +219,10 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
 - Dependencies/licence/legal: own recordings only; local processing; no upload.
 - Acceptance test: locatable fixture warns, no-plane fixture clears, advice
   matches verdict; no exact coordinates shown without explicit opt-in.
+- Verdict 2026-12-25 05:25 IST (Claude, flight data): DEFERRED. A normal search of one's own clip already says whether it can be
+  located, and earwitness does the audit. The new part would be an "all clear", and that can't be promised: "don't know"
+  here only means this engine, with this flight data, found nothing it trusts. Worth another look as one line of advice
+  under a found result.
 
 ### FEAT-20261225-09 — Demo/onboarding: 3-minute story + guided first run
 - Status: ACCEPTED
