@@ -314,6 +314,11 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   times are refused unless the caller vouches for the clocks. Height can't be told beyond about four heights aside, nor
   with two microphones when the track runs along the line through them. Through the app's own note tracker on rendered
   sound, 39 of 40 passes with three microphones were placed, all within 21 m.
+- 2026-12-25 04:35 IST, FEAT-20261225-07 Phase 0: measured again on fresh passes after `a45ff55` (BUG-20261225-50 to 54), 250
+  per row, 16,000 in all. Ordinary, 3 microphones: 100 % placed, 8 / 22 m, height 4 / 17 m (given for 77 %). 2 microphones:
+  73 %, always with a mirror image, 12 / 46 m on the right side. With one microphone on another aircraft, 3 microphones without
+  arrival times answered 1 % wrongly (none before), so "never a confident wrong track" holds only for 3 with arrival times.
+  Through the note tracker 37 of 40 were placed, all within 19 m. The table above is the first set; the note has the new one.
 - 2026-12-25 03:41 IST, FEAT-20261225-03: `DONE` as the smaller slice accepted above, in the commit that adds this line.
   Locate has "Record here", with the start filled in from the clock, and can remember the true spot to show it beside the
   answer. The browser's own recorder is used, so no outside code was needed. Proof: `node tools/web_checks.js "Record
