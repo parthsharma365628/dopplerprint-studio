@@ -112,6 +112,16 @@ Calibration and its limits: docs/research/calibration_2026-11-03.md. The JSON al
 heuristic on the score gap to the next distinct spot (z units: **high** ≥ 6, **medium** ≥ 2, **low** below);
 it is not a probability.
 
+<a id="claim"></a>**Checking a claim.** `--claim "Livermore, CA"` (or coordinates) asks whether the recording fits where someone says
+it was made, at the time given with `--start`. The answer is one of three:
+
+- **consistent**: a trusted match has the claimed area in its 90% region. It doesn't prove the claim; nothing speaks against it.
+- **doesn't fit**: a trusted match lies 5 km or more outside the claimed area.
+- **can't tell**: anything else. No match is never taken as a false claim, because planes can be missing from the flight log.
+
+Coordinates are taken as exact to 250 m and a place name to 5 km; write `lat,lon,radius_km` to say otherwise. Without
+`--near`, the 10 km around the claimed place are searched. In the JSON this is `claim`.
+
 Files go to `./dopplerprint-results/<name>/` (`--out` to change):
 
 | File | Contents |
