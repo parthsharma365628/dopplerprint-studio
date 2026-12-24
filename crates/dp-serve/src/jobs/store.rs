@@ -24,6 +24,16 @@ pub struct JobForm {
     pub settings: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passes: Option<serde_json::Value>,
+    /// Flight logs from `POST /api/logs`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub logs: Vec<Log>,
+}
+
+/// A flight log of the user's own. Several searches can use one.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Log {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -113,6 +123,31 @@ impl Store {
         }
     }
 
+    /// Where a log is kept: apart from the recordings, under its own name, since that may be all that names the aircraft.
+    pub fn log(&self, l: &Log) -> Option<PathBuf> {
+        (valid_id(&l.id) && l.name == crate::upload::display_name(&l.name)).then(|| self.root.join("logs").join(&l.id).join(&l.name))
+    }
+
+    pub fn reserve_log(&self, name: String) -> Result<(Log, PathBuf)> {
+        let l = Log { id: new_id(), name };
+        let path = self.log(&l).context("naming the log")?;
+        std::fs::create_dir_all(path.parent().context("naming the log")?).context("creating the log's folder")?;
+        Ok((l, path))
+    }
+
+    /// Deletes logs that no recording uses and that are older than `age_s`, so that one just chosen stays.
+    pub fn drop_unused_logs(&self, age_s: u64) {
+        let used: Vec<String> = self.list(usize::MAX).into_iter().flat_map(|j| j.form.logs).map(|l| l.id).collect();
+        for e in std::fs::read_dir(self.root.join("logs")).into_iter().flatten().flatten() {
+            let Ok(id) = e.file_name().into_string() else { continue };
+            // Ids begin with the time they were made, in ms.
+            let made = id.get(..12).and_then(|t| u64::from_str_radix(t, 16).ok()).unwrap_or(0) / 1000;
+            if valid_id(&id) && !used.contains(&id) && made + age_s <= now() {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
+
     pub fn save(&self, job: &Job) -> Result<()> {
         let dir = self.dir(&job.id);
         let tmp = dir.join("job.json.tmp");
@@ -193,5 +228,26 @@ impl Store {
         let dir = self.dir(&job.id).canonicalize().ok()?;
         let path = dir.join(rel).canonicalize().ok()?;
         path.starts_with(&dir).then_some(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logs_no_recording_uses_are_dropped_after_a_while() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path()).unwrap();
+        let (l, path) = store.reserve_log("N1 track.kml".into()).unwrap();
+        std::fs::write(&path, "x").unwrap();
+        assert_eq!(store.log(&l), Some(path.clone()));
+        for (id, name) in [("../../../../etc-000000", "a"), (l.id.as_str(), "../a"), (l.id.as_str(), "")] {
+            assert_eq!(store.log(&Log { id: id.into(), name: name.into() }), None, "{id} {name}");
+        }
+        store.drop_unused_logs(3600);
+        assert!(path.is_file());
+        store.drop_unused_logs(0);
+        assert!(!path.exists());
     }
 }

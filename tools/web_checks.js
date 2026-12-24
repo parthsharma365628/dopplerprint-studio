@@ -153,6 +153,28 @@ const CHECKS = {
     assert.match(await p.innerText("#method-hint"), /double-check/);
   },
 
+  async "a flight log says what it holds, needs a place, is sent, and comes back when searching again"(b, base) {
+    const log = { id: "aaaaaaaaaaaa-000001", name: "mine.gpx" }, form = { start: null, tolerance_s: null, near: "40.4246, -83.2120", radius_km: null, engine: "geodoppler", logs: [log] };
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("needs_input", { form, files: {} }),
+      "POST /api/logs": (q) => (/bad/.test(q.headers()["x-filename"]) ? { status: 422, contentType: "application/json", body: '{"error":"the flight log can\'t be used: <b>no times</b>."}' } : { ...log, id: "aaaaaaaaaaaa-000002", holds: { aircraft: "N1<i>", from: 1788873325, to: 1788875125, positions: 1800 } }) });
+    await go(p, base, `again-${ID}`);
+    await p.waitForFunction(() => document.querySelector("#logs li"));
+    assert.match(await p.innerText("#logs"), /mine\.gpx/);
+    const put = (name) => p.setInputFiles("#log", { name, mimeType: "text/plain", buffer: Buffer.from("x") });
+    await put("mine.gpx");
+    await p.waitForFunction(() => document.querySelectorAll("#logs li").length === 2);
+    assert.match(await p.innerText("#logs"), /N1<i>, 2026-09-08 13:15 to 13:45 UTC, 1,800 positions/);
+    await put("bad.gpx");
+    await p.waitForFunction(() => /no times/.test(document.querySelector("#log-hint").textContent));
+    assert.match(await p.innerText("#log-hint"), /bad\.gpx: .*<b>no times/);
+    await p.click("#logs li button");
+    await p.fill("#near", "");
+    assert.match(await p.innerText("#log-hint"), /needs a place/);
+    await p.fill("#near", "40.4246, -83.2120");
+    const [sent] = await Promise.all([p.waitForRequest((r) => r.method() === "POST" && /\/api\/jobs/.test(r.url())), p.click("#submit")]);
+    assert.deepEqual(JSON.parse(sent.postData()).logs, [{ id: "aaaaaaaaaaaa-000002", name: "mine.gpx" }]);
+  },
+
   async "curves can be opened when a search failed or still needs something"(b, base) {
     for (const [status, then] of [["needs_input", /isn't downloaded yet/], ["error", /Search/]]) {
       const j = job(status, { files: {}, outcome: { status, message: "The flight data isn't downloaded yet.", needs: [], summary: {} } });

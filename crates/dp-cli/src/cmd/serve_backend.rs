@@ -50,6 +50,13 @@ impl LocateBackend for AppBackend {
         self.heard(audio, settings)?.fit(&points, draw["snap"].as_bool().unwrap_or(true))
     }
 
+    fn read_log(&self, path: &Path) -> anyhow::Result<Value> {
+        let l = app::own_log(path, 0)?;
+        let (a, b) = l.tracks.iter().fold((f64::MAX, f64::MIN), |s, t| (s.0.min(t.t_start()), s.1.max(t.t_end())));
+        let positions: usize = l.tracks.iter().map(|t| t.points.len()).sum();
+        Ok(serde_json::json!({ "aircraft": l.name, "from": a, "to": b, "positions": positions }))
+    }
+
     fn locate(&self, req: LocateRequest, page: &Link<'_>) -> anyhow::Result<LocateOutcome> {
         let app_req = app::LocateRequest {
             audio: req.audio.clone(),
@@ -59,6 +66,7 @@ impl LocateBackend for AppBackend {
             radius_km: req.options.radius_km,
             flights: req.options.flights.as_deref().map(str::parse).transpose().map_err(anyhow::Error::msg)?.unwrap_or_default(),
             engine: req.options.engine.as_deref().map(str::parse).transpose().map_err(anyhow::Error::msg)?.unwrap_or_default(),
+            flight_logs: req.options.flight_logs.clone(),
             cache: self.cache.clone(),
             out: Some(req.out_dir.clone()),
             config: self.config.clone(),

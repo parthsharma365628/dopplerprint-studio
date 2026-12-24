@@ -140,6 +140,21 @@ fn backend_errors_and_inconclusive_are_reported() {
 }
 
 #[test]
+fn flight_logs_are_kept_only_when_they_can_be_read() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let send = |headers: &[(&str, &str)], body: &[u8]| request(&h, "POST", "/api/logs", headers, body);
+    assert_eq!(send(&[], b"x").status, 400, "without the header another site could send it");
+    assert_eq!(send(&[("X-Filename", "a.gpx")], b"").status, 400);
+    assert_eq!(send(&[("X-Filename", "a.gpx")], b"x").status, 422, "the fake engine reads none");
+    let kept = std::fs::read_dir(tmp.path().join("logs")).unwrap().count();
+    assert_eq!((kept, job_dirs(tmp.path())), (0, 1), "only the empty folder for logs");
+    let form = |near: Value, id: &str| json!({ "start": START, "near": near, "logs": [{ "id": id, "name": "a.gpx" }] });
+    assert_eq!(upload(&h, "x.wav", form(Value::Null, "0123456789ab-cdef01"), WAV).status, 400, "no place");
+    h.stop();
+}
+
+#[test]
 fn bad_uploads_are_rejected_and_leave_nothing_behind() {
     let tmp = tempfile::tempdir().unwrap();
     let h = serve(tmp.path());

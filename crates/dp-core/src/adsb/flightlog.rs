@@ -38,8 +38,8 @@ pub struct FlightLog {
 
 /// `file` names the aircraft when the log doesn't. `nth` keeps logs without an ICAO address apart.
 pub fn read(bytes: &[u8], file: &str, nth: u32) -> Result<FlightLog> {
-    let stem = file.rsplit(['/', '\\']).next().unwrap_or(file);
-    let stem = stem.rsplit_once('.').map_or(stem, |s| s.0).to_string();
+    let file = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    let stem = file.rsplit_once('.').map_or(file, |s| s.0).to_string();
     let head = String::from_utf8_lossy(&bytes[..bytes.len().min(2000)]).trim_start_matches('\u{feff}').trim_start().to_string();
     let (name, icao, mut fixes) = if bytes.starts_with(&[0x1f, 0x8b]) || head.starts_with('{') {
         trace(bytes)?

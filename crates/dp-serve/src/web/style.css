@@ -65,6 +65,9 @@ nav a[aria-current] { background: var(--panel); color: var(--ink); }
 .file { color: var(--muted); overflow-wrap: anywhere; }
 .coords { white-space: nowrap; }
 .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.logs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.logs li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.logs:empty { display: none; }
 .hint, .quiet { color: var(--muted); font-size: 14px; }
 .error, .hint.error { color: var(--magenta); font-weight: 500; }
 .error:empty { display: none; }

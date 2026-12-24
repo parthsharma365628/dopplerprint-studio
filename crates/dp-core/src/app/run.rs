@@ -306,7 +306,8 @@ fn judge(rep: &mut Report, nationwide: bool) {
     }
 }
 
-fn own_log(path: &std::path::Path, nth: u32) -> Result<FlightLog> {
+/// Reads a log of the user's own; what is wrong with it comes back as `NeedsInput`.
+pub fn own_log(path: &std::path::Path, nth: u32) -> Result<FlightLog> {
     let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     flightlog::read(&bytes, &path.display().to_string(), nth).map_err(|e| NeedsInput(format!("the flight log can't be used: {e:#}.")).into())
 }
