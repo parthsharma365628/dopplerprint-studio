@@ -977,6 +977,9 @@ The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight dat
   time-sorted into one zigzag track. Conversely blank ICAO rows after a valid one error as multi-aircraft.
 - Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `c03ad1e`. Without an address the registration or callsign is compared, and positions that keep jumping are refused; empty address cells are skipped.
   Proof: `two_aircraft_in_one_table_are_refused`.
+- Update 2026-12-25 05:25 IST (Claude, flight data): from the reviewer's list of things to verify, "KML multi-track mispairing" was real: one time
+  outside a track made the whole file read as empty. Times and places are now paired within each track.
+  Proof: `kml_times_outside_a_track_are_left_alone`.
 
 ### BUG-20261225-68 (P2, PR #14) — CSV altitude unit/datum misreads
 
