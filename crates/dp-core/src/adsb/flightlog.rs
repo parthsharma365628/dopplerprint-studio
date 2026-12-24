@@ -167,7 +167,7 @@ fn table(bytes: &[u8]) -> Result<Parsed> {
     let text = String::from_utf8_lossy(bytes);
     let text = text.trim_start_matches('\u{feff}');
     let first = text.lines().next().unwrap_or("");
-    let delimiter = [b',', b';', b'\t'].into_iter().max_by_key(|d| first.bytes().filter(|b| b == d).count()).unwrap_or(b',');
+    let delimiter = (*b",;\t").into_iter().max_by_key(|d| first.bytes().filter(|b| b == d).count()).unwrap_or(b',');
     let mut r = csv::ReaderBuilder::new().delimiter(delimiter).flexible(true).trim(csv::Trim::All).from_reader(text.as_bytes());
     let head: Vec<String> = r.headers()?.iter().map(|h| h.to_lowercase()).collect();
     let find = |names: &[&str]| names.iter().find_map(|n| head.iter().position(|h| h == n || h.split(['(', '[', ' ']).next() == Some(n)));

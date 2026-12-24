@@ -106,6 +106,9 @@ fn line_brightness(spec: &Spec, p: &CvParams, t0: f64, t1: f64, h: f64) -> f64 {
 /// A flight (index in the catalogue) and when its closest sound arrived (UNIX s).
 type Hit = (u32, f64);
 
+/// A grid point with the flight that could explain each leading pass there.
+type Point = (Cell, Vec<Hit>);
+
 struct Ctx<'a> {
     spec: Spec,
     catalog: MemCatalog,
@@ -151,8 +154,8 @@ pub fn locate(
 
 impl Ctx<'_> {
     fn search(&self, cells: &[Cell], lead: &[usize], scored: &mut usize, seen: &mut dyn FnMut(usize, usize) -> bool) -> Option<Vec<Candidate>> {
-        let mut by_pair: BTreeMap<Vec<(u32, i64)>, Vec<(Cell, Vec<Hit>)>> = BTreeMap::new();
-        let found: Vec<Vec<(Cell, Vec<Hit>)>> = cells.par_iter().map(|&c| self.hits(c, lead).into_iter().map(|h| (c, h)).collect()).collect();
+        let mut by_pair: BTreeMap<Vec<(u32, i64)>, Vec<Point>> = BTreeMap::new();
+        let found: Vec<Vec<Point>> = cells.par_iter().map(|&c| self.hits(c, lead).into_iter().map(|h| (c, h)).collect()).collect();
         for (cell, hits) in found.into_iter().flatten() {
             let key = hits.iter().map(|h| (h.0, (h.1 / 600.0).round() as i64)).collect();
             by_pair.entry(key).or_default().push((cell, hits));
@@ -191,7 +194,7 @@ impl Ctx<'_> {
         Some(out)
     }
 
-    fn ranked(&self, points: Vec<(Cell, Vec<Hit>)>, lead: &[usize], how: Sweep) -> Vec<(Cell, Vec<Hit>, f64)> {
+    fn ranked(&self, points: Vec<Point>, lead: &[usize], how: Sweep) -> Vec<(Cell, Vec<Hit>, f64)> {
         let mut v: Vec<_> = points.into_par_iter().filter_map(|(c, hits)| self.score(c, &hits, lead, how).map(|s| (c, hits, s.score))).collect();
         v.sort_by(|a, b| b.2.total_cmp(&a.2));
         v
