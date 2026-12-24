@@ -114,6 +114,19 @@ const CHECKS = {
     assert.deepEqual([await p.inputValue("#start"), await p.inputValue("#tol"), await p.inputValue("#tz")], ["", "120", zone]);
   },
 
+  async "the flight data choice is sent only with a place, and comes back when searching again"(b, base) {
+    const again = job("needs_input", { form: { start: null, tolerance_s: null, near: "40.4246, -83.2120", radius_km: null, flights: "day" }, files: {} });
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: again });
+    await go(p, base, `again-${ID}`);
+    await p.waitForFunction(() => document.querySelector("#flights")?.value === "day");
+    await p.click("text=Advanced");
+    assert.match(await p.innerText("#flights-hint"), /3\.5 GB once/);
+    await p.selectOption("#flights", "area");
+    assert.match(await p.innerText("#flights-hint"), /0\.1 to 0\.6 GB/);
+    await p.fill("#near", "");
+    assert.match(await p.innerText("#flights-hint"), /whole country/);
+  },
+
   async "curves can be opened when a search failed or still needs something"(b, base) {
     for (const [status, then] of [["needs_input", /isn't downloaded yet/], ["error", /Search/]]) {
       const j = job(status, { files: {}, outcome: { status, message: "The flight data isn't downloaded yet.", needs: [], summary: {} } });

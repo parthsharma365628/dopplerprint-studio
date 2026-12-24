@@ -120,6 +120,8 @@ pub struct Report {
     pub files: Vec<String>,
     /// Look-elsewhere check (`app::decoy`); `None` when no decoy ADS-B was cached or no answer was found.
     pub decoy: Option<super::decoy::DecoyCheck>,
+    /// Where the flights came from; `None` when the run stopped before needing any.
+    pub flights: Option<super::flights::Info>,
 }
 
 impl Report {
@@ -150,6 +152,7 @@ impl Report {
             runtime_s: 0.0,
             files: Vec::new(),
             decoy: None,
+            flights: None,
         }
     }
 

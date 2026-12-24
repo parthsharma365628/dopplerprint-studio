@@ -35,7 +35,7 @@ fn run_job(store: &Store, queue: &Queue, backend: &dyn LocateBackend, mut job: J
         start: job.form.start.clone(),
         tolerance_s: job.form.tolerance_s,
         near: job.form.near.clone(),
-        options: LocateOptions { radius_km: job.form.radius_km, settings: job.form.settings.clone(), passes: job.form.passes.clone() },
+        options: LocateOptions { radius_km: job.form.radius_km, flights: job.form.flights.clone(), settings: job.form.settings.clone(), passes: job.form.passes.clone() },
     };
     let cell = RefCell::new(job);
     let on_progress = |p: Progress| {

@@ -5,8 +5,6 @@
 
 use anyhow::Result;
 
-use super::cache::Cache;
-use super::fetch::dates_between;
 use super::when::StartPrior;
 
 /// Minimum first shift (s); it also clears the whole start window plus the recording.
@@ -90,15 +88,15 @@ impl DecoyCheck {
     }
 }
 
-/// Up to `n` shifts, nearest first and alternating sides, whose ADS-B days are already cached; decoys never
-/// trigger a download.
-pub fn shifts(prior: &StartPrior, duration_s: f64, window: (f64, f64), cache: &Cache, n: usize) -> Vec<f64> {
+/// Up to `n` shifts, nearest first and alternating sides, for whose shifted window `covered` holds: decoys never
+/// trigger a download of another day.
+pub fn shifts(prior: &StartPrior, duration_s: f64, window: (f64, f64), covered: &dyn Fn((f64, f64)) -> bool, n: usize) -> Vec<f64> {
     let width = prior.hi - prior.lo;
     let first = (width + duration_s + EXTRA_SHIFT_S).max(MIN_SHIFT_S);
     let step = width.max(MIN_STEP_S);
     (0..2 * n)
         .flat_map(|k| [-1.0, 1.0].map(|sign| sign * (first + k as f64 * step)))
-        .filter(|&d| dates_between(window.0 + d, window.1 + d).iter().all(|day| cache.has_day(day)))
+        .filter(|&d| covered((window.0 + d, window.1 + d)))
         .take(n)
         .collect()
 }

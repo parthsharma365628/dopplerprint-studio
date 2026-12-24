@@ -15,6 +15,27 @@ A full CONUS adsb.lol day ingests in ~30–40 s at ~2.4 GB peak RSS and takes ~1
 - Type DB: `--typedb DIR` or `$DP_TYPEDB`, else `./data/typedb`, with tar1090-db `icao_aircraft_types.js[on]` and
   `aircraft.csv[.gz]`. Without one every engine is `Unknown`.
 
+## One area instead of a day (`app::flights`, `adsb::partial`, `adsb::heatmap`)
+
+A day is one uncompressed tar on GitHub, split into 2 GB parts that can be read by byte range. It holds
+`heatmap/NN.bin.ttf`, the position of every aircraft each 10 s for one half hour (~18 MB each), and
+`traces/<last two hex digits>/trace_full_<id>.json`, ~60,000 files, each directory one contiguous ~10 MB run, in no
+useful order. To get one area:
+
+1. Walk the tar headers of the 48 heatmaps and read those for the start window and the chance check's other times.
+2. Collect the aircraft seen airborne below 9.6 km within 8 km of the area (search radius plus 15 km) in those times.
+3. Read a tar header every 6 MB to learn where each directory is (~40 MB, kept in `layout.json`).
+4. Walk only the directories that hold a wanted aircraft, 16 kB at a time, and read those files whole.
+5. Ingest them as usual into `<cache>/adsb/area/store`. `raw/<date>/spans.json` records which box and times are
+   complete; a later search inside them downloads nothing, and one nearby fetches only new aircraft.
+
+If the main adsb.lol server (`prod`) published no archive for a day, its second one (`staging`) is used.
+
+Measured on 20 December 2026 against the whole day: 1,440 of 1,441 flights in 8 places were there (the missing one was
+listed at 10 m, on the ground), and 20 whole searches gave
+identical results. Details:
+[research/flight_sources_2026-12-25.md](research/flight_sources_2026-12-25.md).
+
 ## Pipeline (`adsb::ingest`, `adsb::finalize`)
 
 Tar reader thread → rayon per-trace parse/clean → single writer spilling rows into buckets → finalize sorts and
@@ -39,7 +60,9 @@ writes each bucket on `finalize_threads` workers. Peak memory ≈ threads × lar
    - 0 `Geometric`: WGS84 ellipsoidal (slot 10, or slot 3 when flag bit 8 is set).
    - 1 `BaroOffset`: baro + the aircraft's own interpolated geom−baro offset (nearest sample ≤ 600 s away).
    - 3 `BaroNeighbour`: baro + the mean geom−baro offset of other aircraft in the same (hour, 1° cell, 2000 ft
-     baro band), needing ≥ 2 contributing aircraft. Applied at finalize to rows that would otherwise be `Baro`
+     baro band), needing ≥ 2 contributing aircraft, else of whoever was in the 3×3 cells around it. Against aircraft
+     that do report it (20 Dec 2026, below 10,000 ft) the error is 8 m median and 25 m at p90 in a full bin, 11 and
+     29 m when borrowed, and 46 and 122 m with no correction. Applied at finalize to rows that would otherwise be `Baro`
      (mostly TIS-B / MLAT aircraft that never report geometric altitude).
    - 2 `Baro`: pressure altitude only. Never treat it as a height.
 

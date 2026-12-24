@@ -42,6 +42,7 @@ pub struct Fixture {
     /// UNIX start of the recording.
     pub start: f64,
     /// Every closest approach heard (seconds into the recording).
+    #[allow(dead_code, reason = "dp-cli has no use for it")]
     pub closest_s: Vec<f64>,
 }
 

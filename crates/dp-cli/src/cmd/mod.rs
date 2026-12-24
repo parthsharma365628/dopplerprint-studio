@@ -2,6 +2,7 @@ pub mod calibrate;
 pub mod compare;
 pub mod discover;
 pub mod eval;
+pub mod flights;
 pub mod hum;
 pub mod ingest;
 pub mod locate;
