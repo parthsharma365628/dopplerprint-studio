@@ -44,10 +44,10 @@ export function still(map, words, name) {
 export const canFilm = () => typeof MediaRecorder !== "undefined" && !!HTMLCanvasElement.prototype.captureStream;
 
 /** Films until the returned function is called. The recording's own sound goes with it where the browser allows. */
-export function film(map, words, name, audio) {
+export function film(map, words, name, sound) {
   const cv = h("canvas"), draw = () => compose(cv, map, words());
   draw();
-  const stream = cv.captureStream(30), sound = audio?.captureStream?.() || audio?.mozCaptureStream?.();
+  const stream = cv.captureStream(30);
   sound?.getAudioTracks().forEach((t) => stream.addTrack(t));
   const type = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/webm;codecs=vp9,opus", "video/webm"].find((t) => MediaRecorder.isTypeSupported(t));
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8e6 }), parts = [];

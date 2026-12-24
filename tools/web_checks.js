@@ -380,6 +380,50 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "Locate can use only part of a recording, with the start time moved along"(b, base) {
+    let sent;
+    const p = await open(b, base, { "POST /api/jobs": (q) => { sent = { form: JSON.parse(decodeURIComponent(q.headers()["x-locate"])), name: decodeURIComponent(q.headers()["x-filename"]), wav: q.postDataBuffer() }; return { status: 202, json: job("inconclusive", { files: {} }) }; }, [`GET /api/jobs/${ID}`]: job("inconclusive", { files: {} }) });
+    await go(p, base, "new");
+    await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    await p.check("#part-on"); await p.click("#submit");
+    assert.match(await p.textContent("#form-error"), /start time of the whole recording/);
+    await p.fill("#start", "2026-09-08T09:23:20"); await p.selectOption("#tz", "America/New_York");
+    // Drag the left edge from 0:24 to 0:30 of the 2:00.
+    const c = await (await p.$("#spectrum")).boundingBox(), X = (t) => c.x + 58 + t / 120 * (c.width - 58);
+    await p.mouse.move(X(24), c.y + 60); await p.mouse.down(); await p.mouse.move(X(27), c.y + 60); await p.mouse.move(X(30), c.y + 60); await p.mouse.up();
+    assert.match(await p.textContent("#part-note"), /^0:(29|30) to 1:3[56]\./);
+    await p.click("#submit"); await p.waitForFunction(() => location.hash.startsWith("#job"));
+    assert.match(sent.form.start, /^2026-09-08T09:23:(49|50|51)-04:00$/); assert.equal(sent.name, "walk (part).wav");
+    const seconds = sent.wav.readUInt32LE(40) / 96000; assert.ok(Math.abs(seconds - 66) < 1.5, `${seconds} s`); assert.equal(sent.wav.toString("latin1", 0, 4), "RIFF");
+    let loud = 0; for (let i = 44; i < sent.wav.length - 1; i += 1000) loud = Math.max(loud, Math.abs(sent.wav.readInt16LE(i & ~1))); assert.ok(loud > 100, "the part is silent");
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "Engine only follows the note, and can be turned off"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#only:not([hidden])");
+    await p.click("#only"); await p.click("#play"); await sleep(700);
+    const notes = () => p.evaluate(() => { const { player } = globalThis.dopplerprint; return { t: player.t, f: player.bands.slice(0, 2).map((x) => x[0].frequency.value), dry: player.dry.gain.value, tone: player.tone(player.t) }; });
+    const n = await notes();
+    assert.ok(n.t > 0.2 && n.dry === 0); assert.ok(Math.abs(n.f[0] - n.tone) < 1 && Math.abs(n.f[1] - 2 * n.tone) < 2, JSON.stringify(n)); assert.ok(n.tone > 75 && n.tone < 105, `lowest note ${n.tone}`);
+    await p.click("#only"); assert.equal((await notes()).dry, 1);
+    await p.click('nav a:has-text("Locate")'); await p.waitForSelector("#only", { state: "hidden", timeout: 5000 });
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "A result lists the other searches of the same recording, and says when they disagree"(b, base) {
+    const at = (lat, lon) => ({ status: "found", message: "", needs: [], summary: { best: { lat, lon }, confidence: "high" } });
+    const d = sample("one-pass"), a = d.result.posterior?.answer || d.result.location;
+    const me = job("found", { source: "s", attempt: 2, outcome: at(a.lat, a.lon) }), first = { ...me, id: "aaaaaaaaaaaa-000001", attempt: 1, outcome: at(a.lat + 0.1, a.lon) };
+    const list = [me, first, { ...first, id: "aaaaaaaaaaaa-000002", source: "other" }, { ...first, id: "aaaaaaaaaaaa-000003", attempt: 3, outcome: job("inconclusive").outcome }];
+    const p = await open(b, base, { "GET /api/jobs": { jobs: list }, [`GET /api/jobs/${ID}`]: me, ...files(d) });
+    await go(p, base, `job-${ID}`); await p.waitForSelector("#others");
+    const rows = await p.$$eval("#others li", (x) => x.map((e) => e.innerText.replace(/\s+/g, " ")));
+    assert.equal(rows.length, 2); assert.match(rows[0], /^Search 3 .*Can't tell/); assert.match(rows[1], /^Search 1 .*11(\.\d)? km from this answer/);
+    assert.match(await p.textContent("#others .note"), /different places/);
+    assert.deepEqual(p.problems, []);
+  },
+
   async "The details can be hidden for a bigger map"(b, base) {
     const p = await open(b, base);
     await go(p, base, "example-one-pass"); await p.waitForSelector("#hud:not([hidden])");
