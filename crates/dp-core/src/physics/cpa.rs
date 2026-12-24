@@ -29,7 +29,7 @@ pub fn approaches(track: &Track, obs: Vec3, atm: &Atmosphere, reach_m: f64, (t0,
         .filter_map(|s| {
             let mut best = (f64::NAN, reach_m * reach_m);
             refine(&mut best, &pts[s], &pts[s + 1], obs);
-            best.0.is_finite().then(|| finish(track, best, obs, atm)).flatten()
+            (best.0 >= t0 && best.0 <= t1).then(|| finish(track, best, obs, atm)).flatten()
         })
         .collect()
 }
