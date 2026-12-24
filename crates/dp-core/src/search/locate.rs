@@ -13,10 +13,19 @@ impl EventSpec {
     /// Search bounds from a discovered event. The fit is of harmonic `ridge_harmonic`, so f0 is rescaled
     /// to the fundamental that the scorer's harmonic comb expects.
     pub fn from_event(e: &Event) -> Self {
+        let mut s = Self::straight(e);
+        if e.turns() {
+            s.window = span(&e.ridge.t);
+            s.tone = Some(super::path::tone(&e.ridge, e.ridge_harmonic.max(1) as f64 / base_harmonic(e)));
+        }
+        s
+    }
+
+    /// The same, always from the straight fit and the part of the ridge it describes.
+    pub fn straight(e: &Event) -> Self {
         // Score from the lowest detected harmonic: the comb's heavy h=1,2 teeth then land on real lines.
-        let base = e.harmonics.iter().copied().min().unwrap_or(1).max(1) as f64;
-        let h = e.ridge_harmonic.max(1) as f64 / base;
-        let window = e.ridge.t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &t| (a.min(t), b.max(t)));
+        let h = e.ridge_harmonic.max(1) as f64 / base_harmonic(e);
+        let window = e.fit_span.unwrap_or_else(|| span(&e.ridge.t));
         EventSpec {
             window,
             t_cpa_audio: e.fit.best.t_cpa_arrive,
@@ -25,8 +34,17 @@ impl EventSpec {
             f0_range: (e.fit.f0_range.0 / h, e.fit.f0_range.1 / h),
             t_cpa_halfwidth_s: 0.5 * (e.fit.t_cpa_range.1 - e.fit.t_cpa_range.0),
             kappa_range: e.fit.kappa_range,
+            tone: None,
         }
     }
+}
+
+fn base_harmonic(e: &Event) -> f64 {
+    e.harmonics.iter().copied().min().unwrap_or(1).max(1) as f64
+}
+
+fn span(t: &[f64]) -> (f64, f64) {
+    t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &t| (a.min(t), b.max(t)))
 }
 
 impl SearchResult {

@@ -62,7 +62,7 @@ fn layout_sweep_matches_strided_reference() {
         let offsets = (0..frames.len() + 2 * k_max)
             .map(|_| if rng.unit() < 0.1 { fixed::NONE } else { fixed::pos(rng.unit() * 30.0 - 15.0) })
             .collect();
-        let pr = Prepared { frames, offsets, emit: None, drift: Vec::new(), b0_start: b0, b0_start_fx: fixed::pos(b0), n_steps, norm: 7.5 };
+        let pr = Prepared { frames, offsets, emit: None, drift: Vec::new(), b0_start: b0, b0_start_fx: fixed::pos(b0), n_steps, norm: 7.5, wander: false };
         let mut acc = Vec::new();
         for k in 0..=2 * k_max {
             let got = sweep_one(&spec, &pr, None, k, &shifts, &mut acc, &p);

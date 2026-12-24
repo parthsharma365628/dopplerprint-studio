@@ -37,6 +37,10 @@ pub struct EventSpec {
     /// CPA curvature bounds κ = v²/d from the fit (`CvFit::kappa_range`); None = no constraint.
     #[serde(default)]
     pub kappa_range: Option<(f64, f64)>,
+    /// The traced tone as (audio s, log2 Hz), when the aircraft turned: flights are then matched against it along
+    /// their real path (`search::path`) and the straight-pass ranges above are ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Vec<[f64; 2]>>,
 }
 
 impl EventSpec {
@@ -113,6 +117,8 @@ impl AssocParams {
 pub struct Hypothesis {
     /// Track index per event; None = the event is unexplained.
     pub tracks: Vec<Option<usize>>,
+    /// `Admit::f0_range` per event.
+    pub f0_ranges: Vec<Option<(f64, f64)>>,
     /// UNIX = audio + clock.
     pub clock: f64,
     /// Audible flights no event is assigned to.
@@ -168,10 +174,36 @@ pub fn associate(
     p: &AssocParams,
     half_diag_m: f64,
 ) -> Vec<Hypothesis> {
+    let owner: Vec<usize> = (0..cpas.len()).collect();
+    associate_passes(events, &Passes { cpas, owner: &owner }, &vec![None; events.len()], duration_s, p, half_diag_m)
+}
+
+/// Every pass the nearby flights make: `owner[i]` is the flight of `cpas[i]`. A flight's nearest pass comes first, at
+/// its own index.
+pub struct Passes<'a> {
+    pub cpas: &'a [Option<Cpa>],
+    pub owner: &'a [usize],
+}
+
+/// `associate` with several passes per flight, and with the pairings of events matched along whole paths
+/// (`search::path`) given in `followed`.
+pub fn associate_passes(
+    events: &[EventSpec],
+    passes: &Passes<'_>,
+    followed: &[Option<Vec<(usize, Admit)>>],
+    duration_s: f64,
+    p: &AssocParams,
+    half_diag_m: f64,
+) -> Vec<Hypothesis> {
+    let Passes { cpas, owner } = *passes;
     let slack = p.soft.slack_m(half_diag_m);
     let options: Vec<Vec<Choice>> = events
         .iter()
-        .map(|e| {
+        .zip(followed)
+        .map(|(e, f)| {
+            if let Some(f) = f {
+                return f.iter().copied().map(Some).collect();
+            }
             let mut o: Vec<(usize, Admit)> = cpas
                 .iter()
                 .enumerate()
@@ -181,14 +213,14 @@ pub fn associate(
             o.into_iter().map(Some).collect()
         })
         .collect();
-    let mut out = cheapest(&options, false, p);
+    let mut out = cheapest(&options, owner, false, p);
     // Partial hypotheses get their own budget and cap, so full ones are exactly those of the default.
     if p.unexplained_cost.is_some() {
         let with_none: Vec<Vec<Choice>> = options.iter().map(|o| o.iter().copied().chain([None]).collect()).collect();
-        out.extend(cheapest(&with_none, true, p));
+        out.extend(cheapest(&with_none, owner, true, p));
     }
     for h in &mut out {
-        silence(cpas, h, duration_s, p);
+        silence(passes, h, duration_s, p);
     }
     out
 }
@@ -211,17 +243,26 @@ pub fn clock_window(events: &[EventSpec], p: &AssocParams, half_diag_m: f64) -> 
 type Choice = Option<(usize, Admit)>;
 
 /// The `max_hypotheses` cheapest (by gate cost) full (`partial` false) or partial hypotheses.
-fn cheapest(opts: &[Vec<Choice>], partial: bool, p: &AssocParams) -> Vec<Hypothesis> {
+fn cheapest(opts: &[Vec<Choice>], owner: &[usize], partial: bool, p: &AssocParams) -> Vec<Hypothesis> {
     let mut out = Vec::new();
     let mut stack = Vec::with_capacity(opts.len());
     let budget = p.max_hypotheses.saturating_mul(ENUM_FACTOR);
-    expand(opts, &mut stack, partial, p, budget, &mut out);
+    expand(opts, owner, &mut stack, partial, p, budget, &mut out);
     out.sort_by(|a, b| a.gate_cost.total_cmp(&b.gate_cost));
     out.truncate(p.max_hypotheses);
     out
 }
 
-fn expand(opts: &[Vec<Choice>], stack: &mut Vec<Choice>, partial: bool, p: &AssocParams, budget: usize, out: &mut Vec<Hypothesis>) {
+#[allow(clippy::too_many_arguments)]
+fn expand(
+    opts: &[Vec<Choice>],
+    owner: &[usize],
+    stack: &mut Vec<Choice>,
+    partial: bool,
+    p: &AssocParams,
+    budget: usize,
+    out: &mut Vec<Hypothesis>,
+) {
     if out.len() >= budget {
         return;
     }
@@ -234,19 +275,22 @@ fn expand(opts: &[Vec<Choice>], stack: &mut Vec<Choice>, partial: bool, p: &Asso
         let clock = stack.iter().flatten().map(|s| s.1.clock).sum::<f64>() / n as f64;
         let gate_cost = stack.iter().flatten().map(|s| s.1.cost_z).sum();
         let tracks = stack.iter().map(|s| s.map(|s| s.0)).collect();
-        out.push(Hypothesis { tracks, clock, unexplained: 0, gate_cost, silence_nats: 0.0 });
+        let f0_ranges = stack.iter().map(|s| s.and_then(|s| s.1.f0_range)).collect();
+        out.push(Hypothesis { tracks, f0_ranges, clock, unexplained: 0, gate_cost, silence_nats: 0.0 });
         return;
     }
+    // A tone matched along a flight's whole path leaves nothing of that flight for another event.
+    let whole = |s: &(usize, Admit), i: usize, a: &Admit| owner[s.0] == owner[i] && (s.1.f0_range.is_some() || a.f0_range.is_some());
     // A partial pass never walks into a full leaf.
     let only_none = partial && stack.len() + 1 == opts.len() && stack.iter().all(Option::is_some);
     for &c in &opts[stack.len()] {
         let fits = c.is_none_or(|(i, a)| {
             !only_none
-                && stack.iter().flatten().all(|s| s.0 != i && (s.1.clock - a.clock).abs() <= p.clock_tol_s + s.1.tau_s + a.tau_s)
+                && stack.iter().flatten().all(|s| s.0 != i && !whole(s, i, &a) && (s.1.clock - a.clock).abs() <= p.clock_tol_s + s.1.tau_s + a.tau_s)
         });
         if fits {
             stack.push(c);
-            expand(opts, stack, partial, p, budget, out);
+            expand(opts, owner, stack, partial, p, budget, out);
             stack.pop();
         }
     }
@@ -254,13 +298,15 @@ fn expand(opts: &[Vec<Choice>], stack: &mut Vec<Choice>, partial: bool, p: &Asso
 
 /// Sets the silence count and likelihood cost of `h`: audible flights whose CPA sound arrives during
 /// the recording and that no event is assigned to.
-fn silence(cpas: &[Option<Cpa>], h: &mut Hypothesis, duration_s: f64, p: &AssocParams) {
+fn silence(passes: &Passes<'_>, h: &mut Hypothesis, duration_s: f64, p: &AssocParams) {
+    let Passes { cpas, owner } = *passes;
     let (a, b) = (h.clock, h.clock + duration_s);
+    let heard: Vec<usize> = h.tracks.iter().flatten().map(|&i| owner[i]).collect();
     let s = &p.silence;
     let silent = cpas
         .iter()
         .enumerate()
-        .filter(|(i, _)| !h.tracks.contains(&Some(*i)))
+        .filter(|(i, _)| owner[*i] == *i && !heard.contains(i))
         .filter_map(|(_, c)| c.as_ref())
         .filter(|c| c.t_arrive >= a && c.t_arrive <= b && c.slant_m <= p.silence_range_m && s.counts(c));
     let (mut n, mut nats) = (0, 0.0);

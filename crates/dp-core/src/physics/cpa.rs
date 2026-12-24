@@ -19,6 +19,21 @@ pub fn closest_approach(track: &Track, obs: Vec3, atm: &Atmosphere) -> Option<Cp
     finish(track, best, obs, atm)
 }
 
+/// Every local closest approach within `reach_m` at which the track is between `t0` and `t1`: a circling aircraft goes
+/// by more than once, and any of its passes can be the one heard.
+pub fn approaches(track: &Track, obs: Vec3, atm: &Atmosphere, reach_m: f64, (t0, t1): (f64, f64)) -> Vec<Cpa> {
+    let pts = &track.points;
+    let from = pts.partition_point(|p| p.t < t0).saturating_sub(1);
+    let to = pts.partition_point(|p| p.t <= t1).min(pts.len().saturating_sub(1));
+    (from..to)
+        .filter_map(|s| {
+            let mut best = (f64::NAN, reach_m * reach_m);
+            refine(&mut best, &pts[s], &pts[s + 1], obs);
+            best.0.is_finite().then(|| finish(track, best, obs, atm)).flatten()
+        })
+        .collect()
+}
+
 /// `closest_approach` when its range is ≤ `reach2` (squared m), else `None`. `chunks` (in track order) may
 /// omit any chunk whose `curve_lb2` exceeds `reach2`. Chunks are skipped when their lower bound cannot beat
 /// the running best or `reach2`. Knots: best chunk first, then (lb2, index) order is preserved by a
