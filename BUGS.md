@@ -740,6 +740,125 @@ soften the claim (see BUG-20261225-24).
   under 0.5 km², and that the true spot lies in a cell of the 90% region. Proof: `locates_a_turning_flight` in
   `tests/app_locate.rs`.
 
+### BUG-20261225-42 (P2, PR #7) — Relief mending still erases legitimate ~0 m ground (residual BUG-20261225-12)
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at PR #7 head f2b7626
+- Where: crates/dp-serve/src/web/relief.js (mend())
+- Trigger: tile with a wild pixel, >90% non-zero, 1st percentile of non-zero land >120 m (e.g. 92% plateau at
+  1000 m + 8% sea/lake at 0 m + one ±32767 pixel).
+- Wrong result: every |v|<6 pixel marked bad, sea/lake filled to plateau height. Island/canyon checks do not
+  cover this branch.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `54d2982`. Zeros are taken out only as a patch that lies within 48
+  points of a fault, and only when zeros fill under 3% of the tile. In the two faulty public tiles looked at
+  (12/1101/1544 and 13/2203/3089) the largest such patch has 70 points of 65,536. Proof: the web check "broken
+  ground" keeps an 8% lake beside a 1,000 m plateau, with the wild point away from it and inside it. Left: a real
+  lake at sea level under 3% of a tile and beside a fault would still be filled.
+
+### BUG-20261225-43 (P2, PR #7) — Terrain landing retries can exhaust (residual BUG-20261225-11)
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at PR #7 head f2b7626
+- Where: crates/dp-serve/src/web/map.js (land(tries))
+- Trigger: keep map moving / origin off-screen >~20 s while tiles load, then stop.
+- Wrong result: retries end at tries=0, no further seek() fires once tiles are loaded, landed stays false,
+  heights stay sea-level-labelled with scene base 0 until navigation.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `54d2982`. The height is looked up again whenever the map comes to
+  rest without one. Proof: the web check "BUG-20261225-43" clears the retries, moves the map, and the ground is
+  found.
+
+### BUG-20261225-44 (P3, PR #7) — Trim cannot help oversize files
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at PR #7 head f2b7626
+- Where: crates/dp-serve/src/web/form.js (choose(), DECODE_MAX)
+- Wrong result: file over maxUpload is rejected with "Trim it…" but never stored/previewed, so the trim UI is
+  never offered; >80 MB gets spec=null → form.offer(false). The instructed action is impossible on the page.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `54d2982`. The page can't cut a file it can't decode, so the
+  message now says to cut it in an audio editor first. The upload limit is 1 GB by default, far above the 80 MB that
+  a page can decode. Wording only, no test.
+
+### BUG-20261225-45 (P3, PR #7) — Compare-searches warning missing when current search is not found
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at PR #7 head f2b7626
+- Where: crates/dp-serve/src/web/result.js (others())
+- Wrong result: disagreement (far) only computed against a found current spot; on a can't-tell search whose
+  two siblings found spots >1 km apart, both show "Located" with no warning/distances. Only newest 200 jobs
+  fetched, so older siblings silently absent despite docs saying "every search".
+- Update 2026-12-25 04:05 IST (Claude): fixed in `54d2982`. All searches are compared with each other, whatever this
+  one found, and older pages of the list are loaded until every search of the recording is in. Proof: the web check
+  "BUG-20261225-45 to 47", with 200 newer recordings in front.
+
+### BUG-20261225-46 (P3, PR #7) — Repaint race after navigation
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at PR #7 head f2b7626
+- Where: crates/dp-serve/src/web/app.js (finish())
+- Wrong result: api.jobs().then(...) unconditionally reassigns repaint over the captured previous closure
+  even after navigation; changing units afterwards can throw or repaint the old result over the current view.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `54d2982`. A late list is dropped once another page is open. Proof:
+  the same check, which then changes the units on the Locate page.
+
+### BUG-20261225-47 (P3, PR #7) — Engine-only tone uses unmatched/overlapping events
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at PR #7 head f2b7626
+- Where: crates/dp-serve/src/web/app.js (toneOf(events))
+- Wrong result: every event curve used, including unmatched; overlapping passes all have away()==0 so first
+  in geojson order wins. Can't-tell results still offer "Engine only" filtering to an unmatched curve.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `54d2982`. Only curves matched to a flight are followed, so "can't
+  tell" doesn't offer it. Of two passes at once, the one nearer its middle is followed. Proof: the same check for
+  "can't tell"; two overlapping passes have no test.
+
+### BUG-20261225-50 (P2, PR #11) — Any lag, even a self-lag, bypasses two-microphone clock check
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/src/array/solve.rs (locate())
+- Trigger: two curves, clocks seconds apart, clocks_checked: false, plus Lag { a: 0, b: 0, t: 0.0, lag_s: 0.0 }.
+- Wrong result: refusal gate only tests rec.lags.is_empty(); a self-lag (modelled lag zero, no clock information)
+  or any single non-overlapping/insufficient lag bypasses ClocksUnchecked, so unchecked-clock two-mic answers
+  (the documented nearly-all-wrong case) can be returned.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `a45ff55`. An arrival time must name two different microphones, and
+  it takes 10 of them over at least 27 s that both curves cover to count as a clock check. Proof:
+  `a_few_arrival_times_do_not_vouch_for_the_clocks` with 0, 1 and 5 real arrival times and clocks 5 s apart.
+
+### BUG-20261225-51 (P3, PR #11) — Public array inputs can panic instead of CantTell
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/src/array/model.rs (mic(), lag()), array/solve.rs (roughness())
+- Trigger: more curves than mic positions; lag a/b out of range; curve t longer than f_hz.
+- Wrong result: index panic instead of Outcome::CantTell; locate() validates only >=2 curves with >=20 points.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `a45ff55`. `Recording::fits_together` is checked first and gives
+  `CantTell(BadInput)`. Proof: `input_that_does_not_belong_together_is_refused`.
+
+### BUG-20261225-52 (P2, PR #11) — Covariance from stale Jacobian
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/src/array/lm.rs (minimise()), consumed by array/solve.rs (flight())
+- Wrong result: Fit.normal documented as JtJ at the solution but is JtJ at the pre-step point when the final
+  accepted step moves x (clearest: iterations=1); no recomputation after loop. Region/height/speed/heading SDs
+  can use stale geometry; impact unquantified, reported coverage mostly conservative.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `a45ff55`. The Jacobian is taken again at the solution. Proof:
+  `the_normal_matrix_belongs_to_the_solution`, after 1 and after 40 steps. All tables in the research note were
+  measured again with it.
+
+### BUG-20261225-53 (P3, PR #11) — Example "Wrong" metric does not match research-note definition
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/examples/plane_from_mics.rs (one(), summary)
+- Wrong result: counts Wrong from nearest alternative only (>500 m and outside its region); documented definition
+  requires every returned flight >500 m off with truth outside its region. A farther alternative whose region
+  contains truth still counts Wrong — Wrong column can overcount vs stated definition.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `a45ff55`. The example now counts a pass as wrong only when every
+  returned flight is over 500 m off and leaves the truth out, as the note says.
+
+### BUG-20261225-54 (P3, PR #11) — Two-aircraft control is weaker than claimed
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/src/array/simulate.rs (record())
+- Wrong result: mic j records only paths[j.min(len-1)]; with 2 paths/3 mics, mic0 hears aircraft 1 only, mics
+  1-2 aircraft 2 only — no mic hears a mixture, tracker never chooses between simultaneous tones. Research wording
+  "each heard by a different microphone" is inaccurate for 3 mics.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `a45ff55`. Right. The row is now called "one microphone hears
+  another aircraft" and the note is corrected. A new control lets every microphone hear both aircraft and follow the
+  nearer one from moment to moment; its numbers are in the note. Two tones mixed in one recording and traced by the
+  real tracker are still untested.
+
 ## Needs verification (new, 2026-12-25 01:35 IST, not counted as bugs)
 
 ### VERIFY-20261225-01 — False tone joins / greedy stealing

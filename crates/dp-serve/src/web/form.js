@@ -114,7 +114,7 @@ export class LocateForm extends EventTarget {
   choose(f) {
     this.error("");
     if (!f) return;
-    if (f.size > this.maxUpload) { this.error(`That file is ${size(f.size)} and the limit is ${size(this.maxUpload)}. Trim it to the part with aircraft.`); return; }
+    if (f.size > this.maxUpload) { this.error(`That file is ${size(f.size)} and the limit is ${size(this.maxUpload)}. A file this big can't be cut here. Cut out the part with aircraft in an audio editor, then choose that.`); return; }
     this.file = f; this.keep(null); this.offer(false); this.whole = false; $("spot-row").hidden = true; $("spot-on").checked = false; this.spot = null; this.show(f.name, size(f.size));
     this.saved(0);
     this.dispatchEvent(new CustomEvent("file", { detail: f }));
