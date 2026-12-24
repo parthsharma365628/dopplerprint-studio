@@ -232,11 +232,14 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
 /// Why there is nothing to search with; a silent or very short file gets its own explanation.
 fn no_passes(audio: &Audio) -> String {
     let secs = audio.duration_s();
+    // Rounded down, so that 14.96 s isn't called "15 s".
+    let long = if secs < 0.1 { "less than 0.1".into() } else { format!("only {}", (secs * 10.0).floor() / 10.0) };
     if audio.samples.iter().all(|v| v.abs() < SILENT) {
-        return "the recording is silent; check that it has sound and is the right file.".into();
+        let short = if secs < SHORT_S { format!(" and {long} s long") } else { String::new() };
+        return format!("the recording is silent{short}; check that it has sound and is the right file.");
     }
     if secs < SHORT_S {
-        return format!("the recording is only {secs:.0} s long; a flyby usually needs {SHORT_S:.0} s or more to hear the pitch drop.");
+        return format!("the recording is {long} s long; a flyby usually needs {SHORT_S:.0} s or more to hear the pitch drop.");
     }
     "no aircraft pass found in the audio; dopplerprint needs at least one propeller or helicopter tone that drops in pitch as it goes by.".into()
 }
