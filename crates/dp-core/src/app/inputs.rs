@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 
@@ -12,9 +13,9 @@ use super::geocode::geocode;
 use super::place::{Area, Near, area, missing_near, parse_near};
 use super::report::{Report, Status};
 use super::ui::Ui;
-use super::when::{DEFAULT_TOLERANCE_S, ParsedStart, StartPrior, missing_start, parse_start, parse_tolerance};
+use super::when::{DEFAULT_TOLERANCE_S, ParsedStart, StartPrior, fmt_utc, missing_start, parse_start, parse_tolerance};
 use super::{LocateRequest, NeedsInput};
-use crate::dem::Dem;
+use crate::dem::{Dem, DemFetchOptions, DemProgress, ensure_dem};
 
 pub enum Given {
     User(ParsedStart),
@@ -24,7 +25,16 @@ pub enum Given {
 /// `--start`, else the file's own timestamp, else ask.
 pub fn given_start(req: &LocateRequest) -> Result<Given, NeedsInput> {
     if let Some(s) = &req.start {
-        return parse_start(s).map(Given::User);
+        let p = parse_start(s)?;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(f64::INFINITY, |d| d.as_secs_f64());
+        if p.t > now + FUTURE_SLACK_S {
+            return Err(NeedsInput(format!(
+                "--start \"{}\" is {}, which is in the future; check the date and the UTC offset.",
+                s.trim(),
+                fmt_utc(p.t)
+            )));
+        }
+        return Ok(Given::User(p));
     }
     match recording_time(&req.audio) {
         FileTime::Found(t, what) => Ok(Given::File(t, what)),
@@ -87,11 +97,38 @@ pub fn resolve_area(req: &LocateRequest, cache: &Cache, ui: &dyn Ui) -> Result<A
     Ok(area(&near, label.as_deref(), req.radius_km)?)
 }
 
-/// `--dem`, else the first DEM in `<cache>/dem/` covering the area centre, else flat ground at the geoid.
-pub fn terrain(req: &LocateRequest, cache: &Cache, a: &Area) -> Result<(Option<Dem>, String)> {
+/// Most ground-height data fetched for one search (about 16 one-degree tiles).
+const MAX_DEM_BYTES: u64 = 1_000_000_000;
+
+/// How far ahead of this computer's clock a start time may be, in case that clock is slow.
+const FUTURE_SLACK_S: f64 = 600.0;
+
+/// Metres per degree of latitude.
+const M_PER_DEG: f64 = 111_000.0;
+
+/// `--dem`, else ground heights for the whole search area (cached, or downloaded unless offline), else the first
+/// DEM in `<cache>/dem/` covering the area centre, else flat ground at sea level.
+pub fn terrain(req: &LocateRequest, cache: &Cache, a: &Area, ui: &dyn Ui) -> Result<(Option<Dem>, String)> {
     if let Some(p) = &req.dem {
         return Ok((Some(Dem::open(p)?), format!("DEM {}", p.display())));
     }
+    let dlat = a.radius_km * 1000.0 / M_PER_DEG;
+    let dlon = dlat / a.lat.to_radians().cos();
+    let progress = |p: DemProgress<'_>| {
+        if let DemProgress::Download { file, done, total: Some(total) } = p {
+            ui.progress(&format!("ground heights {file}"), done, total);
+        }
+    };
+    let opts = DemFetchOptions {
+        offline: req.offline || !ui.may_download(),
+        max_download_bytes: MAX_DEM_BYTES,
+        progress: Some(&progress),
+        ..Default::default()
+    };
+    let err = match ensure_dem([a.lon - dlon, a.lat - dlat, a.lon + dlon, a.lat + dlat], &cache.root, &opts) {
+        Ok(d) => return Ok((Some(d), "ground heights from the 30 m elevation model".into())),
+        Err(e) => e,
+    };
     let mut found: Vec<_> = std::fs::read_dir(cache.dem_dir())
         .into_iter()
         .flatten()
@@ -106,7 +143,10 @@ pub fn terrain(req: &LocateRequest, cache: &Cache, a: &Area) -> Result<(Option<D
             return Ok((Some(d), format!("DEM {}", p.display())));
         }
     }
-    Ok((None, "flat ground at the local geoid height (no DEM in the cache)".into()))
+    if !req.offline {
+        ui.info(&format!("Could not get ground heights ({err:#})."));
+    }
+    Ok((None, "flat ground at sea level, because no ground heights were available; on high ground the location can be far off".into()))
 }
 
 /// Registrations for `icaos` from the cached tar1090-db registry (`ICAO;reg;type;...`), if present.

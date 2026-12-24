@@ -25,7 +25,7 @@ use std::path::PathBuf;
 
 pub use inputs::missing_fields;
 pub use report::{Report, Status};
-pub use ui::{ConsoleUi, QuietUi, Ui};
+pub use ui::{ConsoleUi, QuietUi, Ui, size_text};
 
 /// Something only the user can supply (a time, a place, consent to download). The message is one sentence
 /// saying what to add, with an example.

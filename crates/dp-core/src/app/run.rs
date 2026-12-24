@@ -34,6 +34,10 @@ use crate::track::Track;
 const TRACK_MARGIN_S: f64 = 900.0;
 /// Tracks loaded this far beyond the search radius (audibility plus margin).
 const TRACK_REACH_M: f64 = 15_000.0;
+/// Quieter than one step of 16-bit audio.
+const SILENT: f32 = 1.0 / 32768.0;
+/// Below this a recording without a pass is reported as too short.
+const SHORT_S: f64 = 15.0;
 /// Cruising jets never matter acoustically; lower jets are kept and flagged.
 const MAX_ALT_M: f64 = 9_000.0;
 
@@ -80,7 +84,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let Heard { audio, spec, .. } = heard;
     rep.events_found = events.len();
     if events.is_empty() {
-        return stop(rep, Code::NoPasses, "no aircraft pass found in the audio; dopplerprint needs at least one propeller or helicopter tone that drops in pitch as it goes by.");
+        return stop(rep, Code::NoPasses, &no_passes(&audio));
     }
     let events: Vec<Event> = match req.passes {
         Some(_) => events,
@@ -109,7 +113,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         return stop(rep, Code::NoFlights, &msg);
     }
 
-    let (dem, terrain_note) = terrain(req, &cache, &area)?;
+    let (dem, terrain_note) = terrain(req, &cache, &area, ui)?;
     rep.terrain = terrain_note;
     let mut p = search_params(&cfg, &prior, &area);
     let air = model_atmosphere(req, &cache, &area, dem.as_ref(), prior.nominal + 0.5 * rep.duration_s, p.atmosphere, ui);
@@ -214,6 +218,18 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         region: calibrated.as_ref().map(|c| (&c.1, c.2.as_slice())),
     };
     results::write(&dir, &inp)
+}
+
+/// Why there is nothing to search with; a silent or very short file gets its own explanation.
+fn no_passes(audio: &Audio) -> String {
+    let secs = audio.duration_s();
+    if audio.samples.iter().all(|v| v.abs() < SILENT) {
+        return "the recording is silent; check that it has sound and is the right file.".into();
+    }
+    if secs < SHORT_S {
+        return format!("the recording is only {secs:.0} s long; a flyby usually needs {SHORT_S:.0} s or more to hear the pitch drop.");
+    }
+    "no aircraft pass found in the audio; dopplerprint needs at least one propeller or helicopter tone that drops in pitch as it goes by.".into()
 }
 
 fn stop(rep: &mut Report, code: Code, msg: &str) -> Result<()> {
