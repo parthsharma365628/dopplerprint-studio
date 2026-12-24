@@ -90,6 +90,20 @@ const CHECKS = {
     }
   },
 
+  async "Advice before sharing fits the verdict and never repeats the place"(b, base) {
+    const d = sample("one-pass"), advice = async (status, r) => {
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job(status), ...files({ ...d, result: { ...d.result, ...r } }) });
+      await go(p, base, `job-${ID}`); await p.click("#sharing summary");
+      const t = await p.textContent("#sharing"); assert.deepEqual(p.problems, []); await p.close();
+      assert.doesNotMatch(t, /-?\d+\.\d{3}/, "no coordinates"); return t;
+    };
+    const none = { status: "inconclusive", location: null, posterior: null };
+    assert.match(await advice("found", {}), /gives its place away.*about.*without its sound/s);
+    assert.match(await advice("inconclusive", { ...none, events_found: 2 }), /doesn't make it safe.*without its sound/s);
+    const quiet = await advice("inconclusive", { ...none, events_found: 0 });
+    assert.match(quiet, /No aircraft was heard.*can be missed/); assert.doesNotMatch(quiet, /without its sound/);
+  },
+
   async "BUG-02 the wrong-hour example says how far the search got"(b, base) {
     const p = await open(b, base);
     await go(p, base, "example-wrong-hour");

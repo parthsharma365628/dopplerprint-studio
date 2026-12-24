@@ -206,7 +206,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   (Phase 1+) without PARTH's go-ahead after seeing synthetic results.
 
 ### FEAT-20261225-08 — Privacy audit before sharing ("does my clip leak my location?")
-- Status: PROPOSED
+- Status: DONE
 - Necessity: OPTIONAL (note: earwitness already does audit mode incl. thunder;
   differentiate or defer)
 - Problem/user: creators post clips without knowing a flyover can locate them.
@@ -341,3 +341,8 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   - New: `locate --flight-log FILE` searches the user's own GPX, KML, CSV or readsb log along with the public flights.
     In the site it is "Your own flight log" under Advanced. Proof: `searches_the_users_own_flight_log` and `adsb::flightlog::tests`. Tried on the KML of
     real clip N86LP_R01: 0.2 km from the truth.
+- 2026-12-25 04:55 IST, FEAT-20261225-08: `ACCEPTED` as a smaller slice and `DONE` in the commit that adds this line. A result
+  has "Before you share this recording": found means it gives its place away, can't tell is not called safe, no aircraft is
+  called nothing to go on, and each has matching advice. It repeats no coordinates, but the page around it shows them, since
+  finding the place is what the person asked for. A separate audit mode was left out, as earwitness has one. No outside code
+  was used. Proof: the web check "Advice before sharing".

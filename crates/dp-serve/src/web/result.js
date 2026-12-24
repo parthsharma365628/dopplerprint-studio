@@ -73,6 +73,18 @@ function considered(r, on) {
         : `It heard ${n(r.events_found, "possible aircraft pass", "possible aircraft passes")} and compared ${r.events_found === 1 ? "it" : "them"} with ${n(r.tracks_considered, "logged flight")}${r.cells_scored ? `, testing ${n(r.cells_scored, "spot")}` : ""}. No spot fitted well enough to become a candidate, so there is nothing to show on the map.`));
 }
 
+/** What the recording gives away about where it was made, for someone about to post it. Never repeats the place itself. */
+function sharing(r) {
+  const heard = r.events_found, found = r.status === "found", all = r.posterior?.area_km2;
+  const say = found ? `This recording gives its place away. Anyone who knows or guesses roughly when it was made could narrow it to ${all != null ? `about ${areaText(all)}` : "one spot"}, as this search did.`
+    : heard ? "Aircraft can be heard, but this search couldn't tell the place. That doesn't make it safe to post: a better start time, a rough place or another tool could still find it."
+      : "No aircraft was heard, so this method has nothing to go on. Faint ones can be missed, and other sounds, the picture or the file itself may still tell the place.";
+  return h("details", { id: "sharing" }, h("summary", {}, "Before you share this recording"), h("p", {}, say), heard > 0 && [
+    h("p", {}, "If the place should stay private:"),
+    h("ul", { className: "plain" }, ["Post it without its sound, or cut out every stretch with an aircraft. Then search the new file here to check.", "Leave out the date and time. A search needs those most.",
+      "Don't count on waiting. Flight logs are public and old ones stay available.", "Remove the details saved in the file. Phones often store the time, and sometimes the place."].map((t) => h("li", {}, t)))]);
+}
+
 function kml(name, r) {
   const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
   const [lon, lat] = answer(r);
@@ -156,6 +168,7 @@ export function resultPanel(cur, on) {
       h("p", {}, h("button", { type: "button", id: "swap", onclick: () => on.engine(next) }, `Search again with the ${METHOD[next]} engine`))],
     on.compare?.()));
   if (r) out.push(details(r));
+  if (job && r?.events_found != null && job.outcome?.status !== "error") out.push(sharing(r));
   if (job) {
     const f = job.files || {}, stem = job.file_name.replace(/\.[^.]+$/, "") || "result";
     const dl = (k, ext, text) => f[k] && h("a", { href: f[k], download: `${stem}.${ext}` }, text);
