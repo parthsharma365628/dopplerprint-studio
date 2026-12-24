@@ -22,6 +22,10 @@ pub struct Args {
     /// Flight data to download when the cache lacks it: auto (only flights nearby when --near is given), area or day.
     #[arg(long, value_name = "SOURCE", default_value = "auto")]
     pub flights: dp_core::app::flights::Source,
+    /// Check a claim: where someone says it was recorded, written as for --near. Says whether the recording fits that
+    /// place and --start, doesn't fit, or can't tell. Without --near, the 10 km around it are searched.
+    #[arg(long, value_name = "WHERE")]
+    pub claim: Option<String>,
     /// Start-time uncertainty, e.g. 90s or 10m (overrides "±..." in --start).
     #[arg(long, value_name = "DUR")]
     pub start_tolerance: Option<String>,
@@ -75,6 +79,7 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
         near: a.near,
         radius_km: a.radius,
         flights: a.flights,
+        claim: a.claim,
         cache: a.cache,
         out: a.out,
         dem: a.dem,

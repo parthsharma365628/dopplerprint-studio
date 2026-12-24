@@ -8,9 +8,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::Result;
 
 use super::cache::Cache;
+use super::claim;
 use super::filetime::{FileTime, recording_time};
 use super::geocode::geocode;
-use super::place::{Area, Near, area, missing_near, parse_near};
+use super::place::{Area, DEFAULT_RADIUS_KM, Near, area, missing_near, parse_near};
 use super::report::{Report, Status};
 use super::ui::Ui;
 use super::when::{DEFAULT_TOLERANCE_S, ParsedStart, StartPrior, fmt_utc, missing_start, parse_start, parse_tolerance};
@@ -82,19 +83,39 @@ pub fn start_prior(given: &Given, tolerance: Option<&str>, duration_s: f64) -> R
     })
 }
 
+/// The claimed place (`claim::judge`), if one was given; its radius is how exact the claim is.
+pub fn claimed(req: &LocateRequest, cache: &Cache, ui: &dyn Ui) -> Result<Option<Area>> {
+    let Some(s) = req.claim.as_deref() else { return Ok(None) };
+    let (near, label) = named(s, req, cache, ui)?;
+    let exact = match near {
+        Near::Point { radius_km: None, .. } => Some(if label.is_some() { claim::PLACE_KM } else { claim::POINT_KM }),
+        _ => None,
+    };
+    Ok(Some(area(&near, label.as_deref(), exact)?))
+}
+
+/// `--near`, or the surroundings of the claimed place.
 pub fn resolve_area(req: &LocateRequest, cache: &Cache, ui: &dyn Ui) -> Result<Area> {
-    let s = req.near.as_deref().ok_or_else(missing_near)?;
-    let (near, label) = match parse_near(s)? {
+    let Some(s) = req.near.as_deref() else {
+        let c = claimed(req, cache, ui)?.ok_or_else(missing_near)?;
+        let radius = req.radius_km.unwrap_or(c.radius_km.max(DEFAULT_RADIUS_KM));
+        return Ok(area(&Near::Point { lat: c.lat, lon: c.lon, radius_km: None }, Some(&c.label), Some(radius))?);
+    };
+    let (near, label) = named(s, req, cache, ui)?;
+    Ok(area(&near, label.as_deref(), req.radius_km)?)
+}
+
+/// A place as typed, looked up when it is a name, with what to call it.
+fn named(s: &str, req: &LocateRequest, cache: &Cache, ui: &dyn Ui) -> Result<(Near, Option<String>)> {
+    Ok(match parse_near(s)? {
         Near::Place(q) => {
             let p = geocode(&q, &cache.geocode_file(), req.offline)?;
             ui.info(&format!("{q}: {} ({:.4}, {:.4})", p.name, p.lat, p.lon));
-            (Near::Point { lat: p.lat, lon: p.lon, radius_km: None }, format!("{q} ({:.4}, {:.4})", p.lat, p.lon))
+            (Near::Point { lat: p.lat, lon: p.lon, radius_km: None }, Some(format!("{q} ({:.4}, {:.4})", p.lat, p.lon)))
         }
-        Near::BBox(b) => (Near::BBox(b), format!("the box {}", s.trim())),
-        p => (p, String::new()),
-    };
-    let label = if label.is_empty() { None } else { Some(label) };
-    Ok(area(&near, label.as_deref(), req.radius_km)?)
+        Near::BBox(b) => (Near::BBox(b), Some(format!("the box {}", s.trim()))),
+        p => (p, None),
+    })
 }
 
 /// Most ground-height data fetched for one search (about 16 one-degree tiles).

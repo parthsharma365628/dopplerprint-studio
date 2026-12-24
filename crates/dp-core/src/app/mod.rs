@@ -2,6 +2,7 @@
 //! The CLI and the Python package both call `locate`; flags and defaults are documented in docs/USAGE.md.
 
 pub mod cache;
+pub mod claim;
 pub mod decoy;
 pub mod fetch;
 pub mod filetime;
@@ -52,6 +53,8 @@ pub struct LocateRequest {
     pub radius_km: Option<f64>,
     /// Where flights come from when the cache doesn't have them.
     pub flights: flights::Source,
+    /// Where someone says it was recorded, written as `near`: the report then says whether the recording fits that.
+    pub claim: Option<String>,
     pub cache: Option<PathBuf>,
     /// Result directory (default ./dopplerprint-results/<audio stem>).
     pub out: Option<PathBuf>,
@@ -84,6 +87,7 @@ impl Default for LocateRequest {
             near: None,
             radius_km: None,
             flights: flights::Source::Auto,
+            claim: None,
             cache: None,
             out: None,
             dem: None,
