@@ -11,7 +11,7 @@ const text = (j) => [j.file_name, j.form.near, STATUS[statusOf(j)], when(j.creat
 
 const SHOW = [["all", "All", () => true], ["found", "Located", (j) => statusOf(j) === "found"], ["other", "Not located", (j) => j.state === "done" && statusOf(j) !== "found"], ["busy", "Running", (j) => j.state !== "done"]];
 
-/** `on` is {remove(job), show(jobs), point(job | null)}: `show` gets the jobs listed now, `point` the one under the pointer. */
+/** `on` is {remove(job), show(jobs), point(job | null), more(last job)}: `more` gives the next older recordings; `show` gets the jobs listed now, `point` the one under the pointer. */
 export function library(jobs, on, total) {
   let kind = "all", words = "";
   const list = h("ul", { className: "list jobs" }), none = h("p", { className: "hint", role: "status" });
@@ -33,7 +33,8 @@ export function library(jobs, on, total) {
   const tabs = h("div", { className: "seg", role: "group", "aria-label": "Which recordings" }, kinds.map(([k, t, test]) => h("button", { type: "button", "aria-pressed": String(k === kind), "data-show": k,
     onclick: (e) => { kind = k; for (const b of tabs.children) b.setAttribute("aria-pressed", b === e.currentTarget); draw(); } }, `${t} ${jobs.filter(test).length}`)));
   const out = [jobs.length > 3 && h("input", { type: "search", id: "find", placeholder: "Find by name, place or aircraft", "aria-label": "Find a recording", oninput: (e) => { words = e.target.value.trim().toLowerCase(); draw(); } }),
-    kinds.length > 2 && tabs, list, none, total > jobs.length && h("p", { className: "hint" }, `Showing the newest ${jobs.length} of ${total}.`)];
+    kinds.length > 2 && tabs, list, none, total > jobs.length && h("p", { className: "hint" }, `Showing and searching the newest ${jobs.length} of ${total}. `,
+      h("button", { type: "button", id: "older", onclick: async (e) => { e.target.disabled = true; try { await on.more(); } finally { e.target.disabled = false; } } }, "Load older ones"))];
   draw();
   return out;
 }

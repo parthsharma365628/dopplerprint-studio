@@ -128,12 +128,14 @@ export class ChartMap extends EventTarget {
     const land = (tries) => {
       const at = this.scene.origin;
       if (!at || !this.map.getTerrain() || !this.map.getSource("relief")) return;
-      // The spot's own height, or 0 once nothing more has come for two seconds for the part of the map that holds it.
-      const known = this.map.queryTerrainElevation(at) || (tries < 37 && !this.map.isMoving() && this.map.getBounds().contains(at) && this.map.isSourceLoaded("relief"));
+      // The spot's own height, or 0 once the map has drawn all it has for the part that holds it. Until then 0 means "not drawn yet".
+      const known = this.map.queryTerrainElevation(at) || (this.drawn && !this.torn && this.map.getBounds().contains(at) && this.map.isSourceLoaded("relief"));
       if (!known) { if (tries > 0) this.landing = setTimeout(land, 500, tries - 1); return; }
       this.landed = true; this.scene.set({}); this.dispatchEvent(new Event("land"));
     };
-    this.seek = () => { clearTimeout(this.landing); this.landing = setTimeout(land, 250, 40); };
+    this.map.on("idle", () => { this.drawn = true; });
+    this.map.on("error", (e) => { if (e.sourceId === "relief") this.torn = true; });
+    this.seek = () => { this.drawn = false; clearTimeout(this.landing); this.landing = setTimeout(land, 250, 40); };
     this.map.on("sourcedata", (e) => { if (e.sourceId === "relief" && e.tile) this.seek(); });
     // Taking hold of the map ends an automatic camera.
     for (const e of ["dragstart", "zoomstart", "rotatestart", "pitchstart"]) this.map.on(e, (x) => { if (x.originalEvent && this.camera !== "free") this.view("free", true); });
@@ -228,7 +230,7 @@ export class ChartMap extends EventTarget {
 
   /** The flights as the 3D view needs them. With `sea`, `ground` is sea level and not the real ground. `live` is the part of a matched flight that is in the recording: it gets a wall. */
   paths(origin, ground, flights, live, sea) {
-    this.landed = false; this.seek(); // heights known for the last place say nothing about this one
+    this.landed = this.torn = false; this.seek(); // heights known for the last place say nothing about this one
     this.scene.load({ origin, sea, paths: flights.flatMap(({ flight, hit }) => {
       const T = flight.times, sample = (from, to) => {
         const pts = [], a = Math.max(T[0], from), b = Math.min(T.at(-1), to), n = Math.max(1, Math.min(600, Math.ceil((b - a) / 2)));
