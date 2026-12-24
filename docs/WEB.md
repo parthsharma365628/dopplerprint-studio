@@ -18,7 +18,7 @@
 | Try a spot | Drag a pin to see the pitch a microphone there would have heard |
 | Measure | Distance from the answer to a known spot |
 | My recordings | Search and filter; every located recording is a dot on the map |
-| Use only part of it | On Locate: drag the two edges on the picture of the sound. The browser cuts the recording and moves the start time along, then uploads only that part |
+| Use only part of it | On Locate: drag the two edges on the picture of the sound. The browser cuts the recording and moves the start time along, then uploads only that part. See "Cutting a recording" below |
 | Engine only | Plays just the engine's traced note and its overtones, with other sounds filtered out |
 | Other searches | On a result: every search of the same recording, with a warning when their answers are over 1 km apart |
 | Save | The view as a picture, or the flyover as a film with its sound, both with the map credits |
@@ -110,6 +110,27 @@ node tools/web_e2e.js http://localhost:8077/ /tmp/samples/one-pass/recording.wav
 
 If the result format changes, rebuild the bundled examples with `python tools/web_samples.py /tmp/samples` (needs
 ffmpeg). They use a real logged flight (adsb.lol, ODbL) and simulated engine sound.
+
+## Cutting a recording
+
+Cutting into a pass loses evidence. The bundled one-pass recording (simulated sound on a real flight, 120 s, plane closest
+at 62 s) was searched whole and cut eight ways on 25 December 2026 and searched with the right time. This is one recording, so it shows the
+risk and doesn't measure how common it is.
+
+| Kept | Best spot from the truth | Share of the best spot | Confidence |
+|---|---|---|---|
+| 0 to 120 s (all) | 20 m | 81% | medium |
+| 5 to 115 s | 20 m | 76% | medium |
+| 10 to 110 s | 7 m | 70% | medium |
+| 15 to 105 s | 29 m | 64% | low |
+| 20 to 100 s | 250 m | 56% | low |
+| 24 to 120 s | 20 m | 64% | medium |
+| 0 to 96 s | 37 m | 66% | low |
+| 24 to 96 s | **1,555 m, wrong side of the path** | 51% | low |
+| 30 to 90 s | **1,638 m, wrong side of the path** | 53% | low |
+
+The 24 to 96 s part cut in the browser and by ffmpeg gave the same spots. Cut to 0 to 30 s, or given a start time an hour
+out, the engine said it can't tell. So the page asks to keep each plane from first to last, and starts with 90% kept.
 
 ## Bundled third-party files
 

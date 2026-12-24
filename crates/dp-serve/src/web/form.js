@@ -18,7 +18,7 @@ export class LocateForm extends EventTarget {
       h("fieldset", { id: "f-file" }, h("legend", {}, "Recording"),
         h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A")),
         h("input", { id: "file", type: "file", className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.m4a,.aac", onchange: (e) => this.choose(e.target.files[0]) }),
-        h("div", { id: "part-row", hidden: true }, h("label", { className: "check" }, h("input", { type: "checkbox", id: "part-on", onchange: (e) => this.part(e.target.checked ? "ask" : null) }), h("span", {}, "Use only part of it", h("small", { id: "part-note" }, "Smaller to upload, and leaves out sounds that confuse the search."))),
+        h("div", { id: "part-row", hidden: true }, h("label", { className: "check" }, h("input", { type: "checkbox", id: "part-on", onchange: (e) => this.part(e.target.checked ? "ask" : null) }), h("span", {}, "Use only part of it", h("small", { id: "part-note" }, "To leave out long stretches with no plane, or with other loud sounds."))),
           h("p", { className: "row", id: "part-set", hidden: true }, ["Start", "End"].map((t, i) => h("button", { type: "button", onclick: () => this.dispatchEvent(new CustomEvent("partedge", { detail: i })) }, `${t} at the playhead`)))),
         h("label", { className: "check", id: "keep-row", hidden: true }, h("input", { type: "checkbox", id: "keep-curves", checked: true }), h("span", {}, "Keep my curves and settings", h("small", {}, "Untick to let the engine find the curves again.")))),
       h("fieldset", { id: "f-start" }, h("legend", {}, "When did it start?"),
@@ -86,13 +86,13 @@ export class LocateForm extends EventTarget {
       } }, "Use that time"));
   }
   /** Whether a part can be chosen: only for a new file that this browser could decode. */
-  offer(on) { $("part-row").hidden = !on; $("part-on").checked = false; this.cut = null; $("part-set").hidden = true; $("part-note").textContent = "Smaller to upload, and leaves out sounds that confuse the search."; }
+  offer(on) { $("part-row").hidden = !on; $("part-on").checked = false; this.cut = null; $("part-set").hidden = true; $("part-note").textContent = "To leave out long stretches with no plane, or with other loud sounds."; }
   /** `p` is [from, to] in seconds, null for all of it, or "ask" to have the page mark a first guess on the recording. */
   part(p) {
     $("part-set").hidden = !p;
     if (p === null) this.offer(true);
     if (p === "ask" || p === null) { this.cut = null; this.dispatchEvent(new CustomEvent("part", { detail: p === "ask" })); }
-    if (Array.isArray(p)) { this.cut = p; const s = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`; $("part-note").textContent = `${s(p[0])} to ${s(p[1])}. Drag the magenta edges on the picture of the sound, or play to a spot and use the buttons. The start time stays that of the whole recording.`; }
+    if (Array.isArray(p)) { this.cut = p; const s = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`; $("part-note").textContent = `${s(p[0])} to ${s(p[1])}. Drag the magenta edges on the picture of the sound, or play to a spot and use the buttons. Keep each plane from when you first hear it until it is gone: cutting into a pass can put the answer on the wrong side of its path. The start time stays that of the whole recording.`; }
     this.hints();
   }
   show(name, note) { $("file-name").textContent = name; $("file-note").textContent = `${note}. Choose again to change it.`; }
