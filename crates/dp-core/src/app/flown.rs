@@ -47,7 +47,10 @@ pub fn flown(e: &Event, track: &Track, obs: Vec3, atm: &Atmosphere, start_unix: 
     let (p, near) = on.iter().min_by(|a, b| a.1.range_m.total_cmp(&b.1.range_m))?;
     // The nearest drawn point can be a step away from the true closest approach.
     let gap = 2.0 * step as f64 * e.ridge.t.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
-    let cpa = approaches(track, obs, atm, near.range_m, (near.tau - gap, near.tau + gap)).into_iter().min_by(|a, b| a.slant_m.total_cmp(&b.slant_m));
+    // It has to be a moment that was heard: a flight may come closer just after its tone ends.
+    let heard_tau = (on[0].1.tau, on[on.len() - 1].1.tau);
+    let window = ((near.tau - gap).max(heard_tau.0), (near.tau + gap).min(heard_tau.1));
+    let cpa = approaches(track, obs, atm, near.range_m, window).into_iter().min_by(|a, b| a.slant_m.total_cmp(&b.slant_m));
     let (t_closest_s, distance_m, speed_mps) =
         cpa.map_or((p[0], near.range_m, near.vel.norm()), |c| (c.t_arrive - start_unix, c.slant_m, track.state_at(c.t_emit).map_or(near.vel.norm(), |s| s.vel.norm())));
     let curve = CurveRow { harmonic: e.ridge_harmonic.max(1), ridge: heard.clone(), fit, speed_mps, distance_m, rmse_hz: miss.sqrt(), follows_flight: true };
@@ -77,7 +80,31 @@ fn turned_deg<'a>(path: impl Iterator<Item = &'a Emission>, obs: Vec3) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::events::{Ridge, fit_cv};
     use crate::geo::{Geodetic, geodetic_to_ecef};
+    use crate::physics::cv::StraightLine;
+
+    #[test]
+    fn the_closest_point_was_heard() {
+        let obs = geodetic_to_ecef(Geodetic { lat_deg: 40.0, lon_deg: -83.0, h_ell_m: 200.0 });
+        let (east, north) = east_north(40.0, -83.0);
+        // Closest at 60 s, heard a second or so later.
+        let line = StraightLine { obs, dir: east, offset: north * 500.0, speed: 50.0, t_cpa_emit: 60.0, half_span_s: 60.0, dt: 1.0 };
+        let track = line.track("passing");
+        let until = |end: f64| {
+            let t: Vec<f64> = (0..).map(|i| 20.0 + f64::from(i)).take_while(|&t| t <= end).collect();
+            let n = t.len();
+            let ridge = Ridge { t, f_hz: vec![100.0; n], snr: vec![1.0; n] };
+            let fit = fit_cv(&ridge, 343.0);
+            let e = Event { id: 0, ridge, harmonics: vec![1], fit, ridge_harmonic: 1, snr: 10.0, pass_p: 1.0, fit_span: None };
+            flown(&e, &track, obs, &Atmosphere::default(), 0.0).unwrap()
+        };
+        let whole = until(100.0);
+        assert!((whole.t_closest_s - 61.5).abs() < 0.1 && (whole.curve.distance_m - 500.0).abs() < 1.0, "{whole:?}");
+        // The tone ends just before the closest approach, so its last point is the nearest one heard.
+        let cut = until(60.0);
+        assert!((cut.t_closest_s - 60.0).abs() < 1e-6 && cut.curve.distance_m > 500.0, "{cut:?}");
+    }
 
     #[test]
     fn a_hover_is_not_a_turn() {

@@ -146,7 +146,8 @@ pub fn search_watched(inp: &SearchInput<'_>, p: &SearchParams, seen: &mut dyn Fn
     p.score.window_pad_s = p.score.window_pad_s.min(0.5 * (hi - lo)).max(0.0);
     let p = &p;
     let mut level = coarse_cells(&inp.region, p.coarse_step_m);
-    let expected = level.len() + 4 * p.keep_top * (p.coarse_step_m / p.min_step_m.max(1)).max(1).ilog2() as usize;
+    let mut finer = (p.coarse_step_m / p.min_step_m.max(1)).max(1).ilog2() as usize;
+    let mut expected = level.len() + 4 * p.keep_top * finer;
     let mut all: Vec<Candidate> = Vec::new();
     let (mut hyps, mut cells) = (0usize, 0usize);
     let mut timing = SearchTiming::default();
@@ -166,6 +167,8 @@ pub fn search_watched(inp: &SearchInput<'_>, p: &SearchParams, seen: &mut dyn Fn
             return Some(SearchResult { ranked: all, cells_scored: cells, hypotheses_scored: hyps, null_score, timing });
         }
         level = next;
+        finer = finer.saturating_sub(1);
+        expected = cells + level.len() * (1 + finer);
     }
 }
 
