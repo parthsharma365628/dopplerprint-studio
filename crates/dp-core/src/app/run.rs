@@ -24,7 +24,7 @@ use super::weather::{describe_used, model_atmosphere};
 use super::when::{fmt_utc, StartPrior};
 use super::{LocateRequest, NeedsInput};
 use crate::adsb::flightlog::{self, FlightLog, merge};
-use crate::adsb::{self, TrackQuery};
+use crate::adsb::TrackQuery;
 use crate::audio::{self, Audio};
 use crate::config::Config;
 use crate::dem::{Dem, geoid_undulation};
@@ -324,7 +324,7 @@ fn load_tracks(from: &Flights, a: &Area, window: (f64, f64)) -> Result<Vec<Track
         max_alt_m: Some(MAX_ALT_M),
         exclude_engines: Vec::new(),
     };
-    adsb::load_tracks(&from.store, &q)
+    from.tracks(&q)
 }
 
 fn search_params(cfg: &Config, prior: &StartPrior, a: &Area) -> SearchParams {

@@ -2,6 +2,7 @@
 //! area out of the adsb.lol archive (a few hundred MB), or by downloading the whole day (~3.5 GB). docs/DATA.md.
 
 use std::collections::{BTreeSet, HashSet};
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -84,6 +85,11 @@ impl Flights {
             None => self.cache.has_day(d),
             Some(b) => Pool::open(&self.cache, d).covers(b, clip(window, d)),
         })
+    }
+
+    pub fn tracks(&self, q: &TrackQuery) -> Result<Vec<Track>> {
+        let _held = self.bbox.map(|_| hold(&self.cache, false, &|| ())).transpose()?;
+        load_tracks(&self.store, q)
     }
 }
 
@@ -174,7 +180,24 @@ pub fn nearby(req: &LocateRequest, hours: f64, ui: &dyn Ui) -> Result<(Nearby, (
     let o = FetchOptions { offline: req.offline, yes: req.yes, keep_raw: req.keep_raw, max_cache_gb: req.max_cache_gb };
     let f = ensure(&cache, &w, &o, ui)?;
     let q = TrackQuery { t_start: window.0, t_end: window.1, bbox: Some(b), max_alt_m: Some(MAX_ALT_M), exclude_engines: Vec::new() };
-    Ok((Nearby { area, info: f.info.clone(), tracks: load_tracks(&f.store, &q)? }, window))
+    Ok((Nearby { area, info: f.info.clone(), tracks: f.tracks(&q)? }, window))
+}
+
+/// Keeps other searches from changing the area store while this one reads it, or from using it while this one
+/// changes it. Several can read at once. Freed when the file is closed, also after a crash.
+fn hold(cache: &Cache, change: bool, waiting: &dyn Fn()) -> Result<File> {
+    let root = area_root(cache);
+    let path = root.join("lock");
+    let open = || File::options().create(true).append(true).open(&path);
+    let f = std::fs::create_dir_all(&root).and_then(|()| open()).with_context(|| format!("opening {}", path.display()))?;
+    let free = if change { f.try_lock() } else { f.try_lock_shared() };
+    if matches!(free, Err(TryLockError::WouldBlock)) {
+        waiting();
+    }
+    if free.is_err() {
+        if change { f.lock() } else { f.lock_shared() }.with_context(|| format!("locking {}", path.display()))?;
+    }
+    Ok(f)
 }
 
 fn area_root(cache: &Cache) -> PathBuf {
@@ -252,7 +275,7 @@ impl Pool {
 
 /// Write through a temporary name, so that an interrupted run never leaves half a file.
 fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
-    let tmp = path.with_extension("part");
+    let tmp = path.with_extension(format!("{}.part", std::process::id()));
     std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path)).with_context(|| format!("writing {}", path.display()))
 }
 
@@ -381,9 +404,17 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
     if !o.yes && !ui.confirm(&format!("Download the flights nearby for {list} from adsb.lol: {about}?")) {
         return Err(NeedsInput(format!("Need the flights nearby for {list} from adsb.lol ({about}); rerun with --yes to download them.")).into());
     }
+    let _held = hold(cache, true, &|| ui.info("Waiting for another search to finish downloading flights..."))?;
     ensure_typedb(cache, ui)?;
     let mut total = 0;
-    for (d, remote, pool, layout, todo) in plan {
+    for (d, remote, _, layout, _) in plan {
+        // The other search may have fetched some of it.
+        let pool = Pool::open(cache, d);
+        let todo = pool.lacks(near.bbox, spans, d);
+        if todo.is_empty() {
+            continue;
+        }
+        let layout = pool.layout(remote.size).unwrap_or(layout);
         fetch_pool(cache, d, &remote, (pool, layout), &Near { spans: &todo, ..*near }, ui)
             .with_context(|| format!("fetching the flights nearby for {d}"))?;
         total += remote.read.load(Ordering::Relaxed);
@@ -499,6 +530,21 @@ mod tests {
             write_whole(&dir.join("spans.json"), &serde_json::to_vec(&[Span { bbox: b, t0: w.0, t1: w.1 }]).unwrap()).unwrap();
             assert!(Pool::open(&cache, date).covers(b, w), "{b:?}");
         }
+    }
+
+    #[test]
+    fn a_change_to_the_area_store_waits_for_searches_reading_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = Cache { root: tmp.path().into() };
+        let (told, waited) = std::sync::mpsc::channel();
+        let reading = [hold(&cache, false, &|| ()).unwrap(), hold(&cache, false, &|| panic!("readers wait for each other")).unwrap()];
+        std::thread::scope(|s| {
+            let change = s.spawn(|| hold(&cache, true, &|| told.send(()).unwrap()).unwrap());
+            waited.recv_timeout(Duration::from_secs(20)).expect("the change waits");
+            assert!(!change.is_finished());
+            drop(reading);
+            change.join().unwrap();
+        });
     }
 
     /// The chance check's times are fetched even when an earlier search already covers the recording's own.
