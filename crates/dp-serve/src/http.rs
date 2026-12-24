@@ -215,6 +215,7 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
     let clean = |s: Option<String>, max: usize| s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(|s| s.chars().take(max).collect());
     f.start = clean(f.start, 64);
     f.near = clean(f.near, 200);
+    f.flights = clean(f.flights, 16);
     f.settings = f.settings.filter(|v| !v.is_null());
     f.passes = f.passes.filter(|v| !v.is_null());
     if f.tolerance_s.is_some_and(|t| !(0.0..=7.0 * 86400.0).contains(&t)) {
@@ -222,6 +223,9 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
     }
     if f.radius_km.is_some_and(|r| !(0.1..=500.0).contains(&r)) {
         return Err("The search radius must be between 0.1 and 500 km.".into());
+    }
+    if f.flights.as_deref().is_some_and(|s| !["auto", "area", "day"].contains(&s)) {
+        return Err("Flight data must be \"auto\", \"area\" or \"day\".".into());
     }
     Ok(f)
 }
