@@ -77,7 +77,13 @@ function flyNow() {
   const reg = flight && cur.result.aircraft?.find((a) => a.icao24 && a.icao24 === flight.p.icao24)?.registration;
   $("callout").textContent = s ? `${reg || flight.p.icao24?.toUpperCase() || "Plane"}, ${heightText(s.height)} ${s.sea ? "above the sea" : "up"}` : "";
 }
-map.addEventListener("land", () => { if (cur?.mic) { chart(); flyNow(); } });
+map.addEventListener("land", () => {
+  if (!cur?.mic) return;
+  chart(); flyNow();
+  // The first view was aimed before the ground had its height; aim again unless the map has been moved since.
+  if (map.landed && cur.framed && !cur.landed && map.camera === "free") { cur.landed = true; frame(); }
+});
+for (const e of ["dragstart", "zoomstart", "rotatestart", "pitchstart"]) map.map.on(e, (x) => { if (x.originalEvent && cur) cur.framed = false; });
 /** Keeps the plane's name beside it in the 3D view. */
 map.scene.onframe = () => {
   const l = map.scene.live, p = l && map.s.three && map.scene.project(l.at), c = $("callout");
@@ -180,6 +186,7 @@ function frame() {
     const d = a.radius_km / 111;
     pts.push([a.lon - d * 1.3, a.lat - d], [a.lon + d * 1.3, a.lat + d]);
   }
+  cur.framed = true;
   if (pts.length) map.fit(pts, phone.matches ? 40 : { top: map.s.three ? 150 : 80, bottom: 50, left: 60, right: 270 });
 }
 
