@@ -1970,6 +1970,119 @@ free/wide/skip/styp box plus stray tail bytes is still refused.
 - Wrong result: run from another directory, it built into the repository instead of the caller's folder.
 - 2026-12-25 17:25 IST (Claude): the folder is resolved before changing directory.
 
+### BUG-20261225-131 (P3, PR #52) — Wholly future first window searched, future_from names day 1
+
+- Status: RESOLVED (commit `86b3f6b`)
+- Found: 2026-12-25 15:33 IST, at main e710a16
+- Where: crates/dp-core/src/app/days.rs (Plan::new, lo > now && !p.windows.is_empty())
+- Wrong result: start tomorrow --days 7 ±10 min: day 0 is included
+    despite being future, future_from_utc is day 1, estimate counts 1 day
+    searched. The future part is neither left out nor correctly named
+    (residual of BUG-101).
+- 2026-12-26 00:46 IST (Claude, many days): partly so. A start given for tomorrow is refused before any window is
+  made, in the search and the estimate: "--start … is in the future" (run with `--days 7`, 10 minutes either side).
+  What did get through was a time written in the file by a clock up to a day ahead. That asks for the start now. Test
+  `a_file_from_the_future_asks_for_the_start`. A given start may still be up to 10 minutes ahead, for clocks that
+  differ a little.
+
+### BUG-20261225-132 (P3, PR #52) — Nationwide rivals not deduplicated; same flight can doubt itself
+
+- Status: RESOLVED (commit `ddb3f88`)
+- Found: 2026-12-25 15:33 IST, at main e710a16
+- Where: crates/dp-core/src/app/nationwide.rs (find_area, each)
+- Wrong result: every window's best within AMBIGUITY_MARGIN is retained
+    with no dedup by flight set/track ids/clock. Overlapping windows
+    finding the same flight at the same time give duplicate possible tabs
+    and an other_time inconclusive result for one match (cf. run.rs
+    comment that side-by-side windows often find the same flight).
+- 2026-12-26 00:46 IST (Claude, many days): the same flights within 5 km, the smallest area looked at closely, are one
+  match, and no longer put themselves in doubt. The same flights further apart are still two, since they give two
+  places. Test `the_same_flights_over_the_same_spot_are_one_match`.
+
+### BUG-20261225-133 (P3, PR #52) — Nationwide rival tabs silently cap at MAX
+
+- Status: RESOLVED (commit `ddb3f88`)
+- Found: 2026-12-25 15:33 IST, at main e710a16
+- Where: crates/dp-core/src/app/nationwide.rs (message), rivals.rs (take(MAX))
+- Wrong result: message says flights at each.len() times fit equally
+    well, but only MAX get a tab/map and the omission is not stated,
+    overclaiming "a tab and map each" (residual of BUG-111).
+- 2026-12-26 00:46 IST (Claude, many days): with more than five the message ends "The best 5 are shown." No test has
+  six.
+
+### BUG-20261225-134 (P3, PR #52) — Disk-refused rerun without start resubmits with no estimate/allowance
+
+- Status: RESOLVED (commit `5af25dc`)
+- Found: 2026-12-25 15:33 IST, at main e710a16
+- Where: crates/dp-serve/src/web/scope.js (form()/unseen()), form.js (submit)
+- Wrong result: ordinary tight search, empty start, after a disk refusal:
+    form() is null so unseen() is false and submit validation does not
+    require start; pressing Locate resubmits without estimate or allowance
+    despite the "fill in the start time" text (residual of BUG-104/105).
+- 2026-12-26 00:46 IST (Claude, many days): such a search asks for the start and doesn't go before it. Choosing
+  another recording lifts that. Web check "An unknown date comes back…".
+
+### BUG-20261225-135 (P3, PR #52) — Future-truncated stretch labelled as a whole missing UTC date
+
+- Status: RESOLVED (commit `86b3f6b`)
+- Found: 2026-12-25 15:33 IST, at main e710a16
+- Where: crates/dp-core/src/app/days.rs (keep())
+- Wrong result: "whole" is judged on windows left after future
+    truncation. Any-time from today noon UTC, now 13:00: remaining
+    00:00-14:00 windows with no flight data are labelled simply today's
+    date in skipped, implying the whole date lacked data though
+    14:00 onward is future (residual of BUG-107).
+- 2026-12-26 00:46 IST (Claude, many days): a date with hours still to come is named by its times. Test
+  `a_missing_day_that_isnt_over_is_named_by_its_times` has this case.
+
+### BUG-20261225-136 (P3, PR #52) — Duplicate-hit retention unbounded
+
+- Status: RESOLVED (commit `ddb3f88`)
+- Found: 2026-12-25 15:33 IST, at main e710a16
+- Where: crates/dp-core/src/app/run.rs (KEPT retention, take_while)
+- Wrong result: every hit whose flight set is among the first six
+    distinct sets is kept, so hundreds of windows finding the same flight
+    retain hundreds of rankings (memory + possible::pick() sort), where
+    six were kept before. Same set in different track_ids order also
+    counts as distinct.
+- 2026-12-26 00:46 IST (Claude, many days): at most six different sets of flights, in any order, and six repeats of
+  them. The first match that differs from the best is always kept, since it can put the best in doubt. Test
+  `many_searches_that_find_the_same_flight_are_not_all_kept`.
+
+### BUG-20261225-137 (P3, PR #52) — Nationwide possible report understates "Flights compared"
+
+- Status: RESOLVED (commit `ddb3f88`)
+- Found: 2026-12-25 15:33 IST, at main e710a16
+- Where: crates/dp-core/src/app/rivals.rs (tracks_considered = tracks.len() after retain)
+- Wrong result: tracks are filtered to the candidate's own ids before
+    counting, so a nationwide rival's page can claim 1-2 flights compared
+    though the nationwide search considered far more.
+- 2026-12-26 00:46 IST (Claude, many days): the count is of all flights the nationwide search compared, for that
+  stretch on a match's own page and in total on the search's. Test `nationwide_matches_on_two_days_are_shown`.
+
+### BUG-20261225-138 (P3, PR #49) — dayFirst still renames spaced filenames with unlisted extensions
+
+- Status: RESOLVED (commit `cf7327d`)
+- Found: 2026-12-25 15:33 IST, at main e710a16
+- Where: crates/dp-serve/src/web/when.js (dayFirst DATE regex)
+- Wrong result: node probe of patch code — "2026-11-04 recording.mov"
+    -> "04/11/26 recording.mov", likewise .txt/.aiff/.jpg; only listed
+    extensions are protected (residual of BUG-118).
+- 2026-12-26 00:46 IST (Claude, many days): a date followed by one word with any ending of 2 to 5 letters or digits is
+  a file name, unless the ending is a website's, as in "from adsb.lol". A name with several words after the date can't
+  be told from a sentence and still turns. Web check "BUG-20261225-116 to 118…".
+
+### BUG-20261225-139 (P3, PR #49) — readme_shots.js prototype names still silently no-op
+
+- Status: RESOLVED (commit `897b474`)
+- Found: 2026-12-25 15:33 IST, at main e710a16
+- Where: tools/readme_shots.js line 50 (!SHOTS[ONLY], SHOTS a plain object line 16)
+- Wrong result: node tools/readme_shots.js <url> toString (also
+    constructor/proto/hasOwnProperty) passes the guard, takes nothing,
+    exits 0 (residual of BUG-121; node probe confirms !!SHOTS[k]).
+- 2026-12-26 00:46 IST (Claude, many days): only the names of pictures count now. `toString` lists the pictures and
+  exits with 2 (tried).
+
 ### BUG-20261225-140 (P3, PR #48) — PR description still claims macOS test-suite CI
 - Status: RESOLVED (commit `96231a2`)
 - Found: 2026-12-25 16:33 IST, at PR #48 head `7ecbded`
@@ -2028,3 +2141,18 @@ free/wide/skip/styp box plus stray tail bytes is still refused.
 - Where: `vendor/tiny_http/src/lib.rs`
 - Wrong result: asking the copy for HTTPS told the caller to switch on a feature that it no longer has.
 - 2026-12-25 19:45 IST (Claude): the message now says that this copy has no HTTPS. The unused files stay, so that the copy is easy to compare with the original.
+
+### BUG-20261225-146 (P3, PR #48) — vendored tiny_http ssl field doc still promises SSL
+
+- Status: RESOLVED (commit `21b38fa`)
+- Found: 2026-12-25 20:33 IST, at PR #48 head a8e2786
+- Where: vendor/tiny_http/src/lib.rs:178-189 (ServerConfig.ssl
+    doc, SslConfig), mod ssl at line 124
+- Wrong result: BUG-145 fixed the error message, but the public doc
+    still says "If Some, then the server will use SSL to encode the
+    communications" while passing Some(...) always errors ("This
+    copy of tiny_http has no HTTPS"). dp-serve never sets it, so the
+    app is unaffected; the vendored API doc still advertises HTTPS
+    the copy cannot provide.
+- 2026-12-26 00:46 IST (Claude, many days): `ServerConfig.ssl` and `SslConfig` say that this copy has no HTTPS and
+  that the field stays `None`.
