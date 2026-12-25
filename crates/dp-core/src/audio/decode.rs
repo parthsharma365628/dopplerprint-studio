@@ -38,59 +38,82 @@ impl AudioInfo {
 /// Size and type, the least a box in an MP4 can be.
 const BOX_HEAD: u64 = 8;
 
-/// An MP4 or M4A without what follows its last whole box: the reader takes a few stray bytes there for a box and refuses the
-/// file. Anything else as it is.
+/// An MP4 or M4A the way the reader can take it, anything else as it is. The reader refuses a file with a few stray bytes after
+/// its last box, which are left out, and one with padding before its `ftyp` box, so those two are read in the other order.
+/// Everything else stays where the file's own offsets say it is.
 fn boxes_only(mut file: File) -> std::io::Result<Box<dyn MediaSource>> {
     let len = file.metadata()?.len();
-    let (mut at, mut head) = (0, [0; 16]);
+    let (mut at, mut mp4) = (0, false);
+    let (mut padding, mut ftyp) = (0, 0);
     // A box that is cut short is left for the reader to judge.
-    while len - at >= 16 {
+    while len - at >= BOX_HEAD {
+        let mut head = [0; 16];
         file.seek(SeekFrom::Start(at))?;
-        file.read_exact(&mut head)?;
-        if at == 0 && &head[4..8] != b"ftyp" {
+        file.read_exact(&mut head[..(len - at).min(16) as usize])?;
+        // Only padding may come before the box that says what the file is.
+        let first = !mp4 && &head[4..8] == b"ftyp";
+        mp4 |= first;
+        if !mp4 && ![b"free", b"skip", b"wide", b"styp"].contains(&head[4..8].try_into().unwrap()) {
             break;
         }
         let size = match u32::from_be_bytes([head[0], head[1], head[2], head[3]]) {
             0 => len - at,
-            1 => u64::from_be_bytes([head[8], head[9], head[10], head[11], head[12], head[13], head[14], head[15]]),
+            // The size follows the type, so such a box has 16 bytes at least; 0 ends the walk.
+            1 => Some(u64::from_be_bytes([head[8], head[9], head[10], head[11], head[12], head[13], head[14], head[15]]))
+                .filter(|n| *n >= 16)
+                .unwrap_or(0),
             n => u64::from(n),
         };
         if size < BOX_HEAD || size > len - at {
             break;
         }
+        if first {
+            (padding, ftyp) = (at, size);
+        }
         at += size;
     }
     file.seek(SeekFrom::Start(0))?;
-    Ok(if at > 0 && len - at < BOX_HEAD { Box::new(Cut { file, len: at, at: 0 }) } else { Box::new(file) })
+    let whole = if mp4 && len - at < BOX_HEAD { at } else { len };
+    Ok(if whole < len || padding > 0 && ftyp > 0 { Box::new(Boxes { file, len: whole, at: 0, padding, ftyp }) } else { Box::new(file) })
 }
 
-/// The first `len` bytes of a file.
-struct Cut {
+/// The first `len` bytes of a file, with the `ftyp` bytes that come after `padding` read before it.
+struct Boxes {
     file: File,
     len: u64,
     at: u64,
+    padding: u64,
+    ftyp: u64,
 }
 
-impl Read for Cut {
+impl Read for Boxes {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = (&mut self.file).take(self.len.saturating_sub(self.at)).read(buf)?;
+        // Where this byte is in the file, and up to where the bytes after it follow on.
+        let (from, end) = match self.at {
+            at if at < self.ftyp => (self.padding + at, self.ftyp),
+            at if at < self.ftyp + self.padding => (at - self.ftyp, self.ftyp + self.padding),
+            at => (at, self.len),
+        };
+        self.file.seek(SeekFrom::Start(from))?;
+        let n = (&mut self.file).take(end.saturating_sub(self.at)).read(buf)?;
         self.at += n as u64;
         Ok(n)
     }
 }
 
-impl Seek for Cut {
+impl Seek for Boxes {
     fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
-        let to = match to {
-            SeekFrom::End(d) => SeekFrom::Start(self.len.saturating_add_signed(d)),
-            other => other,
-        };
-        self.at = self.file.seek(to)?;
+        self.at = match to {
+            SeekFrom::Start(at) => Some(at),
+            SeekFrom::End(d) => self.len.checked_add_signed(d),
+            SeekFrom::Current(d) => self.at.checked_add_signed(d),
+        }
+        .ok_or(std::io::ErrorKind::InvalidInput)?;
         Ok(self.at)
     }
 }
 
-impl MediaSource for Cut {
+impl MediaSource for Boxes {
     fn is_seekable(&self) -> bool {
         true
     }
@@ -212,26 +235,54 @@ fn decode_inner(path: &Path, f_max: Option<f64>) -> anyhow::Result<(Audio, Audio
 mod tests {
     use super::*;
 
+    fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        [&(body.len() as u32 + 8).to_be_bytes()[..], kind, body].concat()
+    }
+
     /// Three bytes after the last box once made a whole phone recording unreadable.
     #[test]
-    fn stray_bytes_after_the_last_box_are_left_out() {
+    fn stray_bytes_and_leading_padding_are_kept_from_the_reader() {
         let dir = tempfile::tempdir().unwrap();
-        let boxed = |kind: &[u8; 4], n: u32| [&(n + 8).to_be_bytes()[..], kind, &vec![7; n as usize]].concat();
-        let whole = [boxed(b"ftyp", 12), boxed(b"mdat", 100), boxed(b"moov", 40)].concat();
-        let len = |bytes: &[u8]| {
-            let path = dir.path().join("a.m4a");
+        let path = dir.path().join("a.m4a");
+        let read = |bytes: &[u8]| {
             std::fs::write(&path, bytes).unwrap();
             let mut src = boxes_only(File::open(&path).unwrap()).unwrap();
             let mut all = Vec::new();
             src.read_to_end(&mut all).unwrap();
-            assert!(bytes.starts_with(&all) && src.byte_len() == Some(all.len() as u64));
-            assert_eq!(src.seek(SeekFrom::End(-40)).unwrap(), all.len() as u64 - 40);
-            all.len()
+            let len = all.len() as u64;
+            assert_eq!(src.byte_len(), Some(len));
+            // It can be read from anywhere, and seeks as any file does.
+            for at in 0..len {
+                let mut b = [0];
+                assert_eq!(src.seek(SeekFrom::End(at as i64 - len as i64)).unwrap(), at);
+                src.read_exact(&mut b).unwrap();
+                assert_eq!(b[0], all[at as usize]);
+                assert_eq!(src.seek(SeekFrom::Current(-1)).unwrap(), at);
+            }
+            assert!(src.seek(SeekFrom::End(-1 - len as i64)).is_err());
+            assert_eq!(src.seek(SeekFrom::End(2)).unwrap(), len + 2);
+            assert_eq!(src.read(&mut [0; 4]).unwrap(), 0);
+            all
         };
-        assert_eq!(len(&whole), whole.len());
-        assert_eq!(len(&[&whole[..], b"0))"].concat()), whole.len());
-        // Not for this to judge: a box cut short, and other kinds of file.
-        assert_eq!(len(&whole[..whole.len() - 4]), whole.len() - 4);
-        assert_eq!(len(&[7; 203]), 203);
+        let ftyp = boxed(b"ftyp", &[1; 12]);
+        let rest = [boxed(b"mdat", &[2; 100]), boxed(b"moov", &[3; 40])].concat();
+        let whole = [&ftyp[..], &rest].concat();
+        // A last box of 8 to 15 bytes, and padding ahead of the first.
+        for n in [0, 4, 7] {
+            let short = [&whole[..], &boxed(b"free", &vec![4; n])].concat();
+            let padding = [boxed(b"free", &vec![5; n]), boxed(b"wide", &[])].concat();
+            let padded = [&padding[..], &whole].concat();
+            let turned = [&ftyp[..], &padding, &rest].concat();
+            for (file, seen) in [(&whole, &whole), (&short, &short), (&padded, &turned)] {
+                for stray in 0..8 {
+                    assert_eq!(&read(&[&file[..], &vec![9; stray]].concat()), seen, "{n} {stray}");
+                }
+            }
+        }
+        // Not for this to judge: a long size that is less than its own head, a box cut short, and other kinds of file.
+        let long = [&whole[..], &[0, 0, 0, 1], b"free", &[0, 0, 0, 0, 0, 0, 0, 9], &[7; 4]].concat();
+        for same in [&long[..], &whole[..whole.len() - 4], &[7; 203], &boxed(b"free", &[0; 30])] {
+            assert_eq!(read(same), same);
+        }
     }
 }
