@@ -356,3 +356,9 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   "may"). See `docs/research/live_passes_2026-12-25.md`. Proof: `app::live::tests`, `asking_for_planes_needs_json_and_a_place` and the
   web check "FEAT-20261225-02". **Not tried against the live service**, which can't be reached from here; that needs one press
   of the button on a computer with normal internet access.
+- 2026-12-25 06:35 IST (Claude, data source and engine choice thread), addition to FEAT-20261225-02, `DONE`: when adsb.lol doesn't answer,
+  "Is a plane coming?" offers adsb.fi. It is asked only when the person presses that button, because its terms are personal,
+  non-commercial use only ([adsbfi/opendata](https://github.com/adsbfi/opendata)); it is named and linked beside the
+  planes. airplanes.live was left out: its terms couldn't be read from here. One lost answer no longer stops the looking.
+  Proof: `places_are_named_only_roughly` and the web check "FEAT-20261225-02". Neither source can be reached from here, so
+  **neither has been tried live**.
