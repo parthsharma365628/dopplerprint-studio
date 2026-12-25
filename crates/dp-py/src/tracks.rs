@@ -51,7 +51,7 @@ fn load_tracks<'py>(
         .map(|e| engine_from_name(e).ok_or_else(|| PyValueError::new_err(format!("unknown engine class {e:?}"))))
         .collect::<PyResult<_>>()?;
     let q = TrackQuery { t_start: t0, t_end: t1, bbox, max_alt_m, exclude_engines };
-    let opts = adsb::LoadOptions { dedup: dedup.then(Default::default) };
+    let opts = adsb::LoadOptions { dedup: dedup.then(Default::default), as_logged: true };
     let tracks = py.detach(|| adsb::load_tracks_with(&store, &q, &opts))?;
     tracks.iter().map(|t| track_dict(py, t)).collect()
 }

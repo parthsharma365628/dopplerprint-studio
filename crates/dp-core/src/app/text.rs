@@ -2,6 +2,7 @@
 
 use std::fmt::Write;
 
+use super::claim::Fit;
 use super::engine::Engine;
 use super::posterior::Posterior;
 use super::report::{Alternative, Code, Matched, Report, Status};
@@ -39,6 +40,14 @@ pub fn render(r: &Report) -> String {
             let _ = writeln!(s, "\n{}", r.message.as_deref().unwrap_or("Need more input."));
             return s;
         }
+    }
+    if let Some(c) = &r.claim {
+        let word = match c.fit {
+            Fit::Consistent => "consistent",
+            Fit::DoesNotFit => "doesn't fit",
+            Fit::CantTell => "can't tell",
+        };
+        let _ = writeln!(s, "Claim:       {word} with {}. {}", c.place.label, c.message);
     }
     if r.location.as_ref().is_some_and(|l| l.hypothesis_cap_hit) {
         s.push_str("Warning:     so many flights fit here that only the most likely pairings were scored; the true\n             pairing may have been skipped.\n");

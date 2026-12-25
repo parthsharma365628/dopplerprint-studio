@@ -73,10 +73,18 @@ With a start time that was wrong on purpose, the new engine answered none of the
 On the 17 May clips it answered 2 of 18, about what the chance check allows (1 in 10). The old engine was not run with
 wrong start times on these clips.
 
+### Letting the note drift on straight passes too
+
+Only turning tones get the drift allowance. Giving it to every tone was tried on 25 December on the 29 clips of 16 and 17 May, with real ground heights and
+wind: 20 right, 5 over 1 km off and 4 "don't know", the same as without it. The median error went from 0.66 to 0.74 km on
+17 May and from 0.23 to 0.21 km on 16 May. It is not worth the extra freedom, so straight passes keep a steady note.
+
 ## Limits
 
 - No real recording of a turning flight with a known position was available. The gain on turning flights is measured on
   synthetic sound only.
+  Update, 25 December: one was found, and smoothing the logged path was needed to place it
+  ([note](logged_paths_2026-12-25.md)).
 - The same flight log makes and matches the synthetic sound, so errors in the log itself do not show.
 - On real clips about a third of the answers are over 1 km off (2.3 km at worst), as before this change.
 

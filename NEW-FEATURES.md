@@ -362,3 +362,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   planes. airplanes.live was left out: its terms couldn't be read from here. One lost answer no longer stops the looking.
   Proof: `places_are_named_only_roughly` and the web check "FEAT-20261225-02". Neither source can be reached from here, so
   **neither has been tried live**.
+- 2026-12-25 07:30 IST (Claude, engine thread), FEAT-20261225-04: `DONE` for the engine and the command line in `275cdab` and `5a9789e`. `locate --claim PLACE`
+  answers consistent, doesn't fit or can't tell; the page has no field for it yet. On 40 phone clips
+  20 of 40 true claims were consistent and none was called false; of 78 false claims none was consistent and 2 were "doesn't
+  fit" (docs/USAGE.md). Proof: `app::claim::tests`, `locates_a_turning_flight` in `crates/dp-core/tests/app_locate.rs`.
