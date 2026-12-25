@@ -125,7 +125,7 @@ fn overhead(ctx: &Ctx, req: &mut Request) -> Resp {
     };
     // Sea level when the page couldn't find out.
     let ground = body["ground_m"].as_f64().unwrap_or(0.0).clamp(-500.0, 9000.0);
-    match catch_unwind(AssertUnwindSafe(|| ctx.backend.overhead(near, ground))) {
+    match catch_unwind(AssertUnwindSafe(|| ctx.backend.overhead(near, ground, body["source"].as_str().unwrap_or("adsb.lol")))) {
         Ok(Ok(v)) => ok(v),
         Ok(Err(e)) => error(422, &format!("{e:#}")),
         Err(_) => error(500, "Looking for planes failed unexpectedly."),

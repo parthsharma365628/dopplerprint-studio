@@ -11,6 +11,9 @@ const SURE = 180;
 const LEAD = 75;
 /** Ground higher than this (m) changes which planes are low enough to hear. */
 const HIGH = 200;
+/** Answers lost in a row before it stops looking. */
+const PATIENCE = 3;
+const LOL = "adsb.lol", FI = "adsb.fi";
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 function line(p, left) {
@@ -22,22 +25,34 @@ function line(p, left) {
 /** The button and its list. `place()` gives what the form says about where, or null. */
 export function coming(place) {
   const say = h("small", { id: "coming-note", role: "status" }, "Looks for propeller planes and helicopters about to pass, so you know when to record. It tells adsb.lol your place to about 10 km."), list = h("ul", { id: "coming-list", className: "logs" });
-  let since = 0, asked = 0, planes = [], timer = null, near = null, ground = null, busy = false;
+  let since = 0, asked = 0, planes = [], timer = null, near = null, ground = null, busy = false, source = LOL, heard = false, failed = 0;
   const stop = (why) => { clearInterval(timer); timer = null; planes = []; list.replaceChildren(); button.textContent = "Is a plane coming?"; say.textContent = why; };
   const ask = async () => {
     busy = true; asked = Date.now(); const mine = since;
     try {
-      let got = await overhead(near, ground);
+      let got = await overhead(near, ground, source);
       if (timer && mine === since && ground === null) {
         ground = await heightAt(got.area.lat, got.area.lon).catch(() => 0);
-        if (ground > HIGH && timer && mine === since) got = await overhead(near, ground);
+        if (ground > HIGH) await new Promise((go) => { setTimeout(go, 1100); }); // they allow one request a second
+        if (ground > HIGH && timer && mine === since) got = await overhead(near, ground, source);
       }
       if (!timer || mine !== since) return;
+      heard = true; failed = 0;
       planes = got.planes.map((p) => ({ ...p, at: Date.now() + p.in_s * 1000 }));
-      say.textContent = planes.length ? "Planes can turn away, so this isn't certain. Flights: adsb.lol." : `None in the next 5 minutes near ${got.area.label}. Still looking.`;
-    } catch (e) { if (timer && mine === since) stop(e.message); }
+      say.textContent = planes.length ? "Planes can turn away, so this isn't certain." : `None in the next 5 minutes near ${got.area.label}. Still looking.`; credit();
+    } catch (e) {
+      // One lost answer among many is no reason to stop.
+      if (timer && mine === since && (!heard || ++failed >= PATIENCE)) { stop(e.message); if (source === LOL && e.message.includes(LOL)) say.append(" ", other); }
+    }
     finally { if (mine === since) busy = false; }
   };
+  const credit = () => say.append(" Flights: ", h("a", { href: `https://${source}`, target: "_blank", rel: "noopener" }, source), ".");
+  const start = (from) => {
+    source = from; since = Date.now(); heard = false; failed = 0; ground = null; button.textContent = "Stop looking"; say.textContent = `Asking ${source} which planes are flying now…`; busy = false;
+    timer = setInterval(tick, 1000); ask();
+  };
+  // Its terms are the person's to accept.
+  const other = h("button", { type: "button", id: "coming-fi", onclick: () => { if (!timer) start(FI); } }, "Ask adsb.fi instead (for personal, non-commercial use only)");
   const tick = () => {
     if (Date.now() - since > LONGEST * 1000) { stop("Stopped looking after half an hour. Press again to go on."); return; }
     planes = planes.filter((p) => p.at > Date.now());
@@ -49,8 +64,7 @@ export function coming(place) {
     if (timer) { stop("Stopped looking."); return; }
     near = place();
     if (!near) { say.textContent = "Say roughly where you are first, under “Roughly where?”."; return; }
-    since = Date.now(); ground = null; button.textContent = "Stop looking"; say.textContent = "Asking adsb.lol which planes are flying now…"; busy = false;
-    timer = setInterval(tick, 1000); ask();
+    start(LOL);
   } }, "Is a plane coming?");
   return h("div", { id: "coming-row" }, h("p", { className: "row" }, button), list, say);
 }

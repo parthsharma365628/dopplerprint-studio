@@ -561,6 +561,7 @@ const CHECKS = {
     reply = { status: 422, contentType: "application/json", body: '{"error":"asking adsb.lol which planes are flying now: no answer"}' };
     await p.click("#coming"); assert.equal(await p.$$eval("#coming-list li", (x) => x.length), 0); assert.equal(asked, 1);
     await p.click("#coming"); await p.waitForFunction(() => /no answer/.test(document.querySelector("#coming-note").textContent)); assert.equal(await p.textContent("#coming"), "Is a plane coming?");
+    reply = { area: { label: "Marion, OH" }, planes: [] }; await p.click("#coming-fi"); await p.waitForFunction(() => /Flights: adsb.fi/.test(document.querySelector("#coming-note").textContent)); assert.equal(await p.getAttribute("#coming-note a", "href"), "https://adsb.fi");
     assert.deepEqual(p.problems, []);
   },
 
@@ -570,7 +571,7 @@ const CHECKS = {
     const png = await p.evaluate(async () => { const c = new OffscreenCanvas(256, 256), g = c.getContext("2d"); g.fillStyle = "rgb(134,64,0)"; g.fillRect(0, 0, 256, 256); return [...new Uint8Array(await (await c.convertToBlob()).arrayBuffer())]; });
     const tiles = []; await p.route("https://s3.amazonaws.com/**", (r) => { tiles.push(r.request().url()); return r.fulfill({ contentType: "image/png", headers: { "Access-Control-Allow-Origin": "*" }, body: Buffer.from(png) }); });
     await go(p, base, "new"); await p.fill("#near", "Denver"); await p.click("#coming"); await p.waitForFunction(() => /Still looking/.test(document.querySelector("#coming-note").textContent));
-    assert.deepEqual(sent, [{ near: "Denver", ground_m: null }, { near: "Denver", ground_m: 1600 }]); assert.ok(tiles.some((t) => t.endsWith("/10/213/388.png")), tiles.join()); assert.deepEqual(p.problems, []);
+    assert.deepEqual(sent, [null, 1600].map((ground_m) => ({ near: "Denver", ground_m, source: "adsb.lol" }))); assert.ok(tiles.some((t) => t.endsWith("/10/213/388.png")), tiles.join()); assert.deepEqual(p.problems, []);
   },
 
   async "Older recordings can be loaded and searched"(b, base) {
