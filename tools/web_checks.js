@@ -179,8 +179,10 @@ const CHECKS = {
       await p.goto(`${base}#new`); await go(p, base, `job-${ID}`);
       await p.waitForSelector("#claim-result");
       assert.match(await p.textContent("#claim-result h2"), title, `${fit} with ${st}`);
-      assert.match(await p.textContent("#claim-result"), /Claimed: Marion <b>/, "engine text is text");
+      assert.match(await p.textContent("#claim-result"), /Claimed: Marion <b>, taken as exact to 5/, "engine text is text");
     }
+    result = { ...say("consistent") }; result.claim.bbox = [-83.3, 40.3, -83.1, 40.5]; status = "found"; await p.goto(`${base}#new`); await go(p, base, `job-${ID}`);
+    await p.waitForSelector("#claim-result"); assert.doesNotMatch(await p.textContent("#claim-result"), /exact to/, "a box has no exactness");
     await go(p, base, `again-${ID}`);
     await p.waitForFunction(() => document.querySelector("#claim")?.value === "Marion, OH");
     assert.ok(await p.isVisible("#claim"), "a claim given before is in sight");
@@ -608,7 +610,18 @@ const CHECKS = {
     await later(20); await note("^No other plane in the next 5 minutes near Marion"); assert.match(await p.textContent("#coming-list li"), /^Keep recording/);
     await later(60); await note("^None in the next 5 minutes near Marion"); assert.equal(await p.$("#coming-list li"), null);
     await go(p, base, `again-${ID}`); assert.ok(await p.isVisible("#coming"), "it is still looking");
-    await p.click("#coming"); assert.ok(await p.isHidden("#coming")); await go(p, base, "new"); assert.deepEqual(p.problems, []);
+    await p.click("#coming"); assert.ok(await p.isHidden("#coming")); await go(p, base, "new");
+    // It ends by itself after half an hour, while an old recording is being changed.
+    await p.fill("#near", "Marion"); await p.click("#coming"); await go(p, base, `again-${ID}`); assert.ok(await p.isVisible("#coming"));
+    await later(1801); await p.waitForFunction(() => document.querySelector("#coming-row").hidden, null, { timeout: 8000 });
+    await go(p, base, "new"); assert.match(await p.textContent("#coming-note"), /half an hour/, "why it ended can still be read"); assert.deepEqual(p.problems, []);
+  },
+
+  async "The map shows the circle that will be searched, for every way of writing a place"(b, base) {
+    const p = await open(b, base); await go(p, base, "new");
+    const got = await p.evaluate(async () => { const { searched } = await import("./form.js"); return [{ near: "40, -83" }, { near: "40,-83,3" }, { near: "40,-83,3", radius_km: 5 }, { near: "-83.1,40,-82.9,40.2" }, { claim: "40,-83,3" }, { claim: "40,-83,20" }, { near: "Marion, OH", claim: "40,-83" }, { near: "40," }, {}].map((f) => { const s = searched(f); return s && [...s.center.map((x) => +x.toFixed(2)), Math.round(s.km)]; }); });
+    assert.deepEqual(got, [[-83, 40, 10], [-83, 40, 3], [-83, 40, 5], [-83, 40.1, 14], [-83, 40, 10], [-83, 40, 20], null, null, null]);
+    assert.deepEqual(p.problems, []);
   },
 
   async "Planes low over high ground are asked for with the height of the ground"(b, base) {
