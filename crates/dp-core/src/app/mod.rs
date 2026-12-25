@@ -3,6 +3,7 @@
 
 pub mod cache;
 pub mod claim;
+pub mod clock;
 pub mod days;
 pub mod decoy;
 pub mod engine;
