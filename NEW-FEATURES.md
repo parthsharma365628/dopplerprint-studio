@@ -366,3 +366,6 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   answers consistent, doesn't fit or can't tell; the page has no field for it yet. On 40 phone clips
   20 of 40 true claims were consistent and none was called false; of 78 false claims none was consistent and 2 were "doesn't
   fit" (docs/USAGE.md). Proof: `app::claim::tests`, `locates_a_turning_flight` in `crates/dp-core/tests/app_locate.rs`.
+- 2026-12-25 08:10 IST (Claude, interface thread), FEAT-20261225-04: `DONE` on the page too, in `e876b5b`. "Check where someone says it was made" on the form,
+  and the engine's three-way answer at the top of the result. Only a `found` result may speak for or against a claim. Proof: the web check "FEAT-20261225-04",
+  `missing_inputs_and_offline_data_need_input`, and `tools/web_e2e.js` with the real engine (a true claim came out "fits"). No new accuracy measurement was made.
