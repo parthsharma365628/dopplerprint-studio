@@ -3,8 +3,11 @@
 use crate::backend::{LocateOutcome, Progress};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -82,6 +85,8 @@ fn first() -> u32 {
 
 pub struct Store {
     root: PathBuf,
+    /// Jobs whose newest state couldn't be written, mostly because the disk is full. Shown from here until it can be.
+    unsaved: Mutex<HashMap<String, Job>>,
 }
 
 pub fn now() -> u64 {
@@ -104,7 +109,7 @@ fn new_id() -> String {
 impl Store {
     pub fn open(root: &Path) -> Result<Store> {
         std::fs::create_dir_all(root).with_context(|| format!("creating jobs dir {}", root.display()))?;
-        Ok(Store { root: root.to_path_buf() })
+        Ok(Store { root: root.to_path_buf(), unsaved: Mutex::default() })
     }
 
     /// Callers must have checked `valid_id`.
@@ -127,6 +132,7 @@ impl Store {
 
     pub fn discard(&self, id: &str) {
         if valid_id(id) {
+            self.unsaved().remove(id);
             let _ = std::fs::remove_dir_all(self.dir(id));
         }
     }
@@ -170,10 +176,35 @@ impl Store {
         }
     }
 
+    fn unsaved(&self) -> std::sync::MutexGuard<'_, HashMap<String, Job>> {
+        self.unsaved.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Saves `job`, or remembers it as long as this runs when it can't be saved, so that a search always ends for the
+    /// page that waits for it.
+    pub fn keep(&self, job: &Job) {
+        match self.save(job) {
+            Ok(()) => {
+                self.unsaved().remove(&job.id);
+            }
+            Err(e) => {
+                // Said once. `eprintln!` would panic when that goes to a file on the same full disk, as in the Mac app.
+                if self.unsaved().insert(job.id.clone(), job.clone()).is_none() {
+                    let _ = writeln!(std::io::stderr(), "job {}: not saved: {e:#}", job.id);
+                }
+            }
+        }
+    }
+
     pub fn save(&self, job: &Job) -> Result<()> {
         let dir = self.dir(&job.id);
         let tmp = dir.join("job.json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(job)?)?;
+        let bytes = serde_json::to_vec_pretty(job)?;
+        // Written out before it takes the old one's place: after a power cut there must be one or the other.
+        let written = std::fs::File::create(&tmp).and_then(|mut f| f.write_all(&bytes).and_then(|()| f.sync_all()));
+        written.inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })?;
         // On Windows a virus scanner may hold a new file for a moment. That mustn't cost a finished search.
         for wait in [10, 100, 500, 1500] {
             match std::fs::rename(&tmp, dir.join("job.json")) {
@@ -187,6 +218,9 @@ impl Store {
     pub fn load(&self, id: &str) -> Option<Job> {
         if !valid_id(id) {
             return None;
+        }
+        if let Some(job) = self.unsaved().get(id) {
+            return Some(job.clone());
         }
         let bytes = std::fs::read(self.dir(id).join("job.json")).ok()?;
         serde_json::from_slice(&bytes).ok()
@@ -215,8 +249,45 @@ impl Store {
         ids.iter().filter_map(|id| self.load(id)).take(limit).collect()
     }
 
-    /// After a restart: returns queued ids oldest first, and fails jobs that were mid-run.
-    pub fn recover(&self) -> Result<Vec<String>> {
+    /// The recording in a folder whose job.json is damaged, under what is still known of it.
+    fn salvage(&self, id: &str) -> Option<Job> {
+        let dir = self.dir(id);
+        let (audio, bytes) = std::fs::read_dir(&dir).ok()?.flatten().find_map(|e| {
+            let name = e.file_name().into_string().ok().filter(|n| n.starts_with("audio."))?;
+            Some((name, e.metadata().ok()?.len()))
+        })?;
+        std::fs::rename(dir.join("job.json"), dir.join("job.json.damaged")).ok()?;
+        let made = id.get(..12).and_then(|t| u64::from_str_radix(t, 16).ok()).unwrap_or(0) / 1000;
+        Some(Job {
+            id: id.into(),
+            source: id.into(),
+            attempt: 1,
+            created: made,
+            updated: now(),
+            file_name: audio.clone(),
+            audio,
+            bytes,
+            form: JobForm::default(),
+            state: State::Done,
+            events: Vec::new(),
+            outcome: Some(LocateOutcome::error(
+                "The details of this recording were damaged, perhaps because the computer lost power. The sound is still here: fill in the start time and place again to search.",
+            )),
+        })
+    }
+
+    /// After a restart: returns queued ids oldest first, fails jobs that were mid-run, and clears up what an upload that
+    /// was cut short left behind.
+    pub fn recover(&self) -> Vec<String> {
+        for id in self.ids() {
+            if !self.dir(&id).join("job.json").exists() {
+                self.discard(&id);
+            } else if self.load(&id).is_none()
+                && let Some(job) = self.salvage(&id)
+            {
+                self.keep(&job);
+            }
+        }
         let mut queued = Vec::new();
         for mut job in self.list(usize::MAX).into_iter().rev() {
             match job.state {
@@ -227,12 +298,12 @@ impl Store {
                     job.outcome = Some(LocateOutcome::error(
                         "The app was closed while this recording was being analysed. Use \"Run again\" to restart it.",
                     ));
-                    self.save(&job)?;
+                    self.keep(&job);
                 }
                 State::Done => {}
             }
         }
-        Ok(queued)
+        queued
     }
 
     /// Absolute path of a named artifact (`html`, `geojson`, `json`, `gpkg`, `spectrogram`) of a finished job, if it stays

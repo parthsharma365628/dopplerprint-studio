@@ -98,6 +98,87 @@ fn decode_mp3_fixture() {
     assert!((peak_freq(&spec) / 250.0 - 1.0).abs() < 0.006);
 }
 
+fn fixture(name: &str) -> Vec<u8> {
+    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/audio/testdata").join(name)).unwrap()
+}
+
+/// `bytes` read as a file called `name`.
+fn decode_bytes(name: &str, bytes: &[u8]) -> anyhow::Result<(Audio, AudioInfo)> {
+    let p = tmp_path(name);
+    std::fs::write(&p, bytes).unwrap();
+    let r = decode_band(&p, 1000.0);
+    std::fs::remove_file(&p).ok();
+    r
+}
+
+/// Four seconds of 250 Hz, however they are packed.
+#[test]
+fn every_kind_of_recording_keeps_its_length_and_pitch() {
+    for name in ["tone250.aac", "tone250.webm", "tone250-opus.mp4", "tone250-alac.m4a", "tone250-pieces.m4a"] {
+        let (a, _) = decode_bytes(name, &fixture(name)).unwrap();
+        assert!((a.duration_s() - 4.0).abs() < 0.1, "{name}: {} s", a.duration_s());
+        let spec = log_power_spectrogram(&a, &SpecParams { win_s: 0.5, hop_s: 0.125, ..Default::default() });
+        assert!((peak_freq(&spec) / 250.0 - 1.0).abs() < 0.006, "{name}");
+    }
+}
+
+/// A recorder that crashed or ran out of power leaves a file without its end.
+#[test]
+fn a_recording_without_its_end_gives_what_is_there() {
+    for name in ["tone250.aac", "tone250.webm", "tone250-pieces.m4a", "tone250.mp3"] {
+        let all = fixture(name);
+        let (a, _) = decode_bytes(&format!("cut-{name}"), &all[..all.len() * 7 / 10]).unwrap();
+        assert!((1.5..3.5).contains(&a.duration_s()), "{name}: {} s", a.duration_s());
+    }
+    let all = fixture("tone250-alac.m4a");
+    let e = decode_bytes("cut.m4a", &all[..all.len() / 2]).unwrap_err();
+    assert!(e.to_string().contains("cut short"), "{e:#}");
+    let e = decode_bytes("page.m4a", b"<html><body>Sign in</body></html>").unwrap_err();
+    assert!(e.to_string().contains("can't be read as sound"), "{e:#}");
+}
+
+/// Damaged spots once cost the whole recording. Later sound must also stay at its time.
+#[test]
+fn damaged_spots_become_silence_of_the_same_length() {
+    let mut b = fixture("tone250.aac");
+    let whole = decode_bytes("whole.aac", &b).unwrap().0.duration_s();
+    // Scrambles the sound of two frames, behind their headers.
+    let frames: Vec<usize> = std::iter::successors(Some(0), |&i| {
+        let n = (usize::from(b.get(i + 3)? & 3) << 11) | (usize::from(b[i + 4]) << 3) | usize::from(b[i + 5] >> 5);
+        (i + n < b.len()).then_some(i + n)
+    })
+    .collect();
+    for &i in &frames[20..22] {
+        b[i + 7..i + 20].fill(0xB7);
+    }
+    let (a, info) = decode_bytes("spots.aac", &b).unwrap();
+    assert!(info.skipped_packets > 0, "nothing was damaged, so this shows nothing");
+    assert!((a.duration_s() - whole).abs() < 0.01, "{} s of {whole}", a.duration_s());
+    // Damaged throughout.
+    for &i in &frames {
+        b[i + 7..(i + 20).min(fixture("tone250.aac").len())].fill(0xB7);
+    }
+    let e = decode_bytes("ruin.aac", &b).unwrap_err();
+    assert!(e.to_string().contains("too damaged"), "{e:#}");
+}
+
+/// Float samples as a crash leaves them, in a file that is marked as one that may pass 4 GB.
+#[test]
+fn numbers_that_are_no_sound_are_left_out() {
+    let mut v = tone(8000, 2.0, 250.0, 0.5);
+    (v[100], v[200], v[300]) = (f32::NAN, f32::INFINITY, 3e38);
+    let data: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+    let mut b = [&b"RF64\xFF\xFF\xFF\xFFWAVEds64"[..], &28u32.to_le_bytes(), &[0; 28], b"fmt ", &16u32.to_le_bytes(), &[3, 0, 1, 0]].concat();
+    for n in [8000u32, 32000, 32 << 16 | 4] {
+        b.extend(n.to_le_bytes());
+    }
+    b.extend(b"data\xFF\xFF\xFF\xFF");
+    b.extend(data);
+    let (a, _) = decode_bytes("float.wav", &b).unwrap();
+    assert!((a.duration_s() - 2.0).abs() < 0.01, "{}", a.duration_s());
+    assert!(a.samples.iter().all(|x| x.abs() < 0.8));
+}
+
 #[test]
 fn decimation_is_exact_rate_and_rejects_aliases() {
     assert_eq!(decimation_factor(48000, 1000.0), 16);

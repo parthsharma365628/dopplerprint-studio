@@ -1,0 +1,19 @@
+# opus-decoder 0.1.1 (https://github.com/TadeuszWolfGang/Rusopus, MIT or Apache-2.0, used here under Apache-2.0) with one
+# change, in src/celt/kiss_fft.rs: `flat_fft_forward` uses rustfft. It summed every pair of samples, with a sine for each,
+# and took most of the time of decoding.
+[package]
+name = "opus-decoder"
+version = "0.1.1"
+edition = "2024"
+description = "Pure-Rust Opus decoder"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/TadeuszWolfGang/Rusopus"
+publish = false
+
+[lib]
+name = "opus_decoder"
+doctest = false
+
+[dependencies]
+rustfft = "6"
+thiserror = "2"

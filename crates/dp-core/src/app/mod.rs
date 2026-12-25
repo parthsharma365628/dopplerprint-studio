@@ -26,6 +26,7 @@ pub mod results;
 mod run;
 pub mod text;
 pub mod tracing;
+pub mod trouble;
 pub mod ui;
 mod watch;
 pub mod weather;
@@ -37,6 +38,7 @@ pub use inputs::missing_fields;
 pub use many::{Estimate, estimate};
 pub use report::{Report, Status};
 pub use run::own_log;
+pub use trouble::explain;
 pub use ui::{ConsoleUi, QuietUi, Ui, size_text};
 pub use watch::Stopped;
 

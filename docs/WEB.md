@@ -111,7 +111,7 @@ chance check, so the site shows the count beside the result and in the editor.
 | `POST /api/jobs/{id}/fit` | The curve that `{settings, points: [[s, Hz]], snap}` gives | Moving or drawing a curve |
 | `POST /api/overhead` | Propeller planes and helicopters about to pass `{near, ground_m, source}` (height of the ground, 0 when unknown; adsb.lol, or adsb.fi when the person picks it): `{area, planes: [{name, type_code, engine, in_s, distance_m, altitude_m}]}`. The source learns the place to about 10 km ([how often it comes true](research/live_passes_2026-12-25.md)) | "Is a plane coming?" |
 | `POST /api/look` | What can be told about a file before a search: `{saved: {t, wall, is_start} or null, heard: {duration_s, verdict: "usable", "doubtful" or "nothing", passes_s, why} or null, error}`. `t` is UNIX time; `wall` is the clock's time when the metadata has no zone. Body is the audio, `X-Filename` its name, `X-Page` any text that names the page: its newer look replaces an older one. Nothing is kept. 503 when 4 are under way | A file just chosen |
-| `POST /api/estimate` | What a search would take, for the same form as `POST /api/jobs`: `{days, windows, future_from_utc?, checkable, download_gb, disk_gb, used_gb, limit_gb, search_s: [without, with the chance check], device}`. Looks up a place name like the search does | How sure is the date? |
+| `POST /api/estimate` | What a search would take, for the same form as `POST /api/jobs`: `{days, windows, future_from_utc?, checkable, download_gb, disk_gb, used_gb, limit_gb, free_gb?, search_s: [without, with the chance check], device}`. Looks up a place name like the search does | How sure is the date? |
 | `POST /api/logs` | Keeps a flight log of the user's own and says what it holds: `{id, name, holds: {aircraft, from, to, positions}}`, or 422 with what is wrong. Body is the file, `X-Filename` its name. The form then carries `logs: [{id, name}]`. One that no recording uses is deleted after a day | "Your own flight log" |
 | `DELETE /api/jobs/{id}` | Removes the recording and results. While it is being analysed: stops the search and keeps the recording (202) | Delete, Stop this search |
 | `GET /api/jobs/{id}/audio` | The uploaded file | Player |
@@ -187,5 +187,7 @@ MapLibre GL JS (BSD-3-Clause) and Barlow (OFL) are in `web/vendor` with their li
 cut down from audiobuffer-to-wav (MIT), whose licence is there too. `samples/basemap.json` is from
 Overture Maps, © OpenStreetMap contributors (ODbL). `samples/states.json` is from us-atlas (US Census, public domain).
 
+The Opus decoder is opus-decoder 0.1.1 (MIT or Apache-2.0, used under Apache-2.0), kept in `vendor/opus-decoder` with its licence and a faster
+Fourier transform ([AUDIO.md](AUDIO.md)).
 The web server is tiny_http 0.12 (MIT or Apache-2.0), kept in `vendor/tiny_http` with its licences and one fix
 (BUG-20261225-W3).

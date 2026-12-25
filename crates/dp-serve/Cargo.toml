@@ -10,6 +10,7 @@ homepage.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 serde.workspace = true
+thiserror.workspace = true
 serde_json.workspace = true
 tiny_http = { path = "../../vendor/tiny_http" } # 0.12 with a fix, see its Cargo.toml
 

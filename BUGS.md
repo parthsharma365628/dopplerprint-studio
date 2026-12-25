@@ -2188,3 +2188,80 @@ free/wide/skip/styp box plus stray tail bytes is still refused.
 Answers to the "Needs verification" list of 2026-12-26 00:21 IST (2026-12-26 00:42 IST, Claude): the `(UTC)` form of an AudioMoth comment is read, and now has a
 test. An AudioMoth comment now wins whatever the order of the tags (`3a753e0`). A time zone chosen before the file is kept, and pass times are held
 within the recording (`00bf91e`, `3a753e0`). "Give or take" was already left alone when someone changed it after the fill (`clear` in `look.js`).
+
+### BUG-20261226-R1 (P2) — One damaged spot makes a recording unusable, or crashes the decoder
+- Status: RESOLVED (commit `a8ca900`)
+- Found: 2026-12-26, by the robustness thread, trying to break the app
+- Where: `crates/dp-core/src/audio/decode.rs`
+- Wrong result: in 900 damaged copies of 15 files, AAC was refused for one bad packet, 21 of 60 MKV files panicked in symphonia, files cut short were refused, and absurd sample values crashed the pass finder.
+- 2026-12-26 01:50 IST (Claude, robustness): damaged packets become silence of the same length, cut-short files give the sound they have, and what stays unreadable is said plainly. Proof: the new tests in `audio/tests.rs`.
+
+### BUG-20261226-R2 (P2) — Opus in an MP4 is 0.29 s late
+- Status: RESOLVED (commit `a8ca900`)
+- Found: 2026-12-26, by the robustness thread, trying to break the app
+- Where: `crates/dp-core/src/audio/priming.rs`
+- Wrong result: the pre-skip was read with its bytes in the wrong order, which shifts every pass.
+- 2026-12-26 01:50 IST (Claude, robustness): read in the order MP4 uses. The length now equals the Ogg and WebM copies of the same sound. Proof: the pre-skip test in `audio/priming.rs`.
+
+### BUG-20261226-R3 (P3) — Opus recordings take very long to read
+- Status: RESOLVED (commit `ef901a8`)
+- Found: 2026-12-26, by the robustness thread, trying to break the app
+- Where: opus-decoder 0.1.1, `celt/kiss_fft.rs`
+- Wrong result: 8 s for 40 s of sound, because its Fourier transform was a plain sum.
+- 2026-12-26 01:50 IST (Claude, robustness): a copy in `vendor/opus-decoder` uses rustfft: 0.1 s, within 1.5e-5 of libopus.
+
+### BUG-20261226-R4 (P2) — A lost connection ends the search, and what was fetched is read again
+- Status: RESOLVED (commit `2df8327`)
+- Found: 2026-12-26, by the robustness thread, trying to break the app
+- Where: `crates/dp-core/src/app/{http,fetch,flights}.rs`, `dem/download.rs`, `weather/openmeteo.rs`
+- Wrong result: a drop of a few seconds failed a download of hundreds of MB; a sign-in page could be kept as data; stopping did nothing during a download; a slow line hit a total time limit.
+- 2026-12-26 01:50 IST (Claude, robustness): downloads wait up to about two minutes, say so, go on from the same byte, check what they get and stop when told. Tried on real adsb.lol data with the connection cut for 14 s, and with the app killed: the next search went straight to the missing tracks. Proof: the tests in `app/http.rs` and `dem/download.rs`.
+
+### BUG-20261226-R5 (P2) — A full disk gives raw system errors and can stop the server
+- Status: RESOLVED (commit `2df8327` and `360c381`)
+- Found: 2026-12-26, by the robustness thread, trying to break the app
+- Where: `crates/dp-core/src/app/{cache,trouble}.rs`, `crates/dp-serve/src/jobs/store.rs`
+- Wrong result: "os error 28", a search that never ended for the page, and a panic when the log could not be written.
+- 2026-12-26 01:50 IST (Claude, robustness): free space is checked before downloading and shown with the search's needs; a full disk is named; the server goes on and recordings can still be deleted. Tried on a 700 MB disk. Proof: `app::trouble::tests`, `a_search_ends_for_the_page_even_when_nothing_can_be_saved`, the web check about a disk without room.
+
+### BUG-20261226-R6 (P2) — A crash or power cut can hide a recording
+- Status: RESOLVED (commit `360c381`)
+- Found: 2026-12-26, by the robustness thread, trying to break the app
+- Where: `crates/dp-serve/src/jobs/store.rs`, `upload.rs`
+- Wrong result: a half-written `job.json` made the recording vanish from the list, half uploads stayed on disk, and an upload cut off was searched as if whole.
+- 2026-12-26 01:50 IST (Claude, robustness): files are flushed before they replace the old one, a damaged one is rebuilt with a message, half uploads are cleared or refused. Proof: `what_a_crash_leaves_is_cleared_up_or_saved`, `an_upload_that_was_cut_off_is_not_kept`.
+
+### BUG-20261226-R7 (P2) — Starting the app twice lets two servers change the same recordings
+- Status: RESOLVED (commit `360c381`)
+- Found: 2026-12-26, by the robustness thread, trying to break the app
+- Where: `crates/dp-serve/src/lib.rs`
+- Wrong result: the second start marked the running search as broken off.
+- 2026-12-26 01:50 IST (Claude, robustness): one server per jobs folder, on a file lock; the second start opens the first. Proof: `a_second_server_on_the_same_recordings_says_where_the_first_is`.
+
+### BUG-20261226-05 (P3, PR #55) — dayFirst still renames filenames whose ending is 1, 6+ or all-digit characters
+- Status: RESOLVED (commit `50b6379`)
+- Found: 2026-12-26 01:44 IST, at main `47baaa9`
+- Where: `crates/dp-serve/src/web/when.js`
+- Wrong result: "2026-11-04 recording.backup", "2026-11-04 a.x" and "2026-11-04 recording.123456" were turned into 04/11/26.
+- 2026-12-26 02:00 IST (Claude, robustness): an ending may have any length. A word without a letter ("3.5"), one that ends in a full stop ("e.g.") and the websites named still count as text. Names of several words still turn. Proof: the web check "BUG-20261225-116 to 118", with the three names added.
+
+### BUG-20261226-06 (P3, PR #55) — nationwide rival message counts matches but says "times searched"
+- Status: RESOLVED (commit `5ee5b94`)
+- Found: 2026-12-26 01:44 IST, at main `47baaa9`
+- Where: `crates/dp-core/src/app/nationwide.rs`
+- Wrong result: "flights at 2 of the times searched" although three or more times fit.
+- 2026-12-26 02:00 IST (Claude, robustness): it now says "2 different matches". Proof: `the_same_flights_over_the_same_spot_are_one_match`.
+
+### BUG-20261226-07 (P3, PR #53) — a look refused with 503 silently fills nothing and says nothing
+- Status: RESOLVED (commit `af08db0`)
+- Found: 2026-12-26 01:44 IST, at main `47baaa9`
+- Where: `crates/dp-serve/src/web/look.js`
+- Wrong result: with four other checks under way, no start time was filled in and nothing said why.
+- 2026-12-26 02:00 IST (Claude, robustness): the page says that it waits, asks again for up to 30 seconds, and then shows the engine's reason. Other answers of the engine, such as a full disk, are shown too. Proof: the web check "BUG-20261226-07".
+
+### BUG-20261226-R8 (P2) — One damaged file in the flight cache blocks its date for good
+- Status: RESOLVED (commit `82bf28d`)
+- Found: 2026-12-26, by the robustness thread, damaging a real cache file by file
+- Where: `crates/dp-core/src/adsb/manifest.rs`, `ingest.rs`, `crates/dp-core/src/files.rs`
+- Wrong result: after a file was cut short or blanked, as a power cut can do, every search of that date ended with "Parquet error: Invalid Parquet file. Corrupt footer". A blank manifest blocked the other dates too.
+- 2026-12-26 02:30 IST (Claude, robustness): such a day counts as missing and is fetched again, using the tracks still there; new files are flushed before they get their final name. Tried on real data: with one file cut in half, the next search fetched 0.14 GB and found the plane. Damaged ground heights and aircraft tables already mended themselves. Damage in the middle of a file is still only reported. Proof: `a_damaged_day_counts_as_missing_and_leaves_the_others`.

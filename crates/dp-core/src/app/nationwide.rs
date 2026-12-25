@@ -59,6 +59,14 @@ fn distinct(each: Vec<Rival>) -> Vec<Rival> {
     out
 }
 
+/// `n` counts matches, not times: one match can come up at several of the times searched.
+fn rivals_message(n: usize) -> String {
+    format!(
+        "searched the whole country, and {n} different matches fit about equally well (within {AMBIGUITY_MARGIN:.0} of the best), so there is no telling which was heard. Say roughly where it was recorded, or narrow the date or time.{}",
+        if n > MAX { format!(" The best {MAX} are shown.") } else { String::new() }
+    )
+}
+
 /// The area and the indices of `events` it was found from (`GlobalResult::events_used`). Every window of `plan` is
 /// searched; decoys run only where flights are `covered`, that is on days already cached.
 pub fn find_area(
@@ -118,12 +126,7 @@ pub fn find_area(
     each.sort_by(|x, y| y.best.score.total_cmp(&x.best.score));
     let each = distinct(each);
     if each.len() > 1 {
-        let why = format!(
-            "searched the whole country, and flights at {} of the times searched fit about equally well (within {AMBIGUITY_MARGIN:.0} of the best), so there is no telling which was heard. Say roughly where it was recorded, or narrow the date or time.{}",
-            each.len(),
-            if each.len() > MAX { format!(" The best {MAX} are shown.") } else { String::new() }
-        );
-        return Ok(Found::Rivals { why, rivals: each, flights });
+        return Ok(Found::Rivals { why: rivals_message(each.len()), rivals: each, flights });
     }
     // A nationwide match is the best of thousands of flights; the regional decoy only replays one area.
     let shifts = plan.shifts(covered, decoy::NATIONWIDE);
@@ -222,6 +225,7 @@ mod tests {
         };
         let each = vec![rival(0, 40.0, &["a", "b"]), rival(1, 40.01, &["b", "a"]), rival(2, 40.2, &["a", "b"]), rival(3, 40.0, &["a", "c"])];
         assert_eq!(distinct(each).iter().map(|r| r.window).collect::<Vec<_>>(), [0, 2, 3], "far apart, or another flight, is another match");
+        assert!(rivals_message(3).contains("3 different matches fit") && !rivals_message(3).contains("times"));
     }
 
     #[test]
