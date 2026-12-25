@@ -168,6 +168,8 @@ impl Plan {
                 let (w, last) = (&self.windows[from], &self.windows[to - 1]);
                 let whole = self.day.iter().filter(|d| **d == self.day[from]).count() == to - from;
                 let date = civil_date(w.lo);
+                // Nor is a date whole when its later hours are still to come.
+                let whole = whole && self.future.is_none_or(|t| civil_date(t) != date);
                 // Midnight at the end belongs to the day before.
                 gone.push(if whole && date == civil_date(last.hi - 1e-3) { format!("{date} UTC") } else { format!("{} to {}", fmt_utc(w.lo), fmt_utc(last.hi)) });
             }
@@ -284,6 +286,16 @@ mod tests {
         assert_eq!((p.windows.len(), p.searched_days()), (2, 2));
         assert_eq!(p.report().future_from_utc.as_deref(), Some("2026-09-10 13:10:00 UTC"));
         assert_eq!(plan(600.0, 7).report().future_from_utc, None);
+    }
+
+    #[test]
+    fn a_missing_day_that_isnt_over_is_named_by_its_times() {
+        let noon = T - H - 1200.0;
+        let prior = StartPrior { lo: noon - 12.0 * H, hi: noon + 12.0 * H, nominal: noon, source: String::new() };
+        let mut p = Plan::new(&prior, 1, 120.0, 900.0, noon + 1.5 * H).unwrap();
+        assert_eq!(p.keep(&|_| false), ["2026-09-08 00:00:00 UTC to 2026-09-08 14:00:00 UTC"]);
+        let mut over = Plan::new(&prior, 1, 120.0, 900.0, f64::INFINITY).unwrap();
+        assert_eq!(over.keep(&|_| false), ["2026-09-08 UTC"]);
     }
 
     #[test]
