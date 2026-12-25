@@ -1430,3 +1430,16 @@ seen_pos > 0 because in_s = -age.
 - Fix: every track of that address is compared, newest first. Test `a_flight_cut_at_midnight_is_whole_again`.
 - Also: live positions are read from a list named `aircraft` as well as `ac`, since versions of the format differ.
   Not tried live.
+
+### BUG-20261225-87 (P3, PR #26) — "None in the next 5 minutes" beside a keep-recording plane (residual BUG-78)
+
+- Status: RESOLVED (commit `2102ee3`)
+- Found: 2026-12-25 07:33 IST, at main 1019305
+- Where: crates/dp-serve/src/web/coming.js (ask())
+- Wrong result: the note is chosen from next.length only, so when the
+    only listed plane is a retained past one ("Keep recording for another
+    ..."), the note above it says "None in the next 5 minutes near ...".
+    Past planes are also retained across a source switch's first answer
+    (only place change clears them).
+- 2026-12-25 08:25 IST (Claude, interface): the note now says "No other plane in the next 5 minutes" while a past one is listed. The second part doesn't happen: every switch of source goes through `stop()`, which empties the list. Web check `BUG-20261225-87`.
+- Also, from the notes on PR #27: "Is a plane coming?" is hidden again when looking is stopped while an old recording is being changed (same commit and check), and `tools/windows/page.js` no longer hides why it failed. If a recording made there fails, its button stays so that the reason can be read.
