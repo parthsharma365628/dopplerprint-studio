@@ -52,11 +52,22 @@ Keep the black window open while you use the app, and close it to stop. Your rec
 
 - **A propeller plane or helicopter passing by**, from before it is near until it has gone. Jets rarely work.
 - **When it started**, to within a few minutes. Seconds are better. The wrong time zone is the most common mistake.
+  If you aren't sure of the date, see [below](#if-you-dont-know-the-date).
 - **Roughly where**, such as a town. The search covers 10 km around it unless you change that.
 - **A place in the 48 connected US states.** Other areas aren't supported yet.
 
 A search near a known place downloads 0.1 to 0.6 GB of flight logs for a start time known to an hour or so. A search of the whole
 country downloads about 3.5 GB.
+
+### If you don't know the date
+
+Under **How sure is the date?**, choose anything from two days to a month from the date you give. **Any time of day** under
+**Give or take** covers the hours too. Before the search starts, the app shows how much it will download, the disk space and a rough time.
+
+- **Downloads:** about 0.4 to 0.7 GB for each day near a place, so up to 5 GB for a week and 22 GB for a month. A search of the whole country takes about 3.5 GB a day.
+- **Any time of day** never gives a confirmed location, only a list of possible matches.
+- **Tested so far:** one clip, over at most 3 days. A full week or month hasn't been tested, and neither has running it on a graphics card. The
+  [research note](docs/research/many_days_2026-12-25.md) has the figures.
 
 ## What it does
 
@@ -65,6 +76,9 @@ panel says where in the sky to look, and how high, how fast and how far away the
 
 **Shows the other places it could be.** One straight pass sounds the same from both sides of the plane's path, so there is a
 mirror spot. The heatmap and the outlined 90% region show both.
+
+**Shows each plane that fits closely.** When several flights fit about equally well, each gets a tab with its own values and map, marked
+"Possible, not confirmed". At most one of them is right, and it can be none.
 
 **Says when it doesn't know.** Each match is searched again with flights from nine other times. If any of those fits as well, no location is given.
 
