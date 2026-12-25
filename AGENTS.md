@@ -1,6 +1,6 @@
 # Guide for coding agents
 
-Dopplerprint Studio locates a recording from the aircraft heard in it. It is a fork of
+DopplerPin (called Dopplerprint Studio until 2026-12-25) locates a recording from the aircraft heard in it. It is a fork of
 [Hexay/dopplerprint](https://github.com/Hexay/dopplerprint) at `c271b82`. Read [CONTRIBUTING.md](CONTRIBUTING.md)
 for the code rules and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design.
 
@@ -67,6 +67,8 @@ that was "not acquired by Runner" needs a re-run, not a fix. On Windows, rename 
   `web/vendor` or beside the code, and list it in `docs/WEB.md`.
 - Don't copy code from KhyBolt/aircraft-doppler or Xbang0222/doparc. Neither has an open-source licence.
 - Don't commit recordings, ADS-B archives or anything else under `data/` except `data/MANIFEST.md`.
+- People see the name DopplerPin. Files, folders, downloads, the repository and the `dopplerprint` command keep the old name: renaming
+  them breaks links and loses people's data. "Dopplerprint" alone means the upstream project.
 - Keep `LICENSE` and the credit to Henry Alexander.
 - Use branches and pull requests for changes to `main`.
 - Every commit carries `Co-authored-by: parthsharma365628 <77784457+parthsharma365628@users.noreply.github.com>`. The owner asked for it.

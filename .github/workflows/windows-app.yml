@@ -69,6 +69,6 @@ jobs:
       - run: |
           (cd out && zip -r ../Dopplerprint-Windows.zip Dopplerprint)
           gh release view windows-app >/dev/null 2>&1 || gh release create windows-app --prerelease --target "$SHA" \
-            --title "Dopplerprint for Windows" --notes "Building..."
+            --title "DopplerPin for Windows" --notes "Building..."
           gh release upload windows-app Dopplerprint-Windows.zip --clobber
-          gh release edit windows-app --notes "Unzip, then double-click Start Dopplerprint.bat. Built from $SHA."
+          gh release edit windows-app --title "DopplerPin for Windows" --notes "Unzip, then double-click Start Dopplerprint.bat. Built from $SHA."

@@ -33,7 +33,7 @@ export const TIPS = {
 export function failedTip(message = "") {
   if (/you stopped/i.test(message)) return "Change the details if you like, then search again.";
   if (/https?:|connect|timed out|dns|network/i.test(message)) return "This is about the internet connection, not your recording. Check it, then search again. What was already downloaded is kept.";
-  if (/os error|denied|disk|no space/i.test(message)) return "This is about a file on this computer, not your recording. Close other copies of Dopplerprint, check that its “data” folder can be written to and the disk isn't full, then search again.";
+  if (/os error|denied|disk|no space/i.test(message)) return "This is about a file on this computer, not your recording. Close other copies of DopplerPin, check that its “data” folder can be written to and the disk isn't full, then search again.";
   return "Search again. If the same message comes back, something is wrong in the program or its flight data, not in your recording.";
 }
 

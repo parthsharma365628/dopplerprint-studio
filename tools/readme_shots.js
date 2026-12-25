@@ -42,7 +42,7 @@ ${rings}<path d="M780 172 C 880 158, 1120 128, 1280 84" fill="none" stroke="#145
 <path d="${curve}" fill="none" stroke="#b0124f" stroke-width="6" stroke-linecap="round"/>
 <circle cx="930" cy="388" r="15" fill="#fff" stroke="#b0124f" stroke-width="5"/><circle cx="930" cy="388" r="5" fill="#b0124f"/>
 <g transform="translate(1010 140) rotate(82) scale(1.9)" fill="#12263f"><path d="M0-24C3-24 4-20 4-14V-8L30-5V2L4 3 2 17 11 20V24L0 23-11 24V20L-2 17-4 3-30 2V-5L-4-8V-14C-4-20-3-24 0-24Z"/></g>
-</svg><div style="top:92px;font:92px/1 C">Dopplerprint Studio</div>
+</svg><div style="top:92px;font:92px/1 C">DopplerPin</div>
 <div style="top:214px;font:600 38px/1.2 B;color:#b0124f">Where was this recorded?</div>
 <div style="top:274px;font:400 29px/1.38 B;color:#3d4d66">The planes you can hear in it<br>give the place away.</div>`;
 

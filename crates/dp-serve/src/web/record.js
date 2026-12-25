@@ -5,7 +5,7 @@ import { metresText } from "./explain.js";
 
 const LONGEST = 20 * 60; // seconds
 /** Why this page can't record, or null. Browsers give out the microphone only on https or on the computer the page came from. */
-const cannot = () => (!globalThis.isSecureContext ? "You can record here only in a browser on the computer that runs Dopplerprint. On another device, record with its own app and add the file."
+const cannot = () => (!globalThis.isSecureContext ? "You can record here only in a browser on the computer that runs DopplerPin. On another device, record with its own app and add the file."
   : !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined" ? "This browser can't record. Add a file instead." : null);
 const pad = (n) => String(n).padStart(2, "0");
 
