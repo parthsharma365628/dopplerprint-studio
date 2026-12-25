@@ -5,7 +5,7 @@ import { Flight, distance, predict } from "./flight.js";
 import { Timeline, clock } from "./timeline.js";
 import { Player } from "./player.js";
 import { fromEngine, fromFile } from "./spectrum.js";
-import { LocateForm } from "./form.js";
+import { LocateForm, searched } from "./form.js";
 import { resultPanel, others, answer, guess } from "./result.js";
 import { howPage } from "./how.js";
 import { TraceView } from "./trace.js";
@@ -299,7 +299,7 @@ function newForm(mine, job) {
   else if (!form.reuse) form.need([]);
   form.area();
   if (!form.file && !form.reuse) $("live").textContent = "Choose a recording to see its sound here.";
-  if (!form.center()) map.fit([[-124, 25], [-67, 49]], 30, 6);
+  if (!searched(form.values())) map.fit([[-124, 25], [-67, 49]], 30, 6);
 }
 
 let previews = 0;       // the newest preview wins, and a finished result beats any preview
@@ -380,8 +380,8 @@ async function openJob(id, mine) {
     if (!drawnArea) {
       drawnArea = true; empty(); timeline.load({}); player.load(null, 0); map.set({ showCoverage: false });
       form.el.isConnected || panel(); api.audioBlob(job.audio_url).then((b) => mine === route && !cur && preview(b, mine)).catch(() => {});
-      const c = /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)/.exec(job.form.near || job.form.claim || "");
-      if (c) { const km = job.form.radius_km || 10; map.area([+c[2], +c[1]], km * 1000); map.fit([[+c[2] - km / 85, +c[1] - km / 111], [+c[2] + km / 85, +c[1] + km / 111]], 50, 13); }
+      const s = searched(job.form);
+      if (s) { const { center: [lng, lat], km } = s; map.area(s.center, km * 1000); map.fit([[lng - km / 85, lat - km / 111], [lng + km / 85, lat + km / 111]], 50, 13); }
     }
     panel(progressPanel(job));
     await new Promise((r) => setTimeout(r, wait)); wait = Math.min(wait * 1.2, 2500);

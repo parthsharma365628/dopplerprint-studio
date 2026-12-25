@@ -10,6 +10,15 @@ import { coming } from "./coming.js";
 const size = (b) => (b >= 999.95e6 ? `${(b / 1e9).toFixed(1)} GB` : b > 999e3 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
 const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
 
+/** The circle a search covers, `{center: [lng, lat], km}`, when its place is given in numbers: lat,lon or lat,lon,radius or west,south,east,north. Null for a name. */
+export function searched({ near, claim, radius_km }) {
+  const n = (near || claim || "").split(",").map((x) => (x.trim() ? Number(x) : NaN));
+  if (n.length < 2 || n.length > 4 || !n.every(Number.isFinite)) return null;
+  const box = n.length === 4, [lat, lng] = box ? [(n[1] + n[3]) / 2, (n[0] + n[2]) / 2] : n;
+  const own = box ? Math.hypot((n[3] - n[1]) * 111, (n[2] - n[0]) * 111 * Math.cos(lat * Math.PI / 180)) / 2 : n[2];
+  return { center: [lng, lat], km: radius_km || (near ? own || 10 : Math.max(own || 0, 10)) };
+}
+
 export class LocateForm extends EventTarget {
   constructor() {
     super();
@@ -75,7 +84,7 @@ export class LocateForm extends EventTarget {
   }
   center() { const m = COORDS.exec($("near").value); return m ? [+m[2], +m[1]] : null; }
   setCenter([lng, lat]) { $("near").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; this.hints(); this.area(); }
-  area() { const c = this.center(); this.dispatchEvent(new CustomEvent("area", { detail: { center: c, km: +$("radius").value || 10 } })); }
+  area() { this.dispatchEvent(new CustomEvent("area", { detail: searched(this.values()) || { center: null, km: 10 } })); }
 
   hints() {
     const v = this.values(), c = this.center(), placed = v.near || v.claim;
