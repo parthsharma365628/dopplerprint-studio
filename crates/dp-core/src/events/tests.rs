@@ -289,3 +289,24 @@ fn a_straight_pass_is_not_joined() {
     let ev = super::discover_audio(&Audio { sample_rate: 4000, samples }, &DiscoverConfig::default());
     assert!(!ev.is_empty() && ev.iter().all(|e| !e.turns()), "{:?}", ev.iter().map(|e| (e.fit_span, e.fit.rmse_hz)).collect::<Vec<_>>());
 }
+
+#[test]
+fn a_second_listen_only_when_nothing_was_heard() {
+    let plane = Flyover { f0: 95.0, v: 60.0, d: 500.0, ta: 45.0, alt_frac: 0.7, mic_h: 1.5, reflect: 0.3, harmonics: vec![(1, 1.0), (2, 0.6)], c: C };
+    let cfg = DiscoverConfig::default();
+    let hear = |noise: f64, amp: f32| {
+        let samples = plane.render(2500, 90.0, noise, &mut Rng(7919)).iter().map(|x| amp * x).collect();
+        listen(&Audio { sample_rate: 2500, samples }, &cfg)
+    };
+    let clear = hear(0.5, 1.0);
+    assert!(clear.events.iter().any(usable) && !clear.again && clear.cfg == cfg, "a clear plane is heard as before");
+    let buried = hear(1000.0, 1e-3);
+    assert!(!buried.events.iter().any(usable) && !buried.again && buried.cfg == cfg, "noise alone is no plane");
+
+    let c = again(&cfg).expect("not levelled yet");
+    assert_eq!((c.front.local_octaves, c.params.min_snr), (AGAIN_OCTAVES, AGAIN_MIN_SNR));
+    assert!(again(&c).is_none(), "levelled already");
+    let mut strict = cfg.clone();
+    strict.params.min_snr = 15.0;
+    assert_eq!(again(&strict).unwrap().params.min_snr, 15.0, "a stricter setting is kept");
+}

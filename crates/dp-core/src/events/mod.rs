@@ -184,6 +184,46 @@ pub fn discover_refined(audio: &Audio, spec: &LogSpectrogram, cfg: &DiscoverConf
     discover::discover_impl(spec, Some(&r), &cfg.params)
 }
 
+/// Half-width of the levelling across pitch in the second listen, and how clear a tone must be there. Chosen on 20
+/// of the 40 phone clips with noise mixed in: docs/research/noise_2026-12-26.md.
+const AGAIN_OCTAVES: f64 = 0.5;
+const AGAIN_MIN_SNR: f64 = 12.0;
+
+/// What was heard, and the image and settings it was heard with.
+pub struct Listened {
+    pub spec: LogSpectrogram,
+    pub cfg: DiscoverConfig,
+    pub events: Vec<Event>,
+    /// Nothing usable was heard at first, but something was with the background levelled out.
+    pub again: bool,
+}
+
+/// Discovery, with a second listen when nothing usable is heard: wind, traffic and voices are levelled out across
+/// pitch, which finds more tones but also more false ones, so a tone must be clearer there to count.
+pub fn listen(audio: &Audio, cfg: &DiscoverConfig) -> Listened {
+    let hear = |cfg: DiscoverConfig, again| {
+        let spec = cfg.front.spectrogram(audio);
+        let events = discover_refined(audio, &spec, &cfg);
+        Listened { spec, cfg, events, again }
+    };
+    let first = hear(cfg.clone(), false);
+    if first.events.iter().any(usable) {
+        return first;
+    }
+    match again(cfg).map(|c| hear(c, true)) {
+        Some(second) if second.events.iter().any(usable) => second,
+        _ => first,
+    }
+}
+
+/// Settings for the second listen, unless `cfg` levels the background already.
+fn again(cfg: &DiscoverConfig) -> Option<DiscoverConfig> {
+    let mut c = cfg.clone();
+    c.front.local_octaves = AGAIN_OCTAVES;
+    c.params.min_snr = c.params.min_snr.max(AGAIN_MIN_SNR);
+    (cfg.front.local_octaves <= 0.0).then_some(c)
+}
+
 pub fn events_to_json(events: &[Event]) -> anyhow::Result<String> {
     Ok(serde_json::to_string_pretty(events)?)
 }

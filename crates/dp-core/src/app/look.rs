@@ -9,7 +9,7 @@ use super::filetime::{FileTime, recording_time, wall_clock};
 use super::inputs::to_come;
 use super::run::no_passes;
 use super::tracing::{Heard, Tuning};
-use crate::events::{discover_refined, select, usable};
+use crate::events::{select, usable};
 
 /// Whether the recording has what a search needs. It is no promise of an answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -36,9 +36,9 @@ pub struct Look {
 /// Listens the way a search does, with the usual settings and at most `max_events` passes.
 pub fn listen(path: &Path, max_events: usize) -> Result<Look> {
     let h = Heard::load(path, &Tuning::default())?;
-    let events = discover_refined(&h.audio, &h.spec, &h.cfg);
+    let events = &h.found;
     let passes_s: Vec<f64> =
-        select(&events, max_events).into_iter().filter(|&i| usable(&events[i])).map(|i| events[i].fit.best.t_cpa_arrive.clamp(0.0, h.audio.duration_s())).collect();
+        select(events, max_events).into_iter().filter(|&i| usable(&events[i])).map(|i| events[i].fit.best.t_cpa_arrive.clamp(0.0, h.audio.duration_s())).collect();
     let verdict = match (events.is_empty(), passes_s.is_empty()) {
         (true, _) => Verdict::Nothing,
         (_, true) => Verdict::Doubtful,

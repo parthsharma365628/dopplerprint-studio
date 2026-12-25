@@ -16,6 +16,9 @@ pub struct WhitenParams {
     pub clip_hi: f32,
     /// Subtract each frame's median across bins (neutralises AGC and broadband bursts).
     pub frame_center: bool,
+    /// Half-width (octaves) of a running median across each frame, subtracted as well; 0 = off. Wind and traffic
+    /// raise some pitches more than others, which `frame_center` alone leaves in.
+    pub local_octaves: f64,
     /// Mains fundamental (50 or 60 Hz); its harmonics are zeroed within `notch_hz`.
     pub mains_hz: Option<f64>,
     pub notch_hz: f64,
@@ -30,12 +33,15 @@ impl Default for WhitenParams {
             clip_lo: -3.0,
             clip_hi: 8.0,
             frame_center: true,
+            local_octaves: 0.0,
             mains_hz: None,
             notch_hz: 0.6,
         }
     }
 }
 
+/// Bins between evaluations of the running median across a frame.
+const LOCAL_STRIDE: usize = 8;
 const MAD_TO_SIGMA: f32 = 1.4826;
 
 /// `power` is row-major `[frame][bin]`; returns z-scores in the same layout.
@@ -64,12 +70,18 @@ pub fn whiten(power: &[f32], n_t: usize, n_f: usize, dt: f64, freqs: &[f64], p: 
         .iter()
         .map(|&f| p.mains_hz.is_some_and(|m| near_harmonic(f, m, p.notch_hz)))
         .collect();
+    let bins_per_octave = if n_f > 1 { 1.0 / (freqs[1] / freqs[0]).log2() } else { 1.0 };
+    let half_f = (p.local_octaves * bins_per_octave).round() as usize;
     let mut out = vec![0f32; n_t * n_f];
     out.par_chunks_mut(n_f)
         .enumerate()
         .for_each_init(Vec::new, |scratch, (t, row)| {
             for (b, z) in row.iter_mut().enumerate() {
                 *z = cols[b][t];
+            }
+            if half_f > 0 {
+                let local = running_quantile(row, half_f, LOCAL_STRIDE, 0.5);
+                row.iter_mut().zip(&local).for_each(|(z, l)| *z -= l);
             }
             let c = if p.frame_center { median(row, scratch) } else { 0.0 };
             for (z, &n) in row.iter_mut().zip(&notch) {

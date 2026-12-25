@@ -1222,6 +1222,15 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "FEAT-20261226-N1: curves heard only with the background levelled out say so"(b, base) {
+    for (const levelled of [true, false]) {
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), [`POST /api/jobs/${ID}/trace`]: { ...sample("one-pass-trace"), levelled } });
+      await p.goto(`${base}#trace-${ID}`); await p.waitForSelector(".curves li");
+      assert.equal(/Nothing usable was heard at first/.test(await p.textContent("#panel")), levelled);
+      assert.deepEqual(p.problems, []);
+    }
+  },
+
   async "Curves: settings trace again, and can be undone"(b, base) {
     const trace = sample("one-pass-trace"), asked = [];
     const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), [`POST /api/jobs/${ID}/trace`]: (q) => { const { settings } = q.postDataJSON(); asked.push(settings); return settings?.min_snr > 15 ? { ...trace, settings, passes: [] } : { ...trace, settings: settings || trace.settings }; } });

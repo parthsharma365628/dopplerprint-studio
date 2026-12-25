@@ -56,6 +56,13 @@ Stationary tones are removed on purpose. Doppler ridges move, so they survive.
 
 `FrontEnd` computes several windows (0.5, 1 and 2 s by default), whitens each one, takes the element-wise maximum, and standardises the result again. Short windows follow the steep part around CPA; long windows resolve faint, slowly moving asymptotes.
 
+### Second listen (`events::listen`)
+
+When no usable pass is heard, the recording is searched once more with a running median across pitch (half an octave to each side) subtracted
+from every frame. Wind and traffic raise some pitches more than others, and the one median of step 3 leaves that in. It finds more tones and
+more false ones, so a tone then needs a detection z of 12 instead of 6. A recording with a usable pass is never listened to twice, so
+its result can't change. Measurements, and why ordinary noise reduction isn't used: docs/research/noise_2026-12-26.md.
+
 ### Persistent-line mask (`audio/lines.rs`, `FrontEnd::mask_lines`, on by default)
 
 Whitening removes a line that is always on, but not one that flickers (ENF-wandering hum, a motor that cycles), and a weak stationary path costs the tracker nothing. On real audio these lines are common and they are not only mains harmonics: Livermore has a 58.25 Hz motor-slip line with 3×/5×/15× companions in about a third of the files, plus 25 Hz lines, and Oyster Bay has 101/137/360 Hz (research_notes/…/corpus_signatures.md §3, §8).
