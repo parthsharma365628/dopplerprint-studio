@@ -92,7 +92,7 @@ pub fn start_prior(given: &Given, tolerance: Option<&str>, duration_s: f64) -> R
     })
 }
 
-/// The claimed place (`claim::judge`), if one was given. It can be anywhere and of any size, as it isn't searched.
+/// The claimed place (`claim::judge`), if one was given. It can be anywhere, and wider than a search, as it isn't searched.
 pub fn claimed(req: &LocateRequest, cache: &Cache, ui: &dyn Ui) -> Result<Option<Claimed>> {
     let Some(s) = req.claim.as_deref() else { return Ok(None) };
     let own = |e: NeedsInput| NeedsInput(e.0.replace("--near", "--claim").replace("The search radius", "The radius of --claim"));
@@ -105,7 +105,11 @@ pub fn claimed(req: &LocateRequest, cache: &Cache, ui: &dyn Ui) -> Result<Option
         _ => None,
     };
     let bbox = if let Near::BBox(b) = near { Some(b) } else { None };
-    Ok(Some(Claimed { place: circle(&near, label.as_deref(), exact).map_err(own)?, bbox }))
+    let place = circle(&near, label.as_deref(), exact).map_err(own)?;
+    if place.radius_km > claim::MAX_KM {
+        return Err(NeedsInput(format!("--claim is too wide to check; give a place within {:.0} km.", claim::MAX_KM)).into());
+    }
+    Ok(Some(Claimed { place, bbox }))
 }
 
 /// `--near`.
