@@ -108,6 +108,28 @@ const CHECKS = {
     assert.match(quiet, /No aircraft was heard.*can be missed/); assert.doesNotMatch(quiet, /without its sound/);
   },
 
+  async "Report: one page with nothing to fetch or run, that shows the place only for an answer"(b, base) {
+    const d = sample("one-pass"), name = "<img src=x onerror=alert(1)>.wav", make = async (status, r) => {
+      const j = { ...job(status), file_name: name }, p = await open(b, base, { [`GET /api/jobs/${ID}`]: j, ...files({ ...d, result: { ...d.result, ...r } }) }, { colorScheme: "dark" });
+      await p.addInitScript((id) => localStorage.setItem("dopplerprint-spots", JSON.stringify({ [id]: [-83.22222, 40.41111] })), ID);
+      await go(p, base, `job-${ID}`); await p.click("#report"); const said = await p.textContent("#report-offer");
+      await p.waitForSelector("#report-save:enabled", { timeout: 60000 });
+      const [tab] = await Promise.all([p.context().waitForEvent("page"), p.click("#report-open")]); await tab.waitForSelector("footer"); assert.match(await tab.title(), /recording/); await tab.close();
+      const [f] = await Promise.all([p.waitForEvent("download"), p.click("#report-save")]), html = fs.readFileSync(await f.path(), "utf8"); assert.deepEqual(p.problems, []); await p.close();
+      // As the person who gets it: any request at all is a fault.
+      const q = await b.newPage(), asked = []; await q.route(/^(?!data:)/, (x) => { asked.push(x.request().url()); return x.abort(); }); await q.setContent(html);
+      const seen = { said, html, text: await q.textContent("body"), pics: await q.$$eval("img, image", (e) => e.length), live: await q.$$eval("script, button, iframe, [onerror]", (e) => e.length) };
+      const map = await q.$eval("body > figure img", async (i) => { await i.decode(); const cv = document.createElement("canvas"), g = cv.getContext("2d"); cv.width = 100; cv.height = 56; g.drawImage(i, 0, 0, 100, 56); const px = g.getImageData(0, 0, 100, 56).data; return { light: px.reduce((a, v) => a + v, 0) / px.length, colours: new Set(new Uint32Array(px.buffer)).size }; }).catch(() => null);
+      await q.close(); assert.deepEqual(asked, []); assert.equal(seen.live, 0); assert.ok(seen.text.includes(name)); assert.doesNotMatch(html, /40\.41111|83\.22222/, "the true spot stays in the browser");
+      return { ...seen, map };
+    };
+    const yes = await make("found", {});
+    assert.match(yes.said, /shows where and when.*nor is the true spot you gave/s); assert.match(yes.text, /Recorded near 40\.41267, -83\.20107.*medium.*N1134F.*Could it be luck.*keep in mind/s);
+    assert.equal(yes.pics, 2); assert.ok(yes.map.colours > 100 && yes.map.light > 150, `a day map with something on it: ${JSON.stringify(yes.map)}`);
+    const no = await make("inconclusive", { status: "inconclusive", location: null, rejected: { lat: 40.412657, lon: -83.201223, score: 100 }, reasons: [{ code: "chance_match", message: "it could be luck" }] });
+    assert.match(no.said, /gives no location/); assert.match(no.text, /Can't tell where.*It could be luck\./s); assert.doesNotMatch(no.html, /40\.4126|83\.2012|N1134F|Recorded near/); assert.equal(no.pics, 1); assert.equal(no.map, null);
+  },
+
   async "BUG-02 the wrong-hour example says how far the search got"(b, base) {
     const p = await open(b, base);
     await go(p, base, "example-wrong-hour");

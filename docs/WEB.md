@@ -33,6 +33,7 @@
 | Other searches | On a result: every search of the same recording, with a warning when their answers are over 1 km apart |
 | Before you share | On a result: whether the recording gives its place away, and what to do about it if it should stay private |
 | Save | The view as a picture, or the flyover as a film with its sound, both with the map credits |
+| Save a report | On a result: one page for someone without the app, with the map, planes, pitch curves, how sure it is and its limits (`report.js`). It has no scripts and fetches nothing, and prints to two or three A4 pages. A result that isn't `found` gets a report without a map or a place. Before saving, it says what the page gives away; the recording and a true spot you gave are never in it |
 | Settings | Metric or US units, day or night colours, keyboard shortcuts. Kept in the browser |
 
 Only status `found` is drawn as an answer. For `inconclusive`, "What it considered" says how far the search got. When
