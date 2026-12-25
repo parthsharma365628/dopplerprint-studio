@@ -20,15 +20,16 @@ export function readDay(text) {
   return { iso: `${y}-${pad(mo)}-${pad(d)}` };
 }
 
-/** The field, an element whose `value` is "2026-11-04T09:15:25", or "" until both parts are there. */
-export function startField(change) {
-  const day = h("input", { id: "day", inputMode: "numeric", autocomplete: "off", placeholder: "dd/mm/yy", "aria-describedby": "start-hint", oninput: change,
+/** The field, an element whose `value` is "2026-11-04T09:15:25", or "" until both parts are there. A page with several adds `key` to the ids and names the recording each is `of`. */
+export function startField(change, key = "", of = "") {
+  const name = (what) => (of ? { "aria-label": `${what} of ${of}` } : { "aria-describedby": "start-hint" });
+  const day = h("input", { id: `day${key}`, inputMode: "numeric", autocomplete: "off", placeholder: "dd/mm/yy", ...name("Start date, day first,"), oninput: change,
     onblur: () => { const { iso } = readDay(day.value); if (iso) day.value = shown(iso); change(); } });
-  const time = h("input", { id: "clock", type: "time", step: 1, oninput: change, onblur: change });
+  const time = h("input", { id: `clock${key}`, type: "time", step: 1, ...(of && name("Start time")), oninput: change, onblur: change });
   const pick = h("input", { type: "date", tabIndex: -1, "aria-hidden": "true", onchange: () => { if (pick.value) { day.value = shown(pick.value); change(); } } });
   const open = h("button", { type: "button", "aria-label": "Choose the date from a calendar", onclick: () => { pick.value = readDay(day.value).iso || ""; try { pick.showPicker(); } catch { day.focus(); } } });
   open.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></svg>';
-  const el = h("div", { id: "start" }, h("div", {}, h("label", { htmlFor: "day" }, "Date, day first"), h("div", { className: "day" }, day, pick, open)), h("div", {}, h("label", { htmlFor: "clock" }, "Time"), time));
+  const el = h("div", { id: `start${key}`, className: "start" }, h("div", {}, h("label", { htmlFor: `day${key}` }, "Date, day first"), h("div", { className: "day" }, day, pick, open)), h("div", {}, h("label", { htmlFor: `clock${key}` }, "Time"), time));
   Object.defineProperties(el, {
     value: { get: () => { const { iso } = readDay(day.value); return iso && time.value ? `${iso}T${time.value.length === 5 ? `${time.value}:00` : time.value.slice(0, 8)}` : ""; },
       set: (v) => { day.value = v ? shown(v.slice(0, 10)) : ""; time.value = v ? v.slice(11, 19) : ""; } },

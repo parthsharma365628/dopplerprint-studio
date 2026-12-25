@@ -1265,6 +1265,62 @@ const CHECKS = {
     await p.click("#submit"); await p.waitForFunction(() => location.hash.startsWith("#job"));
     assert.deepEqual(sent.passes, passes);
   },
+
+  async "FEAT-20261226-M1 several recordings are checked, searched one after another and listed"(b, base) {
+    const looks = { "a.mp3": { saved: { t: 1788873810, wall: null, is_start: false }, heard: { duration_s: 600, verdict: "usable", passes_s: [62.1], why: null }, error: null },
+      "b.mp3": { saved: null, heard: { duration_s: 60, verdict: "usable", passes_s: [5, 40], why: null }, error: null }, "c.mp3": { saved: { t: 1788873600, wall: null, is_start: true }, heard: { duration_s: 60, verdict: "nothing", passes_s: [], why: "The recording is silent." }, error: null } };
+    const jobs = []; let listening = 0, most = 0;
+    const p = await open(b, base, {
+      "POST /api/look": async (q) => { most = Math.max(most, ++listening); await sleep(60); listening--; return looks[decodeURIComponent(q.headers()["x-filename"])]; },
+      "POST /api/jobs": (q) => { const name = decodeURIComponent(q.headers()["x-filename"]), j = job("found", { id: `0123456789ab-00000${jobs.length}`, state: jobs.length ? "queued" : "running", outcome: null, file_name: name, form: JSON.parse(decodeURIComponent(q.headers()["x-locate"])) }); jobs.push(j); return { status: 202, json: j }; },
+      "GET /api/jobs": () => ({ jobs: [...jobs].reverse(), total: jobs.length }),
+      ...Object.fromEntries([0, 1].map((i) => [`GET /api/jobs/0123456789ab-00000${i}`, () => ({ ...jobs[i], events: [{ stage: "search", message: "testing spots" }] })])),
+    });
+    const line = (name) => p.locator(".several tbody tr", { hasText: name }), files = ["b.mp3", "a.mp3", "c.mp3", "notes.txt", "._a.mp3"].map((name) => ({ name, mimeType: name.endsWith("mp3") ? "audio/mpeg" : "text/plain", buffer: mp3 }));
+    // More than one file in the ordinary box leads here as well.
+    await go(p, base, "new"); await p.setInputFiles("#file", files); await p.waitForSelector(".several tbody tr"); assert.equal(await p.evaluate(() => location.hash), "#several");
+    await line("c.mp3").getByText("The recording is silent").waitFor();
+    assert.deepEqual(await p.$$eval(".several .name", (e) => e.map((x) => x.textContent)), ["a.mp3", "b.mp3", "c.mp3"]); assert.equal(most, 1, "one at a time");
+    assert.match(await p.textContent("#several-say"), /^1 file left out because it isn't sound\. 2 recordings still need a start time or a place\./);
+    assert.ok(await p.isDisabled("#several-go")); assert.ok(!(await line("c.mp3").locator("input[type=checkbox]").isChecked()), "a silent one isn't searched unless asked for");
+    // Ten minutes long, start or stop unknown: the middle, with room for both. In another zone the same moment.
+    assert.match(await line("a.mp3").textContent(), /Yes, at 1:02.*From the metadata, give or take 7 minutes/); assert.equal(await line("a.mp3").locator("input[id^=clock]").inputValue(), "09:18:30");
+    await p.selectOption("#several-tz", "UTC"); assert.equal(await line("a.mp3").locator("input[id^=clock]").inputValue(), "13:18:30");
+    await p.fill("#several-near", "40.4246, -83.2120"); assert.equal(await p.textContent("#several-go"), "Search 1 recording");
+    assert.match(await line("b.mp3").textContent(), /Not in the file\. Fill in when it started/);
+    await line("b.mp3").locator("input[id^=day]").fill("08/09/26"); await line("b.mp3").locator("input[id^=clock]").fill("13:00"); await line("b.mp3").locator("input[aria-label^=Place]").fill("51.5, -0.1"); await line("b.mp3").getByText("Outside the 48").waitFor();
+    await line("b.mp3").locator("input[aria-label^=Place]").fill("Livermore, CA"); assert.equal(await p.textContent("#several-go"), "Search 2 recordings");
+    await p.click("#several-go"); await line("a.mp3").getByText("Testing spots.").waitFor();
+    assert.deepEqual(jobs.map((j) => [j.file_name, j.form.start, j.form.tolerance_s, j.form.near]), [["a.mp3", "2026-09-08T13:18:30+00:00", 420, "40.4246, -83.2120"], ["b.mp3", "2026-09-08T13:00:00+00:00", 120, "Livermore, CA"]]);
+    // One is found, the other isn't. Only the found one gets coordinates, on the page and in the file.
+    Object.assign(jobs[0], { state: "done", outcome: { status: "found", message: "", needs: [], summary: { best: { lat: 40.42461, lon: -83.21204 }, confidence: "high", aircraft: [{ label: "=N1", t_audio_s: 62 }] } } });
+    Object.assign(jobs[1], { state: "done", outcome: { status: "inconclusive", message: "It may be chance.", needs: [], summary: { best: { lat: 1.5, lon: 2.5 }, aircraft: [] } } });
+    await line("b.mp3").getByText("Can't tell").waitFor(); assert.match(await line("a.mp3").textContent(), /Located, high confidence40\.42461, -83\.21204Heard =N1/); assert.doesNotMatch(await line("b.mp3").textContent(), /1\.5/);
+    assert.match(await p.textContent("#several-say"), /2 of 2 searched, 1 located\./);
+    const [got] = await Promise.all([p.waitForEvent("download"), p.click("#several-csv")]), csv = fs.readFileSync(await got.path(), "utf8").split("\r\n");
+    assert.equal(csv[1], `"a.mp3","Located","40.42461","-83.21204","high","'=N1","2026-09-08T13:18:30+00:00","40.4246, -83.2120",""`); assert.match(csv[2], /^"b\.mp3","Can't tell","","","","",/);
+    // The table comes back after the page was closed.
+    await p.reload(); await line("a.mp3").getByText("Located").waitFor(); assert.equal(await line("b.mp3").locator("a").first().getAttribute("href"), "#job-0123456789ab-000001"); assert.equal(await p.$$eval(".several tbody tr", (e) => e.length), 2);
+    await p.click("#several-clear"); assert.equal(await p.$$eval(".several tbody tr", (e) => e.length), 0); assert.deepEqual(p.problems, []);
+  },
+
+  async "FEAT-20261226-M1 the rest can be called off, a full disk stops the sending, and a folder can be dropped"(b, base) {
+    const look = { saved: { t: 1788873600, wall: null, is_start: true }, heard: { duration_s: 60, verdict: "usable", passes_s: [5], why: null }, error: null }, jobs = [], gone = []; let full = false, n = 0;
+    const p = await open(b, base, { "POST /api/look": look, "GET /api/jobs": () => ({ jobs: [...jobs].reverse(), total: jobs.length }), "GET /api/jobs/0123456789ab-000000": () => jobs.find((j) => j.id.endsWith("0")),
+      "POST /api/jobs": (q) => { if (full) return { status: 507, json: { error: "The disk is full." } }; const j = job("found", { id: `0123456789ab-00000${n++}`, state: jobs.length ? "queued" : "running", outcome: null, file_name: decodeURIComponent(q.headers()["x-filename"]) }); jobs.push(j); return { status: 202, json: j }; },
+      ...Object.fromEntries([1, 2, 3].map((i) => [`DELETE /api/jobs/0123456789ab-00000${i}`, () => { gone.push(i); jobs.splice(jobs.findIndex((j) => j.id.endsWith(i)), 1); return { deleted: i }; }])) });
+    await go(p, base, "several"); await p.fill("#several-near", "40.4246, -83.2120");
+    await p.setInputFiles("#several-files", ["a.mp3", "b.mp3", "c.mp3"].map((name) => ({ name, mimeType: "audio/mpeg", buffer: mp3 }))); await p.click('#several-go:has-text("Search 3")');
+    await p.waitForFunction(() => /0 of 3 searched, 0 located\. You can close/.test(document.querySelector("#several-say").textContent));
+    await p.click("#several-stop"); await p.waitForSelector('#several-go:has-text("Search 2 recordings")'); assert.deepEqual(gone, [2, 1]); assert.equal(jobs.length, 1, "the one under way goes on");
+    full = true; await p.click("#several-go"); await p.waitForFunction(() => /The disk is full\. The rest weren't sent/.test(document.querySelector("#several-say").textContent)); assert.equal(await p.textContent("#several-go"), "Search 2 recordings");
+    // A folder in a folder, its files given in two batches as browsers do.
+    await p.evaluate(() => {
+      const file = (name) => ({ isDirectory: false, file: (ok) => ok(new File(["x"], name)) }), dir = (...batches) => ({ isDirectory: true, createReader: () => ({ readEntries: (ok) => ok(batches.shift() || []) }) });
+      const e = new Event("drop", { bubbles: true, cancelable: true }); e.dataTransfer = { files: [], items: [{ kind: "file", webkitGetAsEntry: () => dir([file("d10.wav")], [dir([file("d9.wav"), { isDirectory: false, file: (ok, no) => no(new Error()) }]), file(".DS_Store"), file("x.pdf")]) }] }; document.body.dispatchEvent(e);
+    });
+    await p.waitForFunction(() => document.querySelectorAll(".several tbody tr").length === 5); assert.deepEqual((await p.$$eval(".several .name", (e) => e.map((x) => x.textContent))).slice(3), ["d9.wav", "d10.wav"]); assert.deepEqual(p.problems, []);
+  },
 };
 
 (async () => {

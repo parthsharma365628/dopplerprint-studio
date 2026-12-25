@@ -388,3 +388,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   listening and symphonia's tags. Proof: `app::filetime::tests`, `a_look_at_a_recording_keeps_nothing`, and the web checks with those two names.
 - 2026-12-26 01:50 IST (Claude, robustness), new entry FEAT-20261226-R1: `ACCEPTED` and `DONE` in `a8ca900`. Reads more recordings: Apple Lossless, AIFF, CAF, MP2, and long WAV files
   (RF64, BW64), with symphonia's own readers. W64, WMA, AC-3 and Opus with more than two channels still aren't read, and say so. Proof: `audio/tests.rs`.
+- 2026-12-26 02:52 IST (Claude, thread "Locate many recordings at once"), new entry FEAT-20261226-M1, OPTIONAL: `ACCEPTED` and `DONE` in the commit that adds this line. The owner
+  asked for new features overnight; the idea is Claude's. "Several recordings": add files or a folder, each is checked for a usable plane and its start time, the ticked ones are searched one
+  after another, and a table shows the results and can be saved for a spreadsheet. The engine and the server are unchanged. Reading dropped folders is from file-selector (MIT).
+  Not measured: how many wrong answers a long list gives. Proof: the two web checks "FEAT-20261226-M1".

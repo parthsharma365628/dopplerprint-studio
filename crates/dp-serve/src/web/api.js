@@ -30,7 +30,7 @@ export const estimate = (form) => post("/api/estimate", form);
 // Tells the server which checks come from this page: a newer one replaces the one before.
 const PAGE = Math.random().toString(36).slice(2);
 /** What can be told about a file before a search: {saved: {t, wall, is_start} | null, heard: {duration_s, verdict, passes_s, why} | null, error}. */
-export const look = (file, signal) => call("/api/look", { signal, method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name), "X-Page": PAGE }, body: file });
+export const look = (file, signal, page = "") => call("/api/look", { signal, method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name), "X-Page": PAGE + page }, body: file });
 /** Keeps a flight log for searches: {id, name, holds: {aircraft, from, to, positions}}. */
 export const sendLog = (file) => call("/api/logs", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
 /** How passes are found in a recording, step by step. */
