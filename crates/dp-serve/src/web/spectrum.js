@@ -1,4 +1,5 @@
 // Spectrograms: the engine's PNG, or a quick one worked out in the browser before anything is uploaded.
+import { mono } from "./trim.js";
 
 const F_LO = 40, F_HI = 1000, ROWS = 220;
 
@@ -38,8 +39,7 @@ function fft(re, im) {
 export async function fromFile(blob, onProgress = () => {}) {
   const rate = 8000, ctx = new OfflineAudioContext(1, 1, rate);
   const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
-  const x = new Float32Array(buf.length);
-  for (let ch = 0; ch < buf.numberOfChannels; ch++) buf.getChannelData(ch).forEach((v, i) => { x[i] += v; });
+  const x = mono(buf);
   const N = 4096, w = Math.min(1400, Math.max(2, Math.floor((x.length - N) / 400))), hop = (x.length - N) / (w - 1);
   if (hop <= 0) throw new Error("too short");
   const win = Float32Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));

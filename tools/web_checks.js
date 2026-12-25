@@ -741,6 +741,16 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "BUG-20261226-R11 channels that cancel each other out leave the louder one"(b, base) {
+    const p = await open(b, base); await go(p, base, "new");
+    const most = await p.evaluate(async () => {
+      const { mono } = await import("./trim.js"), l = Float32Array.from({ length: 800 }, (_, i) => 0.4 * Math.sin(i / 5));
+      const loud = (...all) => { const buf = new AudioBuffer({ numberOfChannels: all.length, length: 800, sampleRate: 8000 }); all.forEach((c, i) => buf.copyToChannel(c, i)); return mono(buf, 100, 700).reduce((m, v) => Math.max(m, Math.abs(v)), 0); };
+      return [loud(l), loud(l, l), loud(l, l.map((v) => -v)), loud(l, l.map(() => 0))].map((v) => +v.toFixed(2));
+    });
+    assert.deepEqual(most, [0.4, 0.4, 0.4, 0.2]); assert.deepEqual(p.problems, []);
+  },
+
   async "Locate can use only part of a recording, with the start time moved along"(b, base) {
     let sent;
     const p = await open(b, base, { "POST /api/jobs": (q) => { sent = { form: JSON.parse(decodeURIComponent(q.headers()["x-locate"])), name: decodeURIComponent(q.headers()["x-filename"]), wav: q.postDataBuffer() }; return { status: 202, json: job("inconclusive", { files: {} }) }; }, [`GET /api/jobs/${ID}`]: job("inconclusive", { files: {} }) });

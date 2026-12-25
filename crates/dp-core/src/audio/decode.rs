@@ -11,7 +11,7 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
 use super::Audio;
-use super::packet::{Decoded, PacketDecoder};
+use super::packet::{Decoded, Mix, PacketDecoder};
 use super::priming::leading_trim;
 use super::resample::{Decimator, decimation_factor};
 
@@ -259,6 +259,15 @@ pub(super) fn decode_all(path: &Path, f_max: Option<f64>) -> anyhow::Result<Audi
 }
 
 fn decode_inner(path: &Path, f_max: Option<f64>) -> anyhow::Result<(Audio, AudioInfo)> {
+    let mut mix = Mix::default();
+    let mixed = decode_mixed(path, f_max, &mut mix)?;
+    match mix.cancelled() {
+        Some(c) => decode_mixed(path, f_max, &mut Mix::only(c)),
+        None => Ok(mixed),
+    }
+}
+
+fn decode_mixed(path: &Path, f_max: Option<f64>, mix: &mut Mix) -> anyhow::Result<(Audio, AudioInfo)> {
     let (mut reader, tid, params) = open(path)?;
     let mut info = info_of(&params)?;
     let sr = info.sample_rate;
@@ -295,7 +304,7 @@ fn decode_inner(path: &Path, f_max: Option<f64>) -> anyhow::Result<(Audio, Audio
         }
         let usual = mono.len();
         mono.clear();
-        match guarded(|| decoder.decode_mono(&packet, sr, &mut mono)) {
+        match guarded(|| decoder.decode_mono(&packet, sr, mix, &mut mono)) {
             Ok(Decoded::Ok) => damage.passed(),
             bad => {
                 let why = match bad {
@@ -337,7 +346,7 @@ fn decode_inner(path: &Path, f_max: Option<f64>) -> anyhow::Result<(Audio, Audio
 }
 
 /// Beyond any sample: also files of whole numbers written as floats stay far below.
-const LOUDEST: f32 = 1e7;
+pub(super) const LOUDEST: f32 = 1e7;
 
 /// Most damaged packets in a row that are read past: some two seconds of AAC.
 const MOST_LOST: usize = 100;
