@@ -13,7 +13,7 @@ const plus = (day, n) => new Date(Date.parse(`${day}T00:00Z`) + n * 864e5).toISO
 export class Scope {
   /** `values()` gives the form as it would be sent; `change()` is called when a choice here changes. */
   constructor(values, change) {
-    Object.assign(this, { values, allowed: 0, needs: null, asked: "", timer: 0 });
+    Object.assign(this, { values, allowed: 0, needs: null, asked: "", shown: "", timer: 0 });
     this.date = h("label", {}, "How sure is the date?", h("select", { id: "days", onchange: change }, DAYS.map(([v, t]) => new Option(t, v))));
     this.el = h("div", { id: "scope", hidden: true }, h("p", { id: "scope-text", role: "status" }), h("p", { id: "scope-luck", className: "note", hidden: true }),
       h("label", { className: "check", id: "disk-row", hidden: true }, h("input", { type: "checkbox", id: "disk", onchange: (e) => { this.allowed = e.target.checked ? this.needs : 0; } }), h("span", { id: "disk-text" })));
@@ -22,7 +22,8 @@ export class Scope {
   get days() { return Number($("days").value); }
   /** The start as sent: any time of day is noon, give or take half a day. */
   start(value, zone, tolerance) { return toIso(tolerance === ANY_TIME && value ? `${value.slice(0, 10)}T12:00:00` : value, zone); }
-  fields() { return { ...(this.days > 1 ? { days: this.days } : {}), ...(this.allowed ? { max_gb: this.allowed } : {}) }; }
+  /** More disk space is only sent while the question about it is in sight and answered with yes. */
+  fields() { const row = this.el.querySelector("#disk-row"), yes = !this.el.hidden && !row.hidden && row.querySelector("input").checked; return { ...(this.days > 1 ? { days: this.days } : {}), ...(yes ? { max_gb: this.needs } : {}) }; }
   fill(f, message = "") {
     const s = $("days"), v = String(f.days || 1);
     if (![...s.options].some((o) => o.value === v)) s.append(new Option(`${v} days from that date`, v));
@@ -38,25 +39,34 @@ export class Scope {
     return dayFirst(`Searches ${tolerance === ANY_TIME ? "every hour" : `around ${value.slice(11, 16)}`} ${this.days > 1 ? `on each day from ${day} to ${last}` : `of ${day}`}, in the time zone above.${offset(day) !== offset(last) ? " The clocks change in between, and the whole search uses the time of the first day, so choose a “give or take” of at least 1 hour." : ""}`);
   }
 
-  /** Asks the engine what the search takes. Never while a place is being typed: a name is looked up on the internet. */
-  refresh() {
+  /** The form an estimate is needed for, or null for an ordinary search. */
+  form() { const { max_gb, ...form } = this.values(); return form.start && (this.days > 1 || form.tolerance_s === ANY_TIME || this.tight) ? form : null; }
+  /** Whether the search as it stands hasn't had what it takes shown yet. */
+  unseen() { const form = this.form(); return !!form && this.shown !== JSON.stringify(form); }
+
+  /** Asks the engine what the search takes. Not while a place is being typed, unless `now`: a name is looked up on the internet. */
+  refresh(now = false) {
     clearTimeout(this.timer);
-    const v = this.values(), wide = this.days > 1 || v.tolerance_s === ANY_TIME;
-    if (!v.start || !(wide || this.tight)) { this.el.hidden = true; this.needs = null; this.asked = ""; return; }
-    const { max_gb, ...form } = v, key = JSON.stringify(form);
+    const form = this.form(), key = JSON.stringify(form);
+    if (!form) {
+      this.el.hidden = !this.tight; this.needs = null; this.asked = this.shown = "";
+      $("scope-luck").hidden = $("disk-row").hidden = true; $("scope-text").textContent = "Fill in the start time to see what this search takes and to allow it more disk space.";
+      return;
+    }
     if (key === this.asked) return;
     this.timer = setTimeout(async () => {
-      if (["near", "claim"].includes(document.activeElement?.id) || !this.el.isConnected) return;
+      if ((!now && ["near", "claim"].includes(document.activeElement?.id)) || !this.el.isConnected) return;
       this.asked = key; this.el.hidden = false; $("scope-text").textContent = "Working out what this takes…"; $("scope-luck").hidden = $("disk-row").hidden = true;
       let e; try { e = await estimate(form); } catch (x) { e = { error: x.message }; }
-      if (this.asked === key && this.el.isConnected) this.show(e);
-    }, 400);
+      if (this.asked === key && this.el.isConnected) { this.shown = key; this.show(e); }
+    }, now ? 0 : 400);
   }
 
   show(e) {
     if (e.error) { $("scope-text").textContent = dayFirst(e.error); this.needs = null; return; }
     const [alone, checked] = e.search_s, gpu = /^cuda/.test(e.device);
     $("scope-text").textContent = `This makes ${e.windows.toLocaleString()} search${e.windows === 1 ? "" : "es"} over ${e.days} day${e.days === 1 ? "" : "s"}. `
+      + (e.future_from_utc ? dayFirst(`Times from ${e.future_from_utc} on are still to come and are left out. `) : "")
       + (e.download_gb > 0 ? `It downloads about ${gigabytes(e.download_gb)} of flight data and needs up to ${gigabytes(e.disk_gb)} of disk space. ` : "The flight data is already on this computer. ")
       + `The search itself takes very roughly ${secondsText(Math.max(60, alone))} on this computer's processor${e.checkable ? `, and up to ${secondsText(Math.max(60, checked))} if a match turns up and has to be checked against chance` : ""}.`
       + (gpu ? " An NVIDIA graphics card was found and will do the scoring. That can be faster, but searches over many days haven't been tested on one." : "");
@@ -65,7 +75,7 @@ export class Scope {
       : "The more days are searched, the more flights there are that could fit by luck. The check for that covers every day at once, so a true match can also end up as “can't tell”.";
     this.needs = Math.ceil(e.used_gb + e.disk_gb + 1);
     const over = e.download_gb > 0 && e.used_gb + e.disk_gb > e.limit_gb;
-    $("disk-row").hidden = !over; $("disk").checked = over && this.allowed >= e.used_gb + e.disk_gb;
+    $("disk-row").hidden = !over; $("disk").checked = over && this.allowed >= this.needs;
     $("disk-text").textContent = `Let flight data take up to ${this.needs} GB on this computer. It uses ${gigabytes(e.used_gb)} now, and the usual limit is ${Math.round(e.limit_gb)} GB.`;
   }
   /** Why the form can't be sent yet, or "". */
