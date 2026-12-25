@@ -1,9 +1,9 @@
-//! Which propeller planes and helicopters are about to pass a place, from adsb.lol's live positions, so that someone can
+//! Which propeller planes and helicopters are about to pass a place, from the live positions of adsb.lol or adsb.fi, so that someone can
 //! be recording when one does. The idea is that of overhead alerts such as Overhead; no code of theirs is used.
 
 use std::sync::OnceLock;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 use super::cache::Cache;
@@ -61,8 +61,45 @@ pub struct Coming {
     pub altitude_m: f64,
 }
 
+/// Who is asked. Both answer in ADS-B Exchange's form and allow one request a second.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub enum Network {
+    #[default]
+    #[serde(rename = "adsb.lol")]
+    AdsbLol,
+    /// For personal, non-commercial use only (github.com/adsbfi/opendata), so only when the person picks it.
+    #[serde(rename = "adsb.fi")]
+    AdsbFi,
+}
+
+impl std::str::FromStr for Network {
+    type Err = anyhow::Error;
+    fn from_str(s: &str) -> Result<Self> {
+        [Self::AdsbLol, Self::AdsbFi].into_iter().find(|n| n.name() == s).ok_or_else(|| anyhow!("\"{s}\" is not adsb.lol or adsb.fi"))
+    }
+}
+
+impl Network {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::AdsbLol => "adsb.lol",
+            Self::AdsbFi => "adsb.fi",
+        }
+    }
+
+    /// Everything within `nm` of a place, which is named to a tenth of a degree: that is all they need to know.
+    fn url(self, lat: f64, lon: f64, nm: u32) -> String {
+        let (lat, lon) = (format!("{lat:.1}"), format!("{lon:.1}"));
+        match self {
+            Self::AdsbLol => format!("https://api.adsb.lol/v2/point/{lat}/{lon}/{nm}"),
+            Self::AdsbFi => format!("https://opendata.adsb.fi/api/v3/lat/{lat}/lon/{lon}/dist/{nm}"),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Overhead {
+    pub source: Network,
     pub area: Area,
     pub planes: Vec<Coming>,
 }
@@ -121,19 +158,17 @@ fn types(cache: &Cache, ui: &dyn Ui) -> Result<&'static TypeDb> {
     Ok(TYPES.get_or_init(|| db))
 }
 
-/// Planes about to pass `req.near`, where the ground is `ground_m` above sea level. Tells adsb.lol roughly where that is.
-pub fn overhead(req: &LocateRequest, ground_m: f64, ui: &dyn Ui) -> Result<Overhead> {
+/// Planes about to pass `req.near`, where the ground is `ground_m` above sea level. Tells `source` roughly where that is.
+pub fn overhead(req: &LocateRequest, ground_m: f64, source: Network, ui: &dyn Ui) -> Result<Overhead> {
     let cache = Cache::resolve(req.cache.as_deref())?;
     let area = resolve_area(req, &cache, ui)?;
     let db = types(&cache, ui)?;
-    // A tenth of a degree is all it needs to know.
-    let round = |v: f64| (v * 10.0).round() / 10.0;
     let slack = (0.05 * NM_PER_DEG * std::f64::consts::SQRT_2).ceil() as u32;
-    let url = format!("https://api.adsb.lol/v2/point/{:.1}/{:.1}/{}", round(area.lat), round(area.lon), REACH_NM + slack);
-    let Fetched::Json(v) = get_json(&url, &[]).context("asking adsb.lol which planes are flying now")? else { bail!("adsb.lol has no live positions there") };
-    let planes = v["ac"].as_array().cloned().context("adsb.lol sent live positions in a form this version can't read")?;
+    let (url, name) = (source.url(area.lat, area.lon, REACH_NM + slack), source.name());
+    let Fetched::Json(v) = get_json(&url, &[]).with_context(|| format!("asking {name} which planes are flying now"))? else { bail!("{name} has no live positions there") };
+    let planes = v["ac"].as_array().cloned().with_context(|| format!("{name} sent live positions in a form this version can't read"))?;
     let planes = coming(planes, db, area.lat, area.lon, ground_m);
-    Ok(Overhead { area, planes })
+    Ok(Overhead { source, area, planes })
 }
 
 #[cfg(test)]
@@ -149,6 +184,14 @@ mod tests {
         assert!((t - 3330.8 / 50.0).abs() < 0.1 && (d - 853.9).abs() < 1.0, "{t} {d}");
         assert!(closest(&Moving { course: 180.0, ..m }, 40.0, -83.0).0 < 0.0);
         assert!(closest(&Moving { speed: 0.0, ..m }, 40.0, -83.0).1.is_finite());
+    }
+
+    #[test]
+    fn places_are_named_only_roughly() {
+        assert_eq!(Network::AdsbLol.url(40.5831, -83.1299, 26), "https://api.adsb.lol/v2/point/40.6/-83.1/26");
+        assert_eq!("adsb.fi".parse::<Network>().unwrap().url(40.5831, -83.1299, 26), "https://opendata.adsb.fi/api/v3/lat/40.6/lon/-83.1/dist/26");
+        assert!("elsewhere".parse::<Network>().is_err());
+        assert_eq!(serde_json::to_value(Network::AdsbFi).unwrap(), Network::AdsbFi.name());
     }
 
     #[test]
