@@ -865,6 +865,10 @@ soften the claim (see BUG-20261225-24).
 `events/turning.rs:62-100`: gap/pitch tolerances incl. overtone ratios, greedy
 linking; two sequential aircraft could fuse into one turning event. Plausible,
 not demonstrated. Needs a traffic-pattern recording/synthetic.
+- Update 2026-12-25 07:30 IST (Claude, engine): it can happen, but costs nothing measurable. 40 synthetic clips were made from real pairs
+  of flights passing one spot 15 to 65 s apart (17 May 2026) and searched with joining on and off. Right start time: 32 right,
+  2 over 1 km and 6 "don't know" with joining; 29, 3 and 8 without. Wrong start time: 7 of 40 answered either way. Joining stays
+  as it is.
 
 ### VERIFY-20261225-02 — Poor-fit straight events bypass straight gates
 `events/mod.rs:86-88`, `search/locate.rs:17-20`: rmse > 0.6% of f0 makes an event

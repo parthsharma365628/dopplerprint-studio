@@ -18,6 +18,11 @@ interpolated report, so Newton's derivative is consistent with the position. Lin
 exactly. Outside `[t_start, t_end]` the result is `None`. Tracks are split at gaps upstream, so no gap is
 ever bridged.
 
+Points from the flight store are smoothed first (`track::smooth`): a Kalman filter with a Rauch-Tung-Striebel pass over
+position and velocity. Without it, points 2 s apart and a few metres off make the path weave, and the speed of that weave
+shifts the predicted tone by 1 % or more ([research note](research/logged_paths_2026-12-25.md)). `dopplerprint tracks` and
+the Python `load_tracks` give the points as logged.
+
 ## 2. Emission (retarded) time with uniform wind
 
 In the air frame the medium is still. The source is at `p(τ) − wτ` and the observer at `r − wt`. Sound
