@@ -6,7 +6,7 @@ on:
   # What the README links to follows main: every change to what the app is made of.
   push:
     branches: [main]
-    paths: ["crates/**", "assets/**", "Cargo.toml", "Cargo.lock", "tools/mac/**", "tools/windows/page.js", ".github/workflows/mac-app.yml"]
+    paths: ["crates/**", "vendor/**", "assets/**", "Cargo.toml", "Cargo.lock", "tools/mac/**", "tools/windows/page.js", ".github/workflows/mac-app.yml"]
   pull_request:
     paths: ["tools/mac/**", "tools/windows/page.js", ".github/workflows/mac-app.yml"]
 
@@ -31,7 +31,7 @@ jobs:
         id: program
         with:
           path: target/${{ matrix.target }}/release/dopplerprint
-          key: mac-program-${{ matrix.target }}-${{ hashFiles('crates/**', 'assets/**', 'Cargo.toml', 'Cargo.lock', 'tools/mac/build.sh') }}
+          key: mac-program-${{ matrix.target }}-${{ hashFiles('crates/**', 'vendor/**', 'assets/**', 'Cargo.toml', 'Cargo.lock', 'tools/mac/build.sh') }}
       - uses: dtolnay/rust-toolchain@stable
         if: steps.program.outputs.cache-hit != 'true'
         with:

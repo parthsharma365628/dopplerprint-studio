@@ -407,3 +407,25 @@ fn older_recordings_come_in_pages() {
     assert_eq!(same(format!("?before={}", last.replace('-', "%2D"))), rest);
     h.stop();
 }
+
+/// A browser opens several connections at once and keeps them. Each must be answered while the others stay open:
+/// one that waited for them left the page at "Loading the map".
+#[test]
+fn connections_opened_together_are_all_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    for round in 0..40 {
+        let h = serve(dir.path());
+        let mut open: Vec<TcpStream> = (0..24).map(|_| TcpStream::connect(h.addr).unwrap()).collect();
+        for s in &mut open {
+            s.write_all(format!("GET /api/info HTTP/1.1\r\nHost: {}\r\n\r\n", h.addr).as_bytes()).unwrap();
+        }
+        for (i, s) in open.iter_mut().enumerate() {
+            s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let mut head = [0; 12];
+            s.read_exact(&mut head).unwrap_or_else(|e| panic!("round {round}, connection {i} got no answer: {e}"));
+            assert_eq!(&head, b"HTTP/1.1 200");
+        }
+        drop(open);
+        h.stop();
+    }
+}

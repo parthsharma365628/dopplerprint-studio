@@ -165,3 +165,6 @@ out, the engine said it can't tell. So the page asks to keep each plane from fir
 MapLibre GL JS (BSD-3-Clause) and Barlow (OFL) are in `web/vendor` with their licences. The WAV writer in `web/trim.js` is
 cut down from audiobuffer-to-wav (MIT), whose licence is there too. `samples/basemap.json` is from
 Overture Maps, © OpenStreetMap contributors (ODbL). `samples/states.json` is from us-atlas (US Census, public domain).
+
+The web server is tiny_http 0.12 (MIT or Apache-2.0), kept in `vendor/tiny_http` with its licences and one fix
+(BUG-20261225-W3).

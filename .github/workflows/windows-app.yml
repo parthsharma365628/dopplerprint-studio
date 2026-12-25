@@ -6,7 +6,7 @@ on:
   # What the README links to follows main: every change to what the app is made of.
   push:
     branches: [main]
-    paths: ["crates/**", "assets/**", "Cargo.toml", "Cargo.lock", "tools/windows/**", ".github/workflows/windows-app.yml"]
+    paths: ["crates/**", "vendor/**", "assets/**", "Cargo.toml", "Cargo.lock", "tools/windows/**", ".github/workflows/windows-app.yml"]
   pull_request:
     paths: ["tools/windows/**", ".github/workflows/windows-app.yml"]
 
