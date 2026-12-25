@@ -15,6 +15,11 @@ pub struct Geodetic {
     pub h_ell_m: f64,
 }
 
+/// A difference of longitudes (degrees) the short way round, across the 180° meridian if need be.
+pub fn wrap_lon(d: f64) -> f64 {
+    (d + 180.0).rem_euclid(360.0) - 180.0
+}
+
 pub fn geodetic_to_ecef(g: Geodetic) -> Vec3 {
     let (lat, lon) = (g.lat_deg.to_radians(), g.lon_deg.to_radians());
     let (sl, cl) = lat.sin_cos();
