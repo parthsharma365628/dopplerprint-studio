@@ -3,11 +3,13 @@
 #   build.sh compile aarch64-apple-darwin; build.sh compile x86_64-apple-darwin; build.sh pack <out folder>
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+usage() { sed -n '2,3s/^# *//p' "$0" >&2; exit 2; }
+[ $# -eq 2 ] || usage
 if [ "$1" = compile ]; then
   cd "$here/../.."
   MACOSX_DEPLOYMENT_TARGET=13.0 exec cargo build --release --locked -p dp-cli --target "$2"
 fi
-[ "$1" = pack ] || { echo "say compile or pack" >&2; exit 2; }
+[ "$1" = pack ] || usage
 mkdir -p "$2"; out=$(cd "$2" && pwd); cd "$here/../.."
 
 app="$out/Dopplerprint.app"; res="$app/Contents/Resources"; plist="$app/Contents/Info.plist"

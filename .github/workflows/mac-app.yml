@@ -90,6 +90,12 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         run: |
+          (mkdir -p ~/q2; ditto -x -k out/Dopplerprint-Mac.zip ~/q2; cd ~/q2; chmod -R u+w .; xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" Dopplerprint.app
+          xattr -w com.apple.quarantine "00c3;$(printf %x $(date +%s));Safari;$(uuidgen)" Dopplerprint.app
+          open Dopplerprint.app & sleep 8; screencapture -x "$RUNNER_TEMP/shots/q3.png"
+          osascript -e 'tell application "System Events" to tell (first process whose bundle identifier is "io.github.parthsharma365628.dopplerprint-studio") to click button "No Downloads" of window 1' & sleep 10
+          echo "APPROVED COPY: $(curl -s -m 3 http://127.0.0.1:8737/api/info | head -c 200)"; pgrep -fl opplerprint
+          screencapture -x "$RUNNER_TEMP/shots/q4.png"; pkill -f q2/Dopplerprint.app; pkill dopplerprint) || true
           spctl --status; mkdir -p ~/q "$RUNNER_TEMP/shots"; ditto -x -k out/Dopplerprint-Mac.zip ~/q
           spctl -a -vv ~/q/Dopplerprint.app || true
           chmod -R u+w ~/q; xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" ~/q/Dopplerprint.app
