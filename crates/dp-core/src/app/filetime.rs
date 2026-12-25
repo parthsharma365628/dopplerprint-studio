@@ -118,12 +118,32 @@ mod tests {
         [&((payload.len() + 8) as u32).to_be_bytes()[..], kind, payload].concat()
     }
 
+    /// A phone recording that says it was made at `t`.
+    fn memo(t: u64) -> Vec<u8> {
+        let mut mvhd = vec![0u8; 100];
+        mvhd[4..8].copy_from_slice(&((t + MAC_EPOCH) as u32).to_be_bytes());
+        [bx(b"ftyp", b"M4A \0\0\0\0"), bx(b"mdat", &[0; 64]), bx(b"moov", &[bx(b"trak", &[0; 8]), bx(b"mvhd", &mvhd)].concat())].concat()
+    }
+
+    #[test]
+    fn a_file_from_the_future_asks_for_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("memo.m4a");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let req = super::super::LocateRequest { audio: p.clone(), days: 7, ..Default::default() };
+        let start = |t| {
+            std::fs::write(&p, memo(t)).unwrap();
+            super::super::inputs::given_start(&req).map(|_| ()).map_err(|e| e.0)
+        };
+        assert_eq!(start(now - 60), Ok(()));
+        let said = start(now + 12 * 3600).unwrap_err();
+        assert!(said.contains("in the future") && said.contains("add --start"), "{said}");
+    }
+
     #[test]
     fn mvhd_creation_time() {
         let t: u64 = 1_778_778_120;
-        let mut mvhd = vec![0u8; 100];
-        mvhd[4..8].copy_from_slice(&((t + MAC_EPOCH) as u32).to_be_bytes());
-        let file = [bx(b"ftyp", b"M4A \0\0\0\0"), bx(b"mdat", &[0; 64]), bx(b"moov", &[bx(b"trak", &[0; 8]), bx(b"mvhd", &mvhd)].concat())].concat();
+        let file = memo(t);
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("memo.m4a");
         std::fs::write(&p, &file).unwrap();

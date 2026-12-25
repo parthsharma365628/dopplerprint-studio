@@ -9,6 +9,7 @@ use super::NeedsInput;
 use super::cache::Cache;
 use super::decoy;
 use super::place::Area;
+use super::possible::{MAX, same_flights};
 use super::days::Plan;
 use super::ui::Ui;
 use super::watch::Stopped;
@@ -16,6 +17,7 @@ use super::when::{StartPrior, fmt_utc};
 use crate::audio::{Audio, log_spectrogram};
 use crate::config::Config;
 use crate::dem::Dem;
+use crate::eval::distance_m;
 use crate::events::Event;
 use crate::search::global::{AMBIGUITY_MARGIN, GlobalInput, GlobalResult, StoreSource, locate_global};
 use crate::search::hypothesis::UNEXPLAINED_ID;
@@ -35,12 +37,26 @@ pub struct Rival {
     pub window: usize,
     pub best: Candidate,
     pub events: Vec<usize>,
+    /// Flights compared in that window.
+    pub flights: usize,
 }
 
 pub enum Found {
     Area(Area, Vec<usize>),
-    /// Different times searched give about equally good matches, best first; and that in words.
-    Rivals(String, Vec<Rival>),
+    /// Different times searched give about equally good matches, best first; that in words; and the flights compared in all.
+    Rivals { why: String, rivals: Vec<Rival>, flights: usize },
+}
+
+/// Windows side by side can find the same flights over the same spot: that is one match, not two. `each` is best first.
+fn distinct(each: Vec<Rival>) -> Vec<Rival> {
+    let mut out: Vec<Rival> = Vec::new();
+    for r in each {
+        let same = |o: &Rival| same_flights(&o.best, &r.best) && distance_m(o.best.lat_deg, o.best.lon_deg, r.best.lat_deg, r.best.lon_deg) <= 1000.0 * MIN_RADIUS_KM;
+        if !out.iter().any(same) {
+            out.push(r);
+        }
+    }
+    out
 }
 
 /// The area and the indices of `events` it was found from (`GlobalResult::events_used`). Every window of `plan` is
@@ -82,12 +98,14 @@ pub fn find_area(
     let n = plan.windows.len();
     let mut found: Option<GlobalResult> = None;
     let mut each: Vec<Rival> = Vec::new();
+    let mut flights = 0;
     for (i, w) in plan.windows.iter().enumerate() {
         if n > 1 {
             ui.step("nationwide", 0.3 + 0.15 * i as f64 / n as f64, &format!("Searching the whole country, {} of {n}: {}", i + 1, fmt_utc(w.lo)));
         }
         let r = run(w)?;
-        each.extend(r.best.clone().map(|best| Rival { window: i, best, events: r.events_used.clone() }));
+        flights += r.stats.tracks;
+        each.extend(r.best.clone().map(|best| Rival { window: i, best, events: r.events_used.clone(), flights: r.stats.tracks }));
         if found.as_ref().is_none_or(|f| score(&r) > score(f)) {
             found = Some(r);
         }
@@ -98,12 +116,14 @@ pub fn find_area(
     };
     each.retain(|r| b.score - r.best.score < AMBIGUITY_MARGIN);
     each.sort_by(|x, y| y.best.score.total_cmp(&x.best.score));
+    let each = distinct(each);
     if each.len() > 1 {
         let why = format!(
-            "searched the whole country, and flights at {} of the times searched fit about equally well (within {AMBIGUITY_MARGIN:.0} of the best), so there is no telling which was heard. Say roughly where it was recorded, or narrow the date or time.",
-            each.len()
+            "searched the whole country, and flights at {} of the times searched fit about equally well (within {AMBIGUITY_MARGIN:.0} of the best), so there is no telling which was heard. Say roughly where it was recorded, or narrow the date or time.{}",
+            each.len(),
+            if each.len() > MAX { format!(" The best {MAX} are shown.") } else { String::new() }
         );
-        return Ok(Found::Rivals(why, each));
+        return Ok(Found::Rivals { why, rivals: each, flights });
     }
     // A nationwide match is the best of thousands of flights; the regional decoy only replays one area.
     let shifts = plan.shifts(covered, decoy::NATIONWIDE);
@@ -179,6 +199,29 @@ mod tests {
         let ridge = Ridge { t: vec![t0, t1], f_hz: vec![110.0, 100.0], snr: vec![5.0, 5.0] };
         let fit = fit_cv_with(&ridge, 343.0, &FitParams::default());
         Event { id: 0, ridge, harmonics: vec![1], fit, ridge_harmonic: 1, snr: 10.0, pass_p: 1.0, fit_span: None }
+    }
+
+    #[test]
+    fn the_same_flights_over_the_same_spot_are_one_match() {
+        let rival = |window: usize, lat_deg: f64, ids: &[&str]| Rival {
+            window,
+            best: Candidate {
+                cell: crate::geo::albers::Cell { ix: 0, iy: 0, step_m: 25 },
+                lat_deg,
+                lon_deg: -83.0,
+                score: 30.0 - window as f64,
+                raw: 30.0,
+                clock: 3600.0 * window as f64,
+                track_ids: ids.iter().map(|s| s.to_string()).collect(),
+                events: Vec::new(),
+                unexplained: 0,
+                capped: false,
+            },
+            events: vec![0, 1],
+            flights: 9,
+        };
+        let each = vec![rival(0, 40.0, &["a", "b"]), rival(1, 40.01, &["b", "a"]), rival(2, 40.2, &["a", "b"]), rival(3, 40.0, &["a", "c"])];
+        assert_eq!(distinct(each).iter().map(|r| r.window).collect::<Vec<_>>(), [0, 2, 3], "far apart, or another flight, is another match");
     }
 
     #[test]
