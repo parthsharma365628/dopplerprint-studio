@@ -2258,3 +2258,10 @@ within the recording (`00bf91e`, `3a753e0`). "Give or take" was already left alo
 - Where: `crates/dp-serve/src/web/look.js`
 - Wrong result: with four other checks under way, no start time was filled in and nothing said why.
 - 2026-12-26 02:00 IST (Claude, robustness): the page says that it waits, asks again for up to 30 seconds, and then shows the engine's reason. Other answers of the engine, such as a full disk, are shown too. Proof: the web check "BUG-20261226-07".
+
+### BUG-20261226-R8 (P2) — One damaged file in the flight cache blocks its date for good
+- Status: RESOLVED (commit `82bf28d`)
+- Found: 2026-12-26, by the robustness thread, damaging a real cache file by file
+- Where: `crates/dp-core/src/adsb/manifest.rs`, `ingest.rs`, `crates/dp-core/src/files.rs`
+- Wrong result: after a file was cut short or blanked, as a power cut can do, every search of that date ended with "Parquet error: Invalid Parquet file. Corrupt footer". A blank manifest blocked the other dates too.
+- 2026-12-26 02:30 IST (Claude, robustness): such a day counts as missing and is fetched again, using the tracks still there; new files are flushed before they get their final name. Tried on real data: with one file cut in half, the next search fetched 0.14 GB and found the plane. Damaged ground heights and aircraft tables already mended themselves. Damage in the middle of a file is still only reported. Proof: `a_damaged_day_counts_as_missing_and_leaves_the_others`.
