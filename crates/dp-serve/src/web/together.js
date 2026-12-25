@@ -54,7 +54,7 @@ export function partners(job, jobs, picked, search) {
     h("p", {}, "If you recorded more at exactly the same spot, on any day, search them as one. Planes on other paths can rule out the mirror spot, and several faint matches can add up. A recording that doesn't fit is left out."),
     own ? [h("fieldset", {}, h("legend", {}, "Made at the same spot"), list.map((j) => h("label", { className: "check" },
       h("input", { type: "checkbox", checked: picked.has(j.id), onchange: (e) => { if (e.target.checked) picked.add(j.id); else picked.delete(j.id); draw(); } }),
-      h("span", {}, `${j.file_name}, ${dayFirst(j.form.start.replace("T", " ").replace(/([+-]\d\d:\d\d|Z)$/, ""))}${near(j) ? `, ${j.form.near || j.form.claim}` : ""}`)))),
-    full, h("p", {}, go), h("p", { className: "hint" }, "It searches around the place given for this recording, and takes about twice as long as searching each one alone.")]
+      h("span", {}, `${j.file_name}, ${dayFirst(j.form.start.replace("T", " ").replace(/(\.\d+)?([+-]\d\d:\d\d|Z)$/, ""))}${near(j) ? `, ${j.form.near || j.form.claim}` : ""}`)))),
+    full, h("p", {}, go), h("p", { className: "hint" }, "It searches around the place given for this recording, and can take a few times as long as searching each one alone.")]
       : h("p", { className: "note" }, "This recording has no place to search near yet. Use “Change details and run again” to add one first."));
 }

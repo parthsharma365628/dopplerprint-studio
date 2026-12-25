@@ -189,7 +189,9 @@ fn summary(rep: &Report) -> Summary {
         confidence: rep.confidence.as_ref().map(|c| c.level.clone()),
         ambiguity: alt.map(|a| {
             let at = format!("{:.1} km {}", a.distance_km, a.direction);
-            if a.same_aircraft {
+            if a.same_aircraft && rep.recordings.iter().filter(|p| p.role == app::together::Role::Backs).count() > 1 {
+                format!("The same aircraft fit a spot {at} of here almost as well, even with these recordings together. One with a plane on another path could settle it.")
+            } else if a.same_aircraft {
                 format!("The same aircraft fit a spot {at} of here almost as well: a single pass can't tell which side of its path you were on.")
             } else {
                 format!("A spot {at} of here, matched to different aircraft, fits almost as well.")

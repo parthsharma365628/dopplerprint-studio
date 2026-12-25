@@ -31,6 +31,7 @@
 | Use only part of it | On Locate: drag the two edges on the picture of the sound. The browser cuts the recording and moves the start time along, then uploads only that part. See "Cutting a recording" below |
 | Engine only | Plays just the engine's traced note and its overtones, with other sounds filtered out |
 | Other searches | On a result: every search of the same recording, with a warning when their answers are over 1 km apart |
+| Other recordings from this spot? | On a result: choose other recordings made at exactly the same spot, and search them all as one ([how](USAGE.md#also)). The new result lists what each one added, and which were left out. "Change details and run again" keeps them together unless unticked |
 | Before you share | On a result: whether the recording gives its place away, and what to do about it if it should stay private |
 | Save | The view as a picture, or the flyover as a film with its sound, both with the map credits |
 | Settings | Metric or US units, day or night colours, keyboard shortcuts. Kept in the browser |
@@ -56,6 +57,7 @@ older field in the last column.
 | `device`, `timing` | `cpu` or `cuda (<name>)`, and `{plan_s, score_s}` | Unknown |
 | `flight_logs` | Names of aircraft added with `--flight-log` or "Your own flight log"; absent without any | None |
 | `claim` | `{fit: "consistent", "does_not_fit" or "cant_tell", place, bbox, distance_km, message}`, whether the recording fits "Check where someone says it was made" ([what it means](USAGE.md#claim)). `place` is a circle; `bbox` (west, south, east, north) is there only when a box was claimed, and then it is what counts. The page shows anything but `cant_tell` only with status `found` | No place was claimed |
+| `recordings` | `[{role: "backs", "left_out", "no_passes" or "no_flights", duration_s, passes, start, gain, decoy, clock, aircraft}]` of a search of several recordings from one spot, the uploaded one first and the others in the order of the form's `also`. `gain` is what it adds to the score, and `decoy` its own chance check. `aircraft` at the top level are those of the first recording. When that one doesn't count, there is no answer for it and `reasons` has `not_with_others` | One recording |
 | `engine` | `standard` or `geodoppler`, the search that ran. Scores of the two can't be compared, and `geodoppler` has no `posterior` | `standard` |
 
 `alternatives` are other spots, never the best one.
@@ -86,6 +88,12 @@ WebGL 2 the site stays on the flat map.
 
 New search options belong under "More options" (`#more`) in `form.js`, in the section they fit or a new one with a plain name.
 Pages, tabs and the strip with the way back are in `pages.js`. The pictures on the Samples page are in `web/samples`; take them again if the map changes a lot.
+
+## Several recordings from one spot
+
+`rerun` accepts `also: [{id}]`, other jobs whose recordings were made at the same spot (at most 7). Each brings its own start time, curves
+and settings; the place comes from the form. The server refuses a recording without a start time, the same sound twice, a search over
+several days, the second engine, and a form without a place. A first upload can't have `also`.
 
 ## Correcting curves
 
