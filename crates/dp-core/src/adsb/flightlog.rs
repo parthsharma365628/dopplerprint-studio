@@ -20,6 +20,9 @@ const FT: f64 = 0.3048;
 /// could be mistaken for.
 const JUMP_MPS: f64 = 700.0;
 const JUMP_M: f64 = 1000.0;
+/// Bad fixes in a row that are left out, and how many runs back to look for where the aircraft was before them.
+const STRAYS: usize = 5;
+const LOOK_BACK: usize = 50;
 /// Going further than this and back again within two steps is not flying.
 const BACK_M: f64 = 2000.0;
 /// Heights outside this are typing or unit mistakes.
@@ -72,7 +75,7 @@ pub fn read(bytes: &[u8], file: &str, nth: u32) -> Result<FlightLog> {
         .enumerate()
         .map(|(i, c)| track(c, icao24, format!("log-{:06x}-{nth}-{i}", icao24 & 0xff_ffff)))
         .collect();
-    ensure!(!tracks.is_empty(), "the positions in {file} are more than {MAX_GAP_S:.0} s apart, too few to follow the aircraft");
+    ensure!(!tracks.is_empty(), "the positions in {file} are more than {MAX_GAP_S:.0} s apart, or further than an aircraft could fly in the time, too few to follow it");
     Ok(FlightLog { name: name.unwrap_or(stem), icao24, tracks })
 }
 
@@ -99,11 +102,24 @@ fn mixed(fixes: &[Fix]) -> bool {
     odd > (fixes.len() / 10).max(2)
 }
 
-/// Takes out single bad fixes: far from both neighbours, which agree with each other.
+/// Takes out runs of up to `STRAYS` bad fixes: the ones left over when following the aircraft through as many fixes as
+/// possible without a jump. A longer run stays, as a track of its own.
 fn drop_strays(fixes: &mut Vec<Fix>) {
-    let stray = |w: &[Fix]| jump(&w[0], &w[1]) && jump(&w[1], &w[2]) && !jump(&w[0], &w[2]);
-    let bad: Vec<f64> = fixes.windows(3).filter(|w| stray(w)).map(|w| w[1].t).collect();
-    fixes.retain(|f| !bad.contains(&f.t));
+    let runs: Vec<&[Fix]> = fixes.chunk_by(|a, b| !jump(a, b)).collect();
+    // For each run: the most fixes on a way that ends with it, and the run before it on that way.
+    let mut ways: Vec<(usize, Option<usize>)> = Vec::with_capacity(runs.len());
+    for (i, r) in runs.iter().enumerate() {
+        let from = (i.saturating_sub(LOOK_BACK)..i).filter(|&k| !jump(&runs[k][runs[k].len() - 1], &r[0])).max_by_key(|&k| ways[k].0);
+        ways.push((r.len() + from.map_or(0, |k| ways[k].0), from));
+    }
+    let mut good = vec![false; runs.len()];
+    let mut at = (0..runs.len()).max_by_key(|&i| ways[i].0);
+    while let Some(i) = at {
+        good[i] = true;
+        at = ways[i].1;
+    }
+    let kept = runs.iter().zip(good).filter(|(r, good)| *good || r.len() > STRAYS).flat_map(|(r, _)| r.iter().copied()).collect();
+    *fixes = kept;
 }
 
 fn track(c: &[Fix], icao24: u32, id: String) -> Track {
@@ -385,6 +401,14 @@ mod tests {
         let one_bad = table("", &|i| format!("{},-83.2,2000", if i == 9 { 41.5 } else { 40.5 }));
         let l = read(one_bad.as_bytes(), "a.csv", 0).unwrap();
         assert_eq!((l.tracks.len(), l.tracks[0].points.len()), (1, 19), "one bad fix is left out");
+        let left = |bad: &[usize]| {
+            let t = table("", &|i| format!("{},-83.2,2000", if bad.contains(&i) { 41.5 } else { 40.5 }));
+            read(t.as_bytes(), "a.csv", 0).unwrap().tracks.iter().map(|t| t.points.len()).collect::<Vec<_>>()
+        };
+        assert_eq!(left(&[9, 10]), [18], "two bad fixes in a row");
+        assert_eq!(left(&[0, 1]), [18], "at the start");
+        let around = (0..40).fold("time,lat,lon,alt_ft\n".to_string(), |s, i| format!("{s}{},{},-83.2,2000\n", T + i as f64, if i == 9 || i == 11 { 41.5 } else { 40.5 }));
+        assert_eq!(read(around.as_bytes(), "a.csv", 0).unwrap().tracks[0].points.len(), 38, "the good fix between two bad ones stays");
         let slow = (0..20).fold("time,lat,lon,alt_ft\n".to_string(), |s, i| format!("{s}{},{},-83.2,2000\n", T + i as f64 * 30.0, 40.5 + (i % 2) as f64 * 0.1));
         assert!(read(slow.as_bytes(), "a.csv", 0).unwrap_err().to_string().contains("more than one aircraft"), "11 km apart, in turn every 30 s");
         let fast = table("", &|i| format!("{},-83.2,30000", 40.5 + i as f64 * 0.0045));
