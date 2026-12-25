@@ -581,7 +581,7 @@ async function stopFilm() {
 player.addEventListener("state", () => { if (!filming) return; if (player.playing) filming.resume(); else if (player.t >= player.dur) stopFilm(); else filming.pause(); });
 /** What a saved picture says under the map. */
 const words = () => ({
-  title: cur?.possible ? `Possible, not confirmed: ${coordText(cur.mic[1], cur.mic[0])}` : cur?.mic ? `Recorded near ${coordText(cur.mic[1], cur.mic[0])}` : cur?.result ? "Can't tell where this was recorded" : "Dopplerprint",
+  title: cur?.possible ? `Possible, not confirmed: ${coordText(cur.mic[1], cur.mic[0])}` : cur?.mic ? `Recorded near ${coordText(cur.mic[1], cur.mic[0])}` : cur?.result ? "Can't tell where this was recorded" : "DopplerPin",
   line: [cur?.id && "Sample, not a recording of yours", cur?.title, cur?.result?.confidence && `confidence ${cur.result.confidence.level}`, dayFirst(cur?.result?.clock?.start_utc)].filter(Boolean).join(", "), note: $("callout").textContent,
 });
 $("wide").onclick = () => {
@@ -667,7 +667,7 @@ async function go() {
   stopFilm(); repaint = null; player.pause(); normal(); $("live").textContent = "";
   const tab = TAB[view] || (view === "trace" ? (/^example-/.test(id) ? "samples" : "recordings") : "home"), above = strip(view, id);
   $("strip").hidden = !above; $("strip").className = above?.sample ? "sample" : ""; $("strip").replaceChildren(...(above?.kids || []).filter(Boolean)); $("showing").hidden = true;
-  document.title = NAMES[view] ? `${NAMES[view]} - Dopplerprint` : "Dopplerprint";
+  document.title = NAMES[view] ? `${NAMES[view]} - DopplerPin` : "DopplerPin";
   if (phone.matches) scrollTo(0, 0);
   document.querySelectorAll("nav a").forEach((a) => { if (a.hash === `#${tab}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   const guide = view === "guide" || view === "how", page = guide || view === "samples";

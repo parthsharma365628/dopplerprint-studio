@@ -99,7 +99,7 @@ fn certificate(ip: IpAddr) -> Result<tiny_http::SslConfig> {
     let mut p = rcgen::CertificateParams::new(vec![ip.to_string()])?;
     // iPhones turn down certificates that are valid for longer than 825 days.
     (p.not_before, p.not_after) = (rcgen::date_time_ymd(year - 1, 12, 1), rcgen::date_time_ymd(year + 1, 2, 1));
-    p.distinguished_name.push(rcgen::DnType::CommonName, "Dopplerprint on this network");
+    p.distinguished_name.push(rcgen::DnType::CommonName, "DopplerPin on this network");
     p.extended_key_usages.push(rcgen::ExtendedKeyUsagePurpose::ServerAuth);
     let key = rcgen::KeyPair::generate()?;
     Ok(tiny_http::SslConfig { certificate: p.self_signed(&key)?.pem().into_bytes(), private_key: key.serialize_pem().into_bytes() })

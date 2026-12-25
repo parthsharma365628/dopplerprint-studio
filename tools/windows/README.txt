@@ -1,4 +1,4 @@
-Dopplerprint for Windows
+DopplerPin for Windows
 
 1. Double-click "Start Dopplerprint.bat".
 2. Type N to work on curves only, or Y to also allow flight log downloads

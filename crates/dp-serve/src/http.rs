@@ -151,7 +151,7 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
         }
         let known = header(req, "Cookie").is_some_and(|c| c.split(';').any(|c| c.trim().split_once('=').is_some_and(|(n, v)| n == COOKIE && phone::same(v, key))));
         if !known {
-            return error(403, "Scan the code on the computer again to open Dopplerprint here.");
+            return error(403, "Scan the code on the computer again to open DopplerPin here.");
         }
     }
     if method == Method::Get

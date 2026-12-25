@@ -16,13 +16,13 @@ export function phone() {
   const body = h("div", {}), el = h("details", { id: "phone", hidden: true }, h("summary", {}, "Record with your phone"), body);
   const button = (text, on) => h("button", { type: "button", id: on ? "phone-on" : "phone-off", onclick: () => set(on) }, text);
   const off = (error) => body.replaceChildren(h("p", {}, "Your phone can record and show the answer while this computer does the search. Both have to be on the same Wi-Fi."),
-    h("p", {}, "This opens Dopplerprint to phones that scan the code, until you turn it off or close Dopplerprint. They can see and delete your recordings, so use it only on a network you trust."),
+    h("p", {}, "This opens DopplerPin to phones that scan the code, until you turn it off or close DopplerPin. They can see and delete your recordings, so use it only on a network you trust."),
     h("p", {}, button("Show the code", true)), h("p", { className: "error", role: "alert" }, error || ""));
   const on = ({ url, code }) => body.replaceChildren(picture(code),
     h("ol", {}, h("li", {}, "Point the phone's camera at the code and open the link."),
       h("li", {}, "The phone warns that the connection isn't private. That is expected, because this computer made its own certificate. Open the details and continue. Do this only here, for the address below."),
       h("li", {}, "Press “Record here” on the phone.")),
-    h("p", { className: "hint" }, `If nothing opens, allow Dopplerprint in this computer's firewall for private networks. The address is ${new URL(url).host}. Anyone with the code gets in, so don't share a picture of it.`),
+    h("p", { className: "hint" }, `If nothing opens, allow DopplerPin (dopplerprint) in this computer's firewall for private networks. The address is ${new URL(url).host}. Anyone with the code gets in, so don't share a picture of it.`),
     h("p", {}, button("Turn it off", false)));
   async function set(want) {
     for (const b of body.querySelectorAll("button")) b.disabled = true;

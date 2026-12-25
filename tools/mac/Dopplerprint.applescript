@@ -8,7 +8,7 @@ on run
 	stopServer() -- one left over from a copy that was forced to quit; its recordings and searches are kept
 	activate
 	try
-		set answer to button returned of (display dialog "Finding where a recording was made needs flight logs. With a rough place, a new date downloads about 0.1 to 0.6 GB, more near big cities. Without one it is about 3.5 GB." & return & return & "Seeing and fixing curves needs no download. Searching many days takes far more; the page says how much first." & return & return & "Dopplerprint opens in your browser. Quit it from the Dock to stop." with title "Dopplerprint" buttons {"Quit", "No Downloads", "Allow Downloads"} default button "No Downloads" cancel button "Quit" with icon note)
+		set answer to button returned of (display dialog "Finding where a recording was made needs flight logs. With a rough place, a new date downloads about 0.1 to 0.6 GB, more near big cities. Without one it is about 3.5 GB." & return & return & "Seeing and fixing curves needs no download. Searching many days takes far more; the page says how much first." & return & return & "DopplerPin opens in your browser. Quit it from the Dock to stop." with title "DopplerPin" buttons {"Quit", "No Downloads", "Allow Downloads"} default button "No Downloads" cancel button "Quit" with icon note)
 	on error number -128
 		set finished to true
 		return
@@ -53,7 +53,7 @@ on sayStopped()
 	set started to false
 	set why to do shell script "tail -n 5 " & logFile()
 	activate
-	display dialog "Dopplerprint stopped." & return & return & why with title "Dopplerprint" buttons {"OK"} default button 1 with icon caution
+	display dialog "DopplerPin stopped." & return & return & why with title "DopplerPin" buttons {"OK"} default button 1 with icon caution
 	set finished to true
 end sayStopped
 
