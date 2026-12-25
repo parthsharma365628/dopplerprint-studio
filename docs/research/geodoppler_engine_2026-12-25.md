@@ -41,6 +41,19 @@ All 18 answers name the right aircraft; three are more than 1 km off (1.1, 1.4 a
 confidence. The fixes took away two wrong spots and let one more wrong-time answer through: a pass that no flight fits no
 longer adds to the score, also not to that of the chance check's searches. On the simulated recordings nothing changed.
 
+**The other 11 clips** of that record, from 9, 12, 13 and 14 May 2026, were first run after everything above was settled, so nothing
+was tuned on them. Both engines ran on the same version, 25 December 2026:
+
+| Engine | Answered | Within 1 km | Don't know | Wrong time: answered |
+|---|---|---|---|---|
+| This one | 7 of 11 | 5 | 4 | 0 of 11 |
+| Standard | 6 of 11 | 5 | 5 | 1 of 11 |
+
+One answer of this engine names the wrong aircraft, 1.8 km off, with "medium" confidence (N451EE_R45). That aircraft was
+turning by some 80° as it was recorded, which this engine doesn't follow; the standard engine withheld its answer. Both
+place N784MB_R04 2.0 to 2.2 km off with the right aircraft. Both answered 5 times, 3 of them within 1 km of each other, and
+those 3 were right.
+
 **Simulated recordings** over real traffic of 20 December 2026 (seed 7, 14 places, not used for tuning):
 
 | Start time known to | Answered | Within 1 km | Don't know | Wrong time: answered |
