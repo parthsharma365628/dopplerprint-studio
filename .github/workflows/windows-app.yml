@@ -36,8 +36,15 @@ jobs:
       - name: Run it through the launcher
         shell: pwsh
         run: |
+          npm install --no-save --no-package-lock --prefix tools/windows playwright-core@1.56.1
           Copy-Item -Recurse out\Dopplerprint "$env:RUNNER_TEMP\with space"
           tools\windows\smoke.ps1 -App "$env:RUNNER_TEMP\with space" -Audio crates\dp-serve\src\web\samples\one-pass.mp3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: page
+          path: ${{ runner.temp }}/page.png
+          if-no-files-found: ignore
 
   # Only a build that passed the launcher checks is offered for download.
   publish:

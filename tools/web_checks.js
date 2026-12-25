@@ -136,6 +136,8 @@ const CHECKS = {
     await p.evaluate((h) => { location.hash = h; }, `again-${ID}`);
     await p.waitForFunction(() => /walk/.test(document.querySelector("#file-name")?.textContent));
     assert.deepEqual([await p.inputValue("#start"), await p.inputValue("#tol"), await p.inputValue("#tz")], ["", "120", zone]);
+    assert.deepEqual([await p.isVisible("#rec"), await p.isVisible("#coming")], [false, false], "this recording is already made");
+    await p.setInputFiles("#file", { name: "other.mp3", mimeType: "audio/mpeg", buffer: mp3 }); assert.ok(await p.isVisible("#rec")); assert.deepEqual(p.problems, []);
   },
 
   async "the flight data choice is sent only with a place, and comes back when searching again"(b, base) {
@@ -585,6 +587,14 @@ const CHECKS = {
     assert.deepEqual(sent, [null, null, 1600].map((ground_m) => ({ near: "Denver", ground_m, source: "adsb.lol" }))); assert.ok(tiles.some((t) => t.endsWith("/10/213/388.png")), tiles.join()); assert.deepEqual(p.problems, []);
   },
 
+  async "Looking for planes goes on while another page is open"(b, base) {
+    let asked = 0; const p = await open(b, base, { "POST /api/overhead": () => { asked++; return { area: { label: "Marion, OH", lat: 40.58, lon: -83.13 }, planes: [] }; } });
+    await go(p, base, "new"); await p.fill("#near", "40.58, -83.13"); await p.click("#coming"); await p.waitForFunction(() => /Still looking/.test(document.querySelector("#coming-note").textContent));
+    await p.click('nav a:has-text("My recordings")'); await p.waitForFunction(() => !document.querySelector("#coming")); const before = asked;
+    await p.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 20000; }); for (let i = 0; i < 40 && asked === before; i++) await sleep(100);
+    assert.ok(asked > before, "it stopped asking"); await p.click('nav a:has-text("Locate")'); assert.equal(await p.textContent("#coming"), "Stop looking"); assert.deepEqual(p.problems, []);
+  },
+
   async "Older recordings can be loaded and searched"(b, base) {
     const one = (i) => ({ ...job("found"), id: `aaaaaaaaaaaa-${String(999 - i).padStart(6, "0")}`, file_name: `walk ${i}.wav`, outcome: { status: "found", summary: { best: { lat: 40 + i / 1000, lon: -83 } } } }), all = Array.from({ length: 250 }, (_, i) => one(i)), asked = [];
     const p = await open(b, base, { "GET /api/jobs": (q) => { const last = new URL(q.url()).searchParams.get("before"); asked.push(last); const from = last ? all.findIndex((j) => j.id === last) + 1 : 0; return { jobs: all.slice(from, from + 200), total: 250 }; } });
@@ -614,6 +624,17 @@ const CHECKS = {
     const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d) }, { outside: { "s3.amazonaws.com": (u) => { const again = seen.has(u.pathname); seen.add(u.pathname); if (again || seen.size === 1) return ground(0); failed++; return { status: 503, headers: { "Access-Control-Allow-Origin": "*" }, body: "" }; } } });
     await go(p, base, `job-${ID}`); await p.waitForFunction(() => globalThis.dopplerprint.map.landed, null, { timeout: 60000 });
     assert.ok(failed > 0); assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261225-86 ground tiles are still asked for after a long failure"(b, base) {
+    let back = false, first = true;
+    const down = { status: 503, headers: { "Access-Control-Allow-Origin": "*" }, body: "" }, d = sample("one-pass");
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d) }, { outside: { "s3.amazonaws.com": () => { if (first || back) { first = false; return ground(0); } return down; } } });
+    await go(p, base, `job-${ID}`); await p.waitForFunction(() => globalThis.dopplerprint.map.torn.size > 0, null, { timeout: 30000 });
+    // As after many tries, with a short longest wait so that the check is quick.
+    await p.evaluate(() => { const { map } = globalThis.dopplerprint; map.asks = 30; map.slowest = 800; }); await sleep(6000);
+    assert.equal(await p.evaluate(() => globalThis.dopplerprint.map.landed), false); back = true;
+    await p.waitForFunction(() => globalThis.dopplerprint.map.landed, null, { timeout: 30000 }); assert.deepEqual(p.problems, []);
   },
 
   async "BUG-20261225-61 loading older recordings keeps the filter, the words and the place in the list"(b, base) {
