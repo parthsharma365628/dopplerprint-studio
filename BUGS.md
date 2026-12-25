@@ -1697,3 +1697,14 @@ seen_pos > 0 because in_s = -age.
   box, and the MP4 reader took them for the start of another.
 - 2026-12-25 13:33 IST (Claude): up to 7 bytes after the last whole box, too few for a box, are left out. Test
   `stray_bytes_after_the_last_box_are_left_out`; the recording itself now opens and all of it is read.
+
+### BUG-20261225-129 (P3, PR #47) — Outdoor-clips note cannot be repeated exactly as written
+- Status: RESOLVED (commit `3033a4c`)
+- Found: 2026-12-25 14:33 IST, at main `b0c817c`
+- Where: docs/research/outdoor_recordings_2026-12-25.md ("Repeating it")
+- Wrong result: clips were cut moved by up to 30 s at random and centres moved up to 2/5 km, but no per-clip start
+  times, offsets or centre coordinates are listed, so the stated commands cannot reproduce the runs.
+- 2026-12-25 14:47 IST (Claude): the note now lists, for each clip, the file, where it is cut, and the start time and centre of both
+  searches. Centres are metres from the place in the clip's Zenodo record, so the volunteers' coordinates are not copied here.
+  Proof: all 20 searches, run again from the table with the clips as cut before and a newly ingested flight log, gave the
+  same answers. The clips themselves were not cut again.
