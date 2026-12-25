@@ -22,6 +22,10 @@ pub struct Args {
     /// Flight data to download when the cache lacks it: auto (only flights nearby when --near is given), area or day.
     #[arg(long, value_name = "SOURCE", default_value = "auto")]
     pub flights: dp_core::app::flights::Source,
+    /// Check a claim: where someone says it was recorded, written as for --near. Says whether the recording fits that
+    /// place and --start, doesn't fit, or can't tell. Without --near, the 10 km around it are searched.
+    #[arg(long, value_name = "WHERE")]
+    pub claim: Option<String>,
     /// Your own log of an aircraft, searched along with the public flights: GPX, KML, CSV or readsb trace (repeatable).
     #[arg(long, value_name = "FILE")]
     pub flight_log: Vec<PathBuf>,
@@ -81,6 +85,7 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
         near: a.near,
         radius_km: a.radius,
         flights: a.flights,
+        claim: a.claim,
         engine: a.engine,
         flight_logs: a.flight_log,
         cache: a.cache,

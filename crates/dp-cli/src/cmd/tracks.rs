@@ -42,7 +42,7 @@ pub fn run(a: Args) -> anyhow::Result<()> {
             .map(|e| engine_from_name(e).with_context(|| format!("unknown engine class {e:?}")))
             .collect::<anyhow::Result<_>>()?,
     };
-    let opts = LoadOptions { dedup: (!a.no_dedup).then(Default::default) };
+    let opts = LoadOptions { dedup: (!a.no_dedup).then(Default::default), as_logged: true };
     let tracks = load_tracks_with(&a.store, &q, &opts)?;
     let points: usize = tracks.iter().map(|t| t.points.len()).sum();
     println!("{} tracks, {} points", tracks.len(), points);

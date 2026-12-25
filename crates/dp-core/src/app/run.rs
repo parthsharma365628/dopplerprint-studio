@@ -6,12 +6,13 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail, ensure};
 
 use super::cache::Cache;
+use super::claim;
 use super::decoy::{self, Outcome, Verdict};
 use super::fetch::{FetchOptions, dates_between};
 use super::flights::{self, Flights, MAX_ALT_M, Wanted};
 use super::engine::Engine;
 use super::flown::{TURNED_DEG, flown};
-use super::inputs::{given_start, registrations, resolve_area, start_prior, terrain};
+use super::inputs::{claimed, given_start, registrations, resolve_area, start_prior, terrain};
 use super::nationwide;
 use super::place::Area;
 use super::posterior;
@@ -63,12 +64,15 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         None => Config::default(),
     };
     let given = given_start(req)?;
+    let near = (req.near.is_some() || req.claim.is_some()).then(|| resolve_area(req, &cache, ui)).transpose()?;
+    let claimed = claimed(req, &cache, ui)?;
+    // Said now for the ways out before a search; replaced once there is an answer to compare with.
+    rep.claim = claimed.clone().map(|c| claim::judge(rep, None, c));
     let logs = req.flight_logs.iter().zip(0..).map(|(p, i)| own_log(p, i)).collect::<Result<Vec<_>>>()?;
     rep.flight_logs = logs.iter().map(|l| l.name.clone()).collect();
-    if !logs.is_empty() && req.near.is_none() {
+    if !logs.is_empty() && near.is_none() {
         return Err(NeedsInput("your own flight log can only be used with a place to search near; add --near.".into()).into());
     }
-    let near = req.near.is_some().then(|| resolve_area(req, &cache, ui)).transpose()?;
     rep.area = near.clone();
     rep.engine = req.engine;
     if req.engine != Engine::Standard && near.is_none() {
@@ -242,6 +246,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         rep.confidence = sure(rep.decoy.as_ref());
         judge(rep, nationwide);
     }
+    rep.claim = claimed.map(|c| claim::judge(rep, calibrated.as_ref().map(|x| &x.1), c));
 
     let dir = req.out.clone().unwrap_or_else(|| default_out(req));
     rep.files = results::paths(&dir).iter().map(|p| p.display().to_string()).collect();
