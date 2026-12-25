@@ -56,6 +56,7 @@ older field in the last column.
 | `device`, `timing` | `cpu` or `cuda (<name>)`, and `{plan_s, score_s}` | Unknown |
 | `flight_logs` | Names of aircraft added with `--flight-log` or "Your own flight log"; absent without any | None |
 | `claim` | `{fit: "consistent", "does_not_fit" or "cant_tell", place, bbox, distance_km, message}`, whether the recording fits "Check where someone says it was made" ([what it means](USAGE.md#claim)). `place` is a circle; `bbox` (west, south, east, north) is there only when a box was claimed, and then it is what counts. The page shows anything but `cant_tell` only with status `found` | No place was claimed |
+| `clock_check` | `{corrected, pinned, earliest_s, latest_s, given_tolerance_s, searched_s, moves_m}`, what the sound says about the start time ([what it means](USAGE.md#clock)). Only shown for a `found` result; it means nothing otherwise | The fitted start alone |
 | `engine` | `standard` or `geodoppler`, the search that ran. Scores of the two can't be compared, and `geodoppler` has no `posterior` | `standard` |
 
 `alternatives` are other spots, never the best one.

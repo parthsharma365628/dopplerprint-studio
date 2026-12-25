@@ -108,7 +108,7 @@ fn moves(ranked: &[Candidate], answer: &Candidate) -> Option<f64> {
                 .filter_map(|c| {
                     let dt = side * (c.clock - answer.clock);
                     let d = distance_m(answer.lat_deg, answer.lon_deg, c.lat_deg, c.lon_deg);
-                    (dt >= 0.5 * SLIP_S && dt <= 1.5 * SLIP_S).then_some(d * SLIP_S / dt)
+                    (0.5 * SLIP_S..=1.5 * SLIP_S).contains(&dt).then_some(d * SLIP_S / dt)
                 })
                 .reduce(f64::min)
         })
