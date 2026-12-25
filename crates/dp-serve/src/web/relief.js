@@ -3,7 +3,7 @@
 
 export const TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
 const LOWEST = -430, HIGHEST = 8850, STEP = 120; // metres; STEP is the least jump worth looking at
-const PATCH = 0.03, REACH = 48; // the most of a tile that zeros left by a fault may fill, and how many points from it
+const PATCH = 0.03, REACH = 48, FEW = 300; // the most of a tile that zeros left by faults may fill, how many points from a fault they end, and the most in one patch
 const around = (i, size) => { const x = i % size; return [x ? i - 1 : -1, x < size - 1 ? i + 1 : -1, i - size, i + size].filter((j) => j >= 0 && j < size * size); };
 
 /**
@@ -42,7 +42,7 @@ export function mend(rgba, size, px) {
       for (let i = 0; i < n; i++) if (!seen[i] && empty(high(i))) {
         const patch = [i]; seen[i] = 1;
         for (let k = 0; k < patch.length; k++) for (const j of around(patch[k], size)) if (!seen[j] && empty(high(j))) { seen[j] = 1; patch.push(j); }
-        if (patch.some(beside)) patch.forEach(mark);
+        if (patch.length <= FEW && patch.every(beside)) patch.forEach(mark); // a river or shore goes on beyond the fault
       }
     }
     const edge = []; for (let i = 0; i < n; i++) if (bad[i]) edge.push(i);
