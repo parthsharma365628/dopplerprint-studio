@@ -54,7 +54,7 @@ To stop, close the black window on Windows, or quit Dopplerprint from the Dock o
 
 ### On a Mac
 
-The app runs on Apple silicon and Intel, on macOS 11 or newer. It isn't registered with Apple, so macOS stops it the first time:
+The app runs on Apple silicon and Intel, on macOS 13 or newer, and is tested on 15 and 26. It isn't registered with Apple, so macOS stops it the first time:
 
 1. Move **Dopplerprint** to your Applications folder and open it. macOS says it can't check the app. Click **Done**.
 2. Open **System Settings**, then **Privacy & Security**, and scroll down to **Security**. Next to the message about
