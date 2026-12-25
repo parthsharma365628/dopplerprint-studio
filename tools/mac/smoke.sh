@@ -8,7 +8,7 @@ data="$HOME/Library/Application Support/Dopplerprint"
 folder="$(mktemp -d)/with space"; app="$folder/Dopplerprint.app"
 mkdir -p "$folder" "$shots"
 ditto -x -k "$zip" "$folder"
-fail() { echo "FAILED: $1"; screencapture -x "$shots/failed.png" || true; cat "$data/server.log" 2>/dev/null || true; exit 1; }
+fail() { echo "FAILED: $1"; screencapture -x "$shots/failed.png" || true; pgrep -fl "Dopplerprint|dopplerprint" || true; cat "$data/server.log" 2>/dev/null || true; exit 1; }
 wait_for() { local n=$1; shift; for _ in $(seq "$n"); do "$@" >/dev/null 2>&1 && return; sleep 1; done; return 1; }
 up() { curl -sf -m 3 "$url/api/info"; }
 down() { ! pgrep -x dopplerprint; }

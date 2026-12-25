@@ -1,15 +1,16 @@
 -- The Mac app: asks about downloads, runs the server inside this bundle, and stops it on Quit. Built by build.sh.
-global started, serverUrl
+global started, finished, serverUrl -- finished: quit at the next idle, as quitting inside run does nothing
 
 on run
 	set started to false
+	set finished to false
 	set serverUrl to ""
 	stopServer() -- one left over from a copy that was forced to quit; its recordings and searches are kept
 	activate
 	try
 		set answer to button returned of (display dialog "Finding where a recording was made needs flight logs. With a rough place, a new date downloads about 0.1 to 0.6 GB, more near big cities. Without one it is about 3.5 GB." & return & return & "Seeing and fixing curves needs no download. Searching many days takes far more; the page says how much first." & return & return & "Dopplerprint opens in your browser. Quit it from the Dock to stop." with title "Dopplerprint" buttons {"Quit", "No Downloads", "Allow Downloads"} default button "No Downloads" cancel button "Quit" with icon note)
 	on error number -128
-		quit
+		set finished to true
 		return
 	end try
 	startServer(answer is "Allow Downloads")
@@ -39,6 +40,7 @@ end reopen
 
 on idle
 	if started and not isRunning() then sayStopped()
+	if finished then quit
 	return 5
 end idle
 
@@ -52,7 +54,7 @@ on sayStopped()
 	set why to do shell script "tail -n 5 " & logFile()
 	activate
 	display dialog "Dopplerprint stopped." & return & return & why with title "Dopplerprint" buttons {"OK"} default button 1 with icon caution
-	quit
+	set finished to true
 end sayStopped
 
 -- Only servers started from an app like this one, on this app's data folder, by this person.

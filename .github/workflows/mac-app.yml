@@ -81,9 +81,10 @@ jobs:
         run: |
           spctl --status; mkdir -p ~/q "$RUNNER_TEMP/shots"; ditto -x -k out/Dopplerprint-Mac.zip ~/q
           spctl -a -vv ~/q/Dopplerprint.app || true
-          xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" ~/q/Dopplerprint.app
+          chmod -R u+w ~/q; xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" ~/q/Dopplerprint.app
           open ~/q/Dopplerprint.app || true; sleep 12; screencapture -x "$RUNNER_TEMP/shots/q1.png"
           open "x-apple.systempreferences:com.apple.preference.security?Security"; sleep 10; screencapture -x "$RUNNER_TEMP/shots/q2.png"
+          for f in "$RUNNER_TEMP"/shots/*.png; do sips -s format jpeg -s formatOptions 45 --resampleWidth 1000 "$f" --out "$f.jpg" >/dev/null; echo "SHOT $(basename "$f") $(base64 -i "$f.jpg" | tr -d '\n')"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
