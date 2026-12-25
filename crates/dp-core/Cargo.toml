@@ -40,7 +40,7 @@ rustc-hash = "2"
 realfft = "3.5"
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "wav", "pcm", "ogg", "vorbis", "adpcm", "mkv"] }
 # Pure-Rust Opus (symphonia 0.5 has none): YouTube itag 251 is Opus in WebM. No system libopus needed.
-opus-decoder = "0.1.1"
+opus-decoder = { path = "../../vendor/opus-decoder" } # 0.1.1 made faster, see its Cargo.toml
 
 [dev-dependencies]
 tempfile = "3"
