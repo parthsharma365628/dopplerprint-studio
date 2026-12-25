@@ -792,7 +792,7 @@ const CHECKS = {
     assert.match(await p.textContent(".truth"), /You were .* from here/); assert.equal(await p.$$eval(".pin-truth", (x) => x.length), 1);
     assert.deepEqual(p.problems, []);
     const q = await open(b, base); await q.addInitScript(() => Object.defineProperty(globalThis, "isSecureContext", { value: false }));
-    await go(q, base, "new"); assert.ok(await q.isDisabled("#rec")); assert.match(await q.textContent("#rec-note"), /its own app/);
+    await go(q, base, "new"); assert.ok(await q.isDisabled("#rec")); assert.match(await q.textContent("#rec-note"), /another app/);
   },
 
   async "BUG-20261225-43 a map that never rested still finds the ground later"(b, base) {
