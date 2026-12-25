@@ -1,5 +1,6 @@
 //! Recording time from the file itself: the MP4/M4A/MOV `mvhd` creation_time, else a date tag
-//! (ID3 TDRC, Vorbis DATE, iTunes ©day, RIFF ICRD) that carries a time and a UTC offset.
+//! (ID3 TDRC, Vorbis DATE, iTunes ©day, RIFF ICRD) that carries a time and a UTC offset. WAV files from field
+//! recorders have it in the comment an AudioMoth writes, or in the `bext` chunk, which has no zone.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -10,15 +11,17 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::{MetadataOptions, StandardTagKey, Tag};
 use symphonia::core::probe::Hint;
 
-use super::when::{InstantError, parse_instant};
+use super::when::{InstantError, fmt_utc, parse_instant};
 
 /// Seconds from 1904-01-01 (QuickTime epoch) to 1970-01-01.
 const MAC_EPOCH: u64 = 2_082_844_800;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum FileTime {
-    /// UNIX seconds and where in the file it came from.
+    /// UNIX seconds, and where in the file it came from.
     Found(f64, String),
+    /// The same, from a device known to write when the recording started. Others may write when it stopped.
+    Started(f64, String),
     /// A date-time without a UTC offset, verbatim.
     NoZone(String),
     Unknown,
@@ -29,14 +32,67 @@ pub fn recording_time(path: &Path) -> FileTime {
         return FileTime::Found(t, "MP4 creation_time".into());
     }
     let mut no_zone = None;
-    for (key, value) in date_tags(path) {
+    for Written { date, key, value } in tags(path) {
+        if let Some(t) = audiomoth(&value).filter(|t| plausible(*t)) {
+            return FileTime::Started(t, "AudioMoth comment".into());
+        }
+        if !date {
+            continue;
+        }
         match parse_instant(&value) {
             Ok(t) if plausible(t) => return FileTime::Found(t, format!("{key} tag")),
             Err(InstantError::NoZone) => no_zone = no_zone.or(Some(value)),
             _ => {}
         }
     }
-    no_zone.map_or(FileTime::Unknown, FileTime::NoZone)
+    no_zone.or_else(|| wav_origination(path)).map_or(FileTime::Unknown, FileTime::NoZone)
+}
+
+/// A date and time without a zone as the clock showed it, `2026-05-14T10:02:00`, if it is one.
+pub fn wall_clock(raw: &str) -> Option<String> {
+    let t = parse_instant(&format!("{}Z", raw.trim())).ok().filter(|t| plausible(*t))?;
+    Some(fmt_utc(t).trim_end_matches(" UTC").replacen(' ', "T", 1))
+}
+
+/// "Recorded at 19:17:30 08/04/2024 (UTC-5) by AudioMoth 24F3…": day first, and the moment recording started.
+fn audiomoth(comment: &str) -> Option<f64> {
+    let (when, _) = comment.trim().strip_prefix("Recorded at ")?.split_once(" by AudioMoth")?;
+    let mut p = when.split_whitespace();
+    let (time, date, zone) = (p.next()?, p.next()?, p.next()?.trim_matches(['(', ')']));
+    let [d, m, y] = date.split('/').collect::<Vec<_>>()[..] else { return None };
+    parse_instant(&format!("{y}-{m}-{d}T{time} {zone}")).ok()
+}
+
+/// Date and time of the `bext` chunk of a broadcast WAV file, which most field recorders write.
+fn wav_origination(path: &Path) -> Option<String> {
+    let mut f = File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let mut head = [0u8; 12];
+    f.read_exact(&mut head).ok()?;
+    if !matches!(&head[..4], b"RIFF" | b"RF64") || &head[8..] != b"WAVE" {
+        return None;
+    }
+    let mut at = 12;
+    for _ in 0..4096 {
+        if at + 8 > len {
+            return None;
+        }
+        f.seek(SeekFrom::Start(at)).ok()?;
+        let mut h = [0u8; 8];
+        f.read_exact(&mut h).ok()?;
+        let size = u32::from_le_bytes(h[4..].try_into().ok()?) as u64;
+        if &h[..4] == b"bext" {
+            // Description 256, originator 32, reference 32; then the date 10 and the time 8.
+            f.seek(SeekFrom::Start(at + 8 + 320)).ok()?;
+            let mut v = [0u8; 18];
+            f.read_exact(&mut v).ok()?;
+            let part = |b: &[u8]| Some(std::str::from_utf8(b).ok()?.replace(|c: char| !c.is_ascii_digit(), "-"));
+            let raw = format!("{} {}", part(&v[..10])?, part(&v[10..])?.replace('-', ":"));
+            return wall_clock(&raw).map(|_| raw);
+        }
+        at += 8 + size + size % 2;
+    }
+    None
 }
 
 fn plausible(t: f64) -> bool {
@@ -44,7 +100,16 @@ fn plausible(t: f64) -> bool {
     t > 1_262_304_000.0 && t < now + 86_400.0
 }
 
-fn date_tags(path: &Path) -> Vec<(String, String)> {
+/// A tag that may say when: a date, or a comment.
+struct Written {
+    date: bool,
+    key: String,
+    value: String,
+}
+
+const DATE_KEYS: [&str; 5] = ["creation_time", "TDRC", "ICRD", "DATE", "date"];
+
+fn tags(path: &Path) -> Vec<Written> {
     let Ok(file) = File::open(path) else { return Vec::new() };
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -59,11 +124,11 @@ fn date_tags(path: &Path) -> Vec<(String, String)> {
     let mut tags: Vec<Tag> = probed.metadata.get().and_then(|m| m.current().map(|r| r.tags().to_vec())).unwrap_or_default();
     tags.extend(probed.format.metadata().current().map(|r| r.tags().to_vec()).unwrap_or_default());
     tags.into_iter()
-        .filter(|t| {
-            matches!(t.std_key, Some(StandardTagKey::Date | StandardTagKey::OriginalDate | StandardTagKey::EncodingDate))
-                || ["creation_time", "TDRC", "ICRD", "DATE", "date"].contains(&t.key.as_str())
+        .filter_map(|t| {
+            let date = matches!(t.std_key, Some(StandardTagKey::Date | StandardTagKey::OriginalDate | StandardTagKey::EncodingDate))
+                || DATE_KEYS.contains(&t.key.as_str());
+            (date || t.std_key == Some(StandardTagKey::Comment) || t.key == "ICMT").then(|| Written { date, key: t.key.clone(), value: t.value.to_string() })
         })
-        .map(|t| (t.key.clone(), t.value.to_string()))
         .collect()
 }
 
@@ -141,5 +206,47 @@ mod tests {
         (0..800).for_each(|_| w.write_sample(0i16).unwrap());
         w.finalize().unwrap();
         assert_eq!(recording_time(&p), FileTime::Unknown);
+    }
+
+    /// A WAV file of silence with `chunks` ahead of the sound, as recorders write it.
+    fn wav(chunks: &[(&[u8; 4], Vec<u8>)]) -> tempfile::NamedTempFile {
+        let chunk = |kind: &[u8; 4], v: &[u8]| [&kind[..], &(v.len() as u32).to_le_bytes(), v, &vec![0; v.len() % 2]].concat();
+        let fmt = [&1u16.to_le_bytes()[..], &1u16.to_le_bytes(), &8000u32.to_le_bytes(), &16000u32.to_le_bytes(), &2u16.to_le_bytes(), &16u16.to_le_bytes()].concat();
+        let mut body = [b"WAVE".to_vec(), chunk(b"fmt ", &fmt)].concat();
+        chunks.iter().for_each(|(k, v)| body.extend(chunk(k, v)));
+        body.extend(chunk(b"data", &[0; 1600]));
+        let f = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
+        std::fs::write(f.path(), chunk(b"RIFF", &body)).unwrap();
+        f
+    }
+
+    #[test]
+    fn audiomoth_comment_gives_the_start() {
+        let note = |s: &str| [b"INFOICMT".to_vec(), (s.len() as u32).to_le_bytes().to_vec(), s.as_bytes().to_vec(), vec![0; s.len() % 2]].concat();
+        let f = wav(&[(b"LIST", note("Recorded at 13:17:30 08/04/2024 (UTC-5) by AudioMoth 24F3190361DA5BA7 at medium gain while battery was 4.2V."))]);
+        // 8 April, day first, not 4 August.
+        assert_eq!(recording_time(f.path()), FileTime::Started(1_712_600_250.0, "AudioMoth comment".into()));
+        assert_eq!(audiomoth("Recorded at 13:17:30.250 08/04/2024 (UTC+5:30) by AudioMoth 24F3"), Some(1_712_562_450.25));
+        let other = wav(&[(b"LIST", note("Recorded at 13:17:30 08/04/2024 by my phone"))]);
+        assert_eq!(recording_time(other.path()), FileTime::Unknown);
+    }
+
+    #[test]
+    fn broadcast_wav_time_has_no_zone() {
+        let bext = |when: &str| [vec![0; 320], when.as_bytes().to_vec(), vec![0; 264]].concat();
+        let f = wav(&[(b"bext", bext("2024-04-0813:17:30"))]);
+        assert_eq!(recording_time(f.path()), FileTime::NoZone("2024-04-08 13:17:30".into()));
+        // Some write other marks between the numbers.
+        let f = wav(&[(b"bext", bext("2024:04:0813-17-30"))]);
+        assert_eq!(recording_time(f.path()), FileTime::NoZone("2024-04-08 13:17:30".into()));
+        let unset = wav(&[(b"bext", [vec![0; 338], vec![0; 264]].concat())]);
+        assert_eq!(recording_time(unset.path()), FileTime::Unknown);
+    }
+
+    #[test]
+    fn wall_clock_times() {
+        assert_eq!(wall_clock("2024-04-08 13:17"), Some("2024-04-08T13:17:00".into()));
+        assert_eq!(wall_clock("2024"), None);
+        assert_eq!(wall_clock("1980-01-01 00:00:00"), None, "a clock that was never set");
     }
 }
