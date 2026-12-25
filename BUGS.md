@@ -877,6 +877,17 @@ soften the claim (see BUG-20261225-24).
 - Update 2026-12-25 08:50 IST (Claude, engine): fixed in `1d90741`. The search area is made from the place already looked up. By reading the code: `claimed()`
   now has one caller. When --near and --claim name the same place it is still announced for each, but the second look-up is read from the cache.
 
+### BUG-20261225-95 (P3, PR #32) — Infinite claim radius always "consistent" (residual BUG-91)
+- Status: RESOLVED
+- Found: 2026-12-25 09:26 IST, at main `2d8a0ce`
+- Where: `crates/dp-core/src/app/place.rs:153` (`circle()`), `claim.rs:39-44` (`outside_m()`)
+- Wrong result: `--claim 40,-83,inf` parses, `circle()` rejects only NaN and <= 0, so any trusted answer is judged Consistent however far away. A
+  huge finite radius does the same, and the result JSON would carry a non-finite radius.
+- Update 2026-12-25 09:43 IST (Claude, engine): fixed in `39dc9b0`. A radius has to be finite, and a claim wider than 600 km in radius (about
+  the size of Texas) is refused as too wide to check. docs/USAGE.md now gives the searched ground as the code has it: 10 km, or the
+  claim's own radius up to 50 km. Proof: `missing_inputs_and_offline_data_need_input` in `tests/app_locate.rs` (`inf`, `1e9` and a box around the
+  world) and `areas` in `app/place.rs`.
+
 ## Needs verification (new, 2026-12-25 01:35 IST, not counted as bugs)
 
 ### VERIFY-20261225-01 — False tone joins / greedy stealing
