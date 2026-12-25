@@ -272,7 +272,7 @@ impl Server {
                 )?),
                 #[cfg(not(any(feature = "ssl-openssl", feature = "ssl-rustls")))]
                 Some(_) => return Err(
-                    "Building a server with SSL requires enabling the `ssl` feature in tiny-http"
+                    "This copy of tiny_http has no HTTPS"
                         .into(),
                 ),
                 None => None,

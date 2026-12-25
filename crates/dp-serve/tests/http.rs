@@ -310,7 +310,12 @@ fn deleting_a_recording_being_analysed_stops_the_search() {
     let h = dp_serve::start(&args, Box::new(FakeBackend { step_delay: Duration::from_millis(300) })).unwrap();
     let new = |n: &str| upload(&h, n, json!({ "start": START }), WAV).json()["id"].as_str().unwrap().to_string();
     let (running, waiting) = (new("a.wav"), new("b.wav"));
-    std::thread::sleep(Duration::from_millis(100));
+    let state = || request(&h, "GET", &format!("/api/jobs/{running}"), &[], b"").json()["state"].as_str().unwrap().to_string();
+    let limit = Instant::now() + Duration::from_secs(10);
+    while state() != "running" {
+        assert!(Instant::now() < limit, "the first recording is still {}", state());
+        std::thread::sleep(Duration::from_millis(10));
+    }
     // The waiting one first: it starts as soon as the other has stopped.
     assert_eq!(request(&h, "DELETE", &format!("/api/jobs/{waiting}"), &[], b"").status, 200);
     let r = request(&h, "DELETE", &format!("/api/jobs/{running}"), &[], b"");
