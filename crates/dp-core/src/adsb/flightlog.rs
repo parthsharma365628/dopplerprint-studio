@@ -23,8 +23,10 @@ const JUMP_M: f64 = 1000.0;
 /// Bad fixes in a row that are left out, and how many runs back to look for where the aircraft was before them.
 const STRAYS: usize = 5;
 const LOOK_BACK: usize = 50;
-/// Going further than this and back again within two steps is not flying.
+/// Going further and faster than this and straight back is not flying. Circling is slower: even at 230 m/s, half a turn
+/// in a minute ends less than 9 km away.
 const BACK_M: f64 = 2000.0;
+const BACK_MPS: f64 = 150.0;
 /// Heights outside this are typing or unit mistakes.
 const HEIGHTS_M: std::ops::RangeInclusive<f64> = -500.0..=20_000.0;
 /// Two aircraft this close all the time are one, logged twice.
@@ -66,8 +68,7 @@ pub fn read(bytes: &[u8], file: &str, nth: u32) -> Result<FlightLog> {
     fixes.retain(|f| f.lat.abs() <= 90.0 && f.lon.abs() <= 180.0 && HEIGHTS_M.contains(&f.alt_m) && f.t.is_finite());
     fixes.sort_by(|a, b| a.t.total_cmp(&b.t));
     fixes.dedup_by(|b, a| b.t - a.t < MIN_STEP_S);
-    ensure!(!mixed(&fixes), "the positions in {file} jump back and forth, as if it holds more than one aircraft; give a file with only one");
-    drop_strays(&mut fixes);
+    ensure!(drop_strays(&mut fixes), "the positions in {file} jump back and forth, as if it holds more than one aircraft; give a file with only one");
     let icao24 = icao.unwrap_or(NON_ICAO_BIT | (0xff_ff00 + nth));
     let tracks: Vec<Track> = fixes
         .chunk_by(|a, b| b.t - a.t <= MAX_GAP_S && !jump(a, b))
@@ -92,19 +93,38 @@ fn jump(a: &Fix, b: &Fix) -> bool {
     d > JUMP_M && d > JUMP_MPS * (b.t - a.t)
 }
 
-/// Whether the fixes keep jumping, or keep going there and back, as they do when two aircraft are mixed. A few are bad fixes.
-fn mixed(fixes: &[Fix]) -> bool {
-    let back = |w: &[Fix]| {
-        let least = between(&w[0], &w[1]).min(between(&w[1], &w[2]));
-        w[2].t - w[0].t <= 2.0 * MAX_GAP_S && least > BACK_M && between(&w[0], &w[2]) < 0.5 * least
+/// Takes out bad fixes. Says whether what is left can be one aircraft: when two are mixed, many fixes go, or it keeps
+/// jumping between longer runs.
+fn drop_strays(fixes: &mut Vec<Fix>) -> bool {
+    let n = fixes.len();
+    drop_jumps(fixes);
+    drop_detours(fixes);
+    let jumps = fixes.windows(2).filter(|w| jump(&w[0], &w[1])).count();
+    n - fixes.len() <= (n / 5).max(2) && jumps <= (n / 10).max(2)
+}
+
+/// Takes out single fixes that an aircraft would have to go far out of its way for, and straight back.
+fn drop_detours(fixes: &mut Vec<Fix>) {
+    let far = |a: &Fix, b: &Fix| {
+        let d = between(a, b);
+        if b.t - a.t <= MAX_GAP_S && d > BACK_M.max(BACK_MPS * (b.t - a.t)) { Some(d) } else { None }
     };
-    let odd = fixes.windows(2).filter(|w| jump(&w[0], &w[1])).count().max(fixes.windows(3).filter(|w| back(w)).count());
-    odd > (fixes.len() / 10).max(2)
+    let mut kept: Vec<Fix> = Vec::with_capacity(fixes.len());
+    for (i, f) in fixes.iter().enumerate() {
+        let detour = kept.last().zip(fixes.get(i + 1)).is_some_and(|(a, b)| match (far(a, f), far(f, b)) {
+            (Some(there), Some(back)) => between(a, b) < 0.5 * there.min(back),
+            _ => false,
+        });
+        if !detour {
+            kept.push(*f);
+        }
+    }
+    *fixes = kept;
 }
 
 /// Takes out runs of up to `STRAYS` bad fixes: the ones left over when following the aircraft through as many fixes as
 /// possible without a jump. A longer run stays, as a track of its own.
-fn drop_strays(fixes: &mut Vec<Fix>) {
+fn drop_jumps(fixes: &mut Vec<Fix>) {
     let runs: Vec<&[Fix]> = fixes.chunk_by(|a, b| !jump(a, b)).collect();
     // For each run: the most fixes on a way that ends with it, and the run before it on that way.
     let mut ways: Vec<(usize, Option<usize>)> = Vec::with_capacity(runs.len());
@@ -407,6 +427,13 @@ mod tests {
         };
         assert_eq!(left(&[9, 10]), [18], "two bad fixes in a row");
         assert_eq!(left(&[0, 1]), [18], "at the start");
+        assert_eq!(left(&[3, 9, 15]), [17], "three single ones");
+        let by = |step: f64, place: &dyn Fn(usize) -> (f64, f64)| {
+            let row = |s, i: usize| format!("{s}{},{},{},2000\n", T + i as f64 * step, place(i).0, place(i).1);
+            read((0..20).fold("time,lat,lon,alt_ft\n".to_string(), row).as_bytes(), "a.csv", 0).map(|l| l.tracks.iter().map(|t| t.points.len()).sum::<usize>())
+        };
+        assert_eq!(by(30.0, &|i| (if [3, 9, 15].contains(&i) { 40.6 } else { 40.5 }, -83.2)).unwrap(), 17, "slow ones too");
+        assert_eq!(by(60.0, &|i| (40.5 + (i % 2) as f64 * 0.021, -83.2)).unwrap(), 20, "circling, with a fix each half turn");
         let around = (0..40).fold("time,lat,lon,alt_ft\n".to_string(), |s, i| format!("{s}{},{},-83.2,2000\n", T + i as f64, if i == 9 || i == 11 { 41.5 } else { 40.5 }));
         assert_eq!(read(around.as_bytes(), "a.csv", 0).unwrap().tracks[0].points.len(), 38, "the good fix between two bad ones stays");
         let slow = (0..20).fold("time,lat,lon,alt_ft\n".to_string(), |s, i| format!("{s}{},{},-83.2,2000\n", T + i as f64 * 30.0, 40.5 + (i % 2) as f64 * 0.1));
