@@ -1571,3 +1571,11 @@ seen_pos > 0 because in_s = -age.
   passes here that is of no use there. On top of that every time must lie within the day and every place on Earth, and at
   least one fix must have a height. All 6,100 real traces are still recognised, 4,463 of them in 10 s on one thread. Test
   `a_pool_with_files_missing_is_not_trusted`, with fixes of nulls, off the Earth and without a height.
+
+### BUG-20261225-W1 (P1) — On Windows every search among nearby flights stopped with "Access is denied"
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 11:03 IST, by the owner, in the Windows app
+- Where: `crates/dp-core/src/app/flights.rs` (`hold`)
+- Wrong result: "Locking ...\data\adsb/area\lock: Access is denied. (os error 5)". Windows locks only a file that is open
+  for reading or writing, and the lock file was opened for appending alone. Linux allows it, and CI ran only there. The
+  page then advised checking the time zone.

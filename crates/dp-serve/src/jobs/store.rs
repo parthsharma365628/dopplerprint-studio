@@ -155,8 +155,14 @@ impl Store {
         let dir = self.dir(&job.id);
         let tmp = dir.join("job.json.tmp");
         std::fs::write(&tmp, serde_json::to_vec_pretty(job)?)?;
-        std::fs::rename(&tmp, dir.join("job.json"))?;
-        Ok(())
+        // On Windows a virus scanner may hold a new file for a moment. That mustn't cost a finished search.
+        for wait in [10, 100, 500, 1500] {
+            match std::fs::rename(&tmp, dir.join("job.json")) {
+                Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32)) => std::thread::sleep(std::time::Duration::from_millis(wait)),
+                r => return Ok(r?),
+            }
+        }
+        Ok(std::fs::rename(&tmp, dir.join("job.json"))?)
     }
 
     pub fn load(&self, id: &str) -> Option<Job> {

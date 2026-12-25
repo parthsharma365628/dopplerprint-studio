@@ -578,6 +578,14 @@ const CHECKS = {
     assert.ok(await p.isVisible("#submit")); await p.evaluate(async () => { (await import("./prefs.js")).prefs.set("units", "us"); }); await sleep(200); assert.ok(await p.isVisible("#submit")); assert.deepEqual(p.problems, []);
   },
 
+  async "A search that broke off gives advice about that, not about the time zone"(b, base) {
+    for (const [message, tip] of [["locking D:\\x\\lock: Access is denied. (os error 5)", /file on this computer/], ["GET https://x: Connection refused (os error 10061)", /internet connection/], ["processing the flights", /something is wrong in the program/], ["You stopped this search.", /then search again/]]) {
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("error", { files: {}, outcome: { status: "error", message, needs: [], summary: {} } }) });
+      await go(p, base, `job-${ID}`); await p.waitForSelector('h1:has-text("The search didn\'t finish")'); const said = await p.textContent("#panel");
+      assert.match(said, tip); assert.doesNotMatch(said, /time zone|give or take|broadcasting/); assert.deepEqual(p.problems, []); await p.close();
+    }
+  },
+
   async "FEAT-20261225-02 a plane about to pass is announced, and looking stops when told"(b, base) {
     let last, asked = 0, reply = { area: { label: "Marion, OH" }, planes: [{ icao24: "a", name: "N1<b>", type_code: "C172", engine: "piston", in_s: 78, distance_m: 800, altitude_m: 600 }, { icao24: "b", name: null, type_code: null, engine: "helicopter", in_s: 250, distance_m: 2000, altitude_m: 300 }] };
     const p = await open(b, base, { "POST /api/overhead": (q) => { asked++; last = q.postDataJSON(); return reply; } });

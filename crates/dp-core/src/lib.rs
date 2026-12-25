@@ -9,6 +9,7 @@ pub mod config;
 pub mod dem;
 pub mod eval;
 pub mod events;
+pub mod files;
 pub mod geo;
 pub mod output;
 pub mod physics;

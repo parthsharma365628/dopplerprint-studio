@@ -199,7 +199,7 @@ fn fetch_day(cache: &Cache, d: &Day, keep_raw: bool, ui: &dyn Ui) -> Result<()> 
         bail!("the {} archive holds {} traces, not {}", d.tag, mf.date, d.date);
     }
     if !keep_raw {
-        std::fs::remove_dir_all(&dir).with_context(|| format!("removing {}", dir.display()))?;
+        crate::files::remove_dir_all(&dir).with_context(|| format!("removing {}", dir.display()))?;
     }
     Ok(())
 }

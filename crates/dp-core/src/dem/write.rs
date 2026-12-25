@@ -60,7 +60,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut f = std::fs::File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
     f.write_all(bytes)?;
     f.sync_all()?;
-    std::fs::rename(&tmp, path).with_context(|| format!("renaming {}", tmp.display()))
+    crate::files::rename(&tmp, path).with_context(|| format!("renaming {}", tmp.display()))
 }
 
 #[cfg(test)]

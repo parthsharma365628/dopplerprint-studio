@@ -41,7 +41,8 @@ cargo run --release -p dp-core --example plane_from_mics -- 40 1  # the plane fr
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
-CI runs clippy with `-D warnings` and the full test suite on Linux.
+CI runs clippy with `-D warnings` and the full test suite on Linux and Windows. The Windows app workflow also searches for
+an example among downloaded flights. On Windows, rename and remove files through `files.rs`: a virus scanner may hold them.
 
 ## Rules
 
