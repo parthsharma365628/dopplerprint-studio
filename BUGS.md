@@ -1607,6 +1607,74 @@ seen_pos > 0 because in_s = -age.
   -5,000 to 200,000 ft. Test `a_pool_with_files_missing_is_not_trusted` has the day before and 1e308 ft. All 6,199 real
   stored traces are still recognised (theirs run from -2,450 to 92,800 ft).
 
+### BUG-20261225-116 (P3, PR #44) — Years under 1000 produce malformed ISO
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/start.js (readDay())
+- Wrong result: year is not padded and Date.UTC maps 0-99 to the 1900s
+    for validation. Node probe: 04/11/0099 → "99-11-04" (re-reading it
+    fails), 04/11/0999 → "999-11-04", 29/02/0000 wrongly rejected
+    (validated as 1900). The malformed value is handed to the engine.
+- 2026-12-25 14:41 IST (Claude, interface): years are checked as written, and a year before 1900 is turned down with "Write the year as 26 or 2026." Web check "BUG-20261225-116 to 118".
+
+### BUG-20261225-117 (P3, PR #44) — Two-digit year always 2000s, no future check
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/start.js (readDay())
+- Wrong result: y = 2000 + +m[3], no bound in problem()/submit().
+    04/11/99 → 2099-11-04 passes and would be submitted; a pre-2000
+    recording typed dd/mm/yy or a typo'd future date silently searches the
+    wrong century/day instead of being questioned.
+- 2026-12-25 14:41 IST (Claude, interface): a date that hasn't happened yet is turned down in the form, so 04/11/99 says that 04/11/2099 hasn't happened yet and asks for the year. A year written in full works back to 1900. Same web check.
+
+### BUG-20261225-118 (P3, PR #44) — dayFirst misses T-format/ranges, mangles filenames
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/when.js (dayFirst())
+- Wrong result: node probe — "2026-11-04T09:15:25Z" and
+    "2026-11-04-2026-11-05" unchanged (T is \w), but
+    "file 2026-11-04.wav" → "file 04/11/26.wav" and invalid
+    2026-13-45 → 45/13/26. Applied to free engine text, so ISO-T
+    timestamps stay ISO against "day first everywhere" and date-named files
+    quoted in messages get renamed. assets/viewer.html turns
+    2026-11-04T… into 04/11/26T….
+- 2026-12-25 14:41 IST (Claude, interface): `dayFirst` turns ISO times ("04/11/26 09:15:25 UTC") and ranges ("04/11/26 to 05/11/26"), and leaves names of files, paths, flight ids and dates that don't exist alone. The standalone report writes a space for the T. Same web check, with every case above.
+
+### BUG-20261225-119 (P3, PR #42) — Home sample unlabelled for reduced-motion users
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/app.js (home())
+- Wrong result: await show(data); if (mine !== route || still.matches)
+    return; runs before the "showing" label is unhidden, and strip()
+    returns nothing for home. With prefers-reduced-motion the sample
+    result is drawn with no "Sample" label. Sample title also lost its
+    Example: prefix, so a saved picture of a sample carries no marking.
+- 2026-12-25 14:41 IST (Claude, interface): the welcome page's label is shown before the sample is drawn, moving or not, and reads "Sample, not your recording". With reduced motion the sample waits for its Play button. Saved pictures and films of a sample say so in their caption. Web check "BUG-20261225-119".
+
+### BUG-20261225-120 (P3, PR #44) — Recorded filename contradicts "files keep ISO"
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/record.js
+- Wrong result: name changed Recorded 2026-11-04 09.15.wav →
+    Recorded 04-11-26 09.15.wav, while the PR body and docs/WEB.md say
+    files keep 2026-11-04. Breaks name-sort chronology; risks filename-date
+    parsers reading it as yy-mm-dd/mm-dd-yy.
+- 2026-12-25 14:41 IST (Claude, interface): recordings made in the page are named "Recorded 2026-11-04 09.15.wav" again, so they sort by date. Web check "Record here".
+
+### BUG-20261225-121 (P3, PR #38) — readme_shots.js silently no-ops on a typo'd name
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: tools/readme_shots.js
+- Wrong result: ONLY filters SHOTS and skips the banner, so
+    node tools/readme_shots.js <url> locat exits 0 having taken nothing.
+- 2026-12-25 14:41 IST (Claude, interface): an unknown name now lists the pictures there are and exits with 2 (tried with `locat`).
+
 ### BUG-20261225-W1 (P1) — On Windows every search among nearby flights stopped with "Access is denied"
 - Status: RESOLVED (commit `5af75ec`, PR #39)
 - Found: 2026-12-25 11:03 IST, by the owner, in the Windows app
@@ -1629,3 +1697,14 @@ seen_pos > 0 because in_s = -age.
   box, and the MP4 reader took them for the start of another.
 - 2026-12-25 13:33 IST (Claude): up to 7 bytes after the last whole box, too few for a box, are left out. Test
   `stray_bytes_after_the_last_box_are_left_out`; the recording itself now opens and all of it is read.
+
+### BUG-20261225-129 (P3, PR #47) — Outdoor-clips note cannot be repeated exactly as written
+- Status: RESOLVED (commit `3033a4c`)
+- Found: 2026-12-25 14:33 IST, at main `b0c817c`
+- Where: docs/research/outdoor_recordings_2026-12-25.md ("Repeating it")
+- Wrong result: clips were cut moved by up to 30 s at random and centres moved up to 2/5 km, but no per-clip start
+  times, offsets or centre coordinates are listed, so the stated commands cannot reproduce the runs.
+- 2026-12-25 14:47 IST (Claude): the note now lists, for each clip, the file, where it is cut, and the start time and centre of both
+  searches. Centres are metres from the place in the clip's Zenodo record, so the volunteers' coordinates are not copied here.
+  Proof: all 20 searches, run again from the table with the clips as cut before and a newly ingested flight log, gave the
+  same answers. The clips themselves were not cut again.
