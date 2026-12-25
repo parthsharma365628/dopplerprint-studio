@@ -1215,3 +1215,28 @@ The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight dat
   nothing; report lists log with no warning it contributed no tracks.
 - Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `2d6e383`. A log names an aircraft only when it was in the air at the time; otherwise the result and the terminal say it was not used. Two logs of one aircraft at different times are both kept now.
   Proof: `replaces_the_public_copy_of_the_same_flight`.
+
+### BUG-20261225-74 (P3, PR #16) — Arrival-time clock gate counts duplicates and the wrong pair (residual BUG-20261225-50)
+- Status: RESOLVED
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-core/src/array/mod.rs (arrivals_check_clocks())
+- Wrong result: 10 lags need not be distinct or spread (5 copies at t=0 + 5 at t=27 pass), heard() only checks curve
+  start/end (a sparse curve with a long gap counts), and lags need not involve both usable (>=20-point) curves — with
+  curves 0/1 usable and curve 2 sparse over a long span, lags only between 0 and 2 pass the gate while mic 1's clock
+  offset is never checked by an arrival time.
+- Update 2026-12-25 06:20 IST (Claude): fixed in `4c6dee1`. Only arrival times between the two curves in use count, a
+  second or more apart, 10 of them over 27 s, each with a traced point within 1.5 s at both microphones. Proof:
+  `a_few_arrival_times_do_not_vouch_for_the_clocks` with copies, a gap and a sparse third microphone. The tables in
+  the note vouch for the clocks themselves, so they don't change.
+
+### BUG-20261225-82 (P3, PR #16) — Relief zero-patch mending erases a whole river patch (residual BUG-20261225-42)
+- Status: RESOLVED
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-serve/src/web/relief.js (mend())
+- Wrong result: a connected zero patch under 3% of the tile is marked in full if any one point lies within 48 points
+  (Chebyshev) of a fault — a long thin sea-level river or shoreline crossing the tile is erased end to end, beyond
+  the disclosed small-lake case.
+- Update 2026-12-25 06:20 IST (Claude): fixed in `92868a6`. A patch of zeros is mended only when it has at most 300
+  points and every one lies within 48 points of a fault, so a river or shore that goes on beyond stays whole. Proof:
+  the case "river" in the web check "broken ground heights", and the faulty tile 12/1101/1544 comes out as before
+  (267 to 298 m). A short sea-level inlet right beside a fault would still be filled.
