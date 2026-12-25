@@ -128,7 +128,7 @@ export class ChartMap extends EventTarget {
     this.map.on("styledata", add);
     // Ground heights read as 0 until their tiles arrive, so place the flight again whenever more have.
     // Tiles in view that failed to arrive. One that has left the view since says nothing about the ground there now.
-    this.torn = new Set(); this.asks = 0;
+    this.torn = new Set(); this.asks = 0; this.slowest = 60e3;
     const missing = () => { for (const t of this.torn) if (t.state === "loaded" || !(t.uses > 0)) this.torn.delete(t); return [...this.torn]; };
     const land = (tries) => {
       const at = this.scene.origin;
@@ -139,10 +139,10 @@ export class ChartMap extends EventTarget {
       this.landed = true; this.scene.set({}); this.dispatchEvent(new Event("land"));
     };
     // Looking stops after 20 s, for example while the map is kept moving, so look once more whenever it comes to rest.
-    // The map never asks again by itself for a tile that failed, so ask a few times, further and further apart.
+    // The map never asks again by itself for a tile that failed, so ask again, further and further apart, until it comes or leaves the view.
     const mendLater = () => {
-      if (this.mending || this.asks > 6) return;
-      this.mending = setTimeout(() => { this.mending = null; const lost = missing(); if (lost.length && this.map.getSource("relief")) this.map.refreshTiles("relief", lost.map((t) => t.tileID.canonical)); }, 1000 * 2 ** this.asks++);
+      if (this.mending) return;
+      this.mending = setTimeout(() => { this.mending = null; const lost = missing(); if (lost.length && this.map.getSource("relief")) this.map.refreshTiles("relief", lost.map((t) => t.tileID.canonical)); }, Math.min(this.slowest, 1000 * 2 ** this.asks++));
     };
     this.map.on("idle", () => { this.drawn = true; if (!this.landed) { clearTimeout(this.landing); land(0); } });
     this.map.on("error", (e) => { if (e.sourceId === "relief" && e.tile) { this.torn.add(e.tile); mendLater(); } });
