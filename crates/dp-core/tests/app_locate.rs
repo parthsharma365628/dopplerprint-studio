@@ -139,13 +139,13 @@ fn geodoppler_explains_only_what_fits() {
     let q = dp_core::adsb::TrackQuery { t_start: fx.start - 300.0, t_end: fx.start + 420.0, bbox: None, max_alt_m: None, exclude_engines: vec![] };
     let tracks = dp_core::adsb::load_tracks(&fx.cache.join("adsb/store"), &q).unwrap();
     let region = Region { lat_deg: fx.obs.0, lon_deg: fx.obs.1, radius_m: 800.0 };
-    for prior in [(fx.start - 10.0, fx.start + 10.0), (fx.start + 1.0, fx.start + 3.0)] {
+    for prior in [(fx.start - 10.0, fx.start + 10.0), (fx.start + 1.0, fx.start + 3.0), (fx.start - 0.1, fx.start + 0.1)] {
         let mut p = SearchParams::default();
         p.assoc.t_start_prior = prior;
         let r = geodoppler::locate(&audio, &events, tracks.clone(), region, None, &p, &mut |_, _| true).unwrap();
         let best = &r.ranked[0];
         assert_eq!(best.track_ids.iter().filter(|id| *id != UNEXPLAINED_ID).count(), 1, "{:?}", best.track_ids);
-        assert!(r.ranked.iter().all(|c| (prior.0 - 0.01..=prior.1 + 0.01).contains(&c.clock)), "{prior:?} {}", best.clock);
+        assert!(r.ranked.iter().all(|c| (prior.0 - 1e-6..=prior.1 + 1e-6).contains(&c.clock)), "{prior:?} {}", best.clock);
     }
 }
 
