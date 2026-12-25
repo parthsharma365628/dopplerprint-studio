@@ -8,7 +8,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -193,7 +194,7 @@ impl Layout {
     }
 
     /// Learn which directory is where, `threads` reads at a time.
-    pub fn add_marks(&mut self, r: &dyn RangeRead, threads: usize, progress: &mut dyn FnMut(usize, usize)) -> Result<()> {
+    pub fn add_marks(&mut self, r: &dyn RangeRead, threads: usize, progress: Told<'_>) -> Result<()> {
         let (a, b) = self.traces;
         let at: Vec<u64> = (0..).map(|i| a + i * MARK_STEP).take_while(|&o| o < b).collect();
         let found = parallel(&at, threads, |&o| next_header(r, o), progress)?;
@@ -220,13 +221,19 @@ struct Stretch {
     next: Option<u8>,
 }
 
-/// `f` over `items` on up to `threads` threads, results in order. `progress` (done, all) runs on this thread.
-/// The first error stops the rest.
+/// Told (done, all) as items are done and a few times a second in between, on the thread that asked for them. An error,
+/// such as that the person wants to stop, ends the work.
+pub type Told<'a> = &'a mut dyn FnMut(usize, usize) -> Result<()>;
+
+/// Longest time between two calls of a `Told`.
+const TELL_EVERY: Duration = Duration::from_millis(250);
+
+/// `f` over `items` on up to `threads` threads, results in order. The first error stops the rest.
 pub fn parallel<T: Sync, R: Send>(
     items: &[T],
     threads: usize,
     f: impl Fn(&T) -> Result<R> + Sync,
-    progress: &mut dyn FnMut(usize, usize),
+    progress: Told<'_>,
 ) -> Result<Vec<R>> {
     let (next, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
     let mut out: Vec<Option<R>> = (0..items.len()).map(|_| None).collect();
@@ -246,12 +253,18 @@ pub fn parallel<T: Sync, R: Send>(
         }
         drop(tx);
         let mut done = 0;
-        for (i, r) in rx {
-            out[i] = Some(r.inspect_err(|_| stop.store(true, Ordering::Relaxed))?);
-            done += 1;
-            progress(done, items.len());
+        let halt = |_: &anyhow::Error| stop.store(true, Ordering::Relaxed);
+        loop {
+            match rx.recv_timeout(TELL_EVERY) {
+                Ok((i, r)) => {
+                    out[i] = Some(r.inspect_err(halt)?);
+                    done += 1;
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            }
+            progress(done, items.len()).inspect_err(halt)?;
         }
-        Ok(())
     })
     .and_then(|()| out.into_iter().map(|r| r.context("a download thread stopped")).collect())
 }
@@ -288,7 +301,7 @@ pub fn read_traces(
     threads: usize,
     budget: u64,
     save: &(dyn Fn(&str, &[u8]) -> Result<()> + Sync),
-    progress: &mut dyn FnMut(usize, usize),
+    progress: Told<'_>,
 ) -> Result<Vec<String>> {
     let mut by_dir: HashMap<u8, HashSet<String>> = HashMap::new();
     for id in ids {
@@ -389,7 +402,7 @@ mod tests {
         assert_eq!(l.heatmaps.len(), 4);
         let (off, n) = l.heatmap(2).unwrap();
         assert_eq!(ar.read(off, n as usize).unwrap(), vec![3u8; 5_000_000]);
-        l.add_marks(&ar, 4, &mut |_, _| {}).unwrap();
+        l.add_marks(&ar, 4, &mut |_, _| Ok(())).unwrap();
 
         let name = |f: &str| f.rsplit_once('/').unwrap().1.to_string();
         let traces: Vec<_> = files.iter().filter(|f| f.0.contains("traces")).collect();
@@ -403,9 +416,9 @@ mod tests {
             Ok(())
         };
         let total = pick.iter().map(|f| f.1.len() as u64).sum::<u64>();
-        let e = read_traces(&ar, &l, &ids, 4, total - 1, &|_, _| Ok(()), &mut |_, _| {}).unwrap_err();
+        let e = read_traces(&ar, &l, &ids, 4, total - 1, &|_, _| Ok(()), &mut |_, _| Ok(())).unwrap_err();
         assert!(e.is::<OverBudget>(), "{e:#}");
-        let missing = read_traces(&ar, &l, &ids, 4, total, &save, &mut |_, _| {}).unwrap();
+        let missing = read_traces(&ar, &l, &ids, 4, total, &save, &mut |_, _| Ok(())).unwrap();
         assert_eq!(missing, ["ffff01"]);
         let want: HashMap<_, _> = pick.iter().map(|f| (name(&f.0), f.1.clone())).collect();
         assert!(*got.lock().unwrap() == want, "heatmap first: {heatmap_first}");
@@ -434,8 +447,18 @@ mod tests {
 
     #[test]
     fn a_failed_read_is_an_error() {
-        let r = parallel(&[1, 2, 3], 2, |&i| if i == 2 { bail!("lost") } else { Ok(i) }, &mut |_, _| {});
+        let r = parallel(&[1, 2, 3], 2, |&i| if i == 2 { bail!("lost") } else { Ok(i) }, &mut |_, _| Ok(()));
         assert!(r.is_err());
-        assert_eq!(parallel(&[1, 2, 3], 2, |&i| Ok(i * 2), &mut |_, _| {}).unwrap(), [2, 4, 6]);
+        let slow = |_: &i32| {
+            std::thread::sleep(Duration::from_millis(600));
+            Ok(())
+        };
+        let mut calls = 0;
+        let stopped = parallel(&[1; 50], 2, slow, &mut |done, _| {
+            calls += 1;
+            if done == 0 && calls > 1 { bail!("stop") } else { Ok(()) }
+        });
+        assert_eq!(stopped.unwrap_err().to_string(), "stop", "asked while nothing had arrived");
+        assert_eq!(parallel(&[1, 2, 3], 2, |&i| Ok(i * 2), &mut |_, _| Ok(())).unwrap(), [2, 4, 6]);
     }
 }

@@ -15,7 +15,7 @@ pub(super) enum PacketDecoder {
 /// Outcome of one packet: samples were appended, or the packet was corrupt and skipped.
 pub(super) enum Decoded {
     Ok,
-    Skipped,
+    Skipped(anyhow::Error),
 }
 
 impl PacketDecoder {
@@ -43,13 +43,17 @@ impl PacketDecoder {
     pub fn decode_mono(&mut self, packet: &Packet, sr: u32, mono: &mut Vec<f32>) -> anyhow::Result<Decoded> {
         match self {
             Self::Opus { dec, channels, pcm } => {
-                let Ok(n) = dec.decode_float(&packet.data, pcm, false) else { return Ok(Decoded::Skipped) };
+                let n = match dec.decode_float(&packet.data, pcm, false) {
+                    Ok(n) => n,
+                    Err(e) => return Ok(Decoded::Skipped(anyhow::anyhow!("opus: {e}"))),
+                };
                 downmix(&pcm[..n * *channels], *channels, mono);
             }
             Self::Symphonia { dec, buf } => {
                 let b = match dec.decode(packet) {
                     Ok(b) => b,
-                    Err(Error::DecodeError(_) | Error::IoError(_)) => return Ok(Decoded::Skipped),
+                    // A damaged packet can also look like a feature nobody uses.
+                    Err(e @ (Error::DecodeError(_) | Error::IoError(_) | Error::Unsupported(_) | Error::LimitError(_))) => return Ok(Decoded::Skipped(e.into())),
                     Err(e) => return Err(e.into()),
                 };
                 let spec = *b.spec();

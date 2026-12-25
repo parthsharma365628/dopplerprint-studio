@@ -1,12 +1,12 @@
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use anyhow::{Context, bail};
+use anyhow::{Context, bail, ensure};
 use symphonia::core::codecs::{CODEC_TYPE_NULL, CODEC_TYPE_OPUS, CodecParameters};
 use symphonia::core::errors::Error;
 use symphonia::core::formats::{FormatOptions, FormatReader};
-use symphonia::core::io::{MediaSource, MediaSourceStream};
+use symphonia::core::io::{MediaSource, MediaSourceStream, ReadOnlySource};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
@@ -43,8 +43,14 @@ const BOX_HEAD: u64 = 8;
 /// Everything else stays where the file's own offsets say it is.
 fn boxes_only(mut file: File) -> std::io::Result<Box<dyn MediaSource>> {
     let len = file.metadata()?.len();
+    // A WAV that may pass 4 GB. The rest of it reads like any WAV whose length isn't known.
+    let mut name = [0; 4];
+    if file.read_exact(&mut name).is_ok() && [b"RF64", b"BW64"].contains(&&name) {
+        let rest = LongWav { file, at: 0 };
+        return Ok(Box::new(rest));
+    }
     let (mut at, mut mp4) = (0, false);
-    let (mut padding, mut ftyp) = (0, 0);
+    let (mut padding, mut ftyp, mut pieces) = (0, 0, false);
     // A box that is cut short is left for the reader to judge.
     while len - at >= BOX_HEAD {
         let mut head = [0; 16];
@@ -70,11 +76,48 @@ fn boxes_only(mut file: File) -> std::io::Result<Box<dyn MediaSource>> {
         if first {
             (padding, ftyp) = (at, size);
         }
+        pieces |= mp4 && &head[4..8] == b"moof";
         at += size;
     }
     file.seek(SeekFrom::Start(0))?;
-    let whole = if mp4 && len - at < BOX_HEAD { at } else { len };
+    // One made of pieces is written that way so that a crash costs no more than the last of them.
+    let whole = if mp4 && (pieces || len - at < BOX_HEAD) { at } else { len };
     Ok(if whole < len || padding > 0 && ftyp > 0 { Box::new(Boxes { file, len: whole, at: 0, padding, ftyp }) } else { Box::new(file) })
+}
+
+/// An RF64 or BW64 file, which starts as `RIFF` to the reader.
+struct LongWav {
+    file: File,
+    at: u64,
+}
+
+impl Read for LongWav {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.file.seek(SeekFrom::Start(self.at)).and_then(|_| self.file.read(buf))?;
+        for (i, b) in buf[..n].iter_mut().enumerate().take(4usize.saturating_sub(self.at as usize)) {
+            *b = b"RIFF"[self.at as usize + i];
+        }
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for LongWav {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        let to = if let SeekFrom::Current(d) = to { SeekFrom::Start(self.at.checked_add_signed(d).ok_or(ErrorKind::InvalidInput)?) } else { to };
+        self.at = self.file.seek(to)?;
+        Ok(self.at)
+    }
+}
+
+impl MediaSource for LongWav {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        self.file.metadata().ok().map(|m| m.len())
+    }
 }
 
 /// The first `len` bytes of a file, with the `ftyp` bytes that come after `padding` read before it.
@@ -123,9 +166,22 @@ impl MediaSource for Boxes {
     }
 }
 
-fn open(path: &Path) -> anyhow::Result<(Box<dyn FormatReader>, u32, CodecParameters)> {
-    let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
-    let mss = MediaSourceStream::new(boxes_only(file)?, Default::default());
+type Opened = (Box<dyn FormatReader>, u32, CodecParameters);
+
+fn open(path: &Path) -> anyhow::Result<Opened> {
+    let file = || File::open(path).with_context(|| format!("open {}", path.display()));
+    let mut kind = [0; 4];
+    let read = file()?.read_exact(&mut kind);
+    let first = guarded(|| read_as(path, boxes_only(file()?)?));
+    // These readers look at the end of the file first, and fail when it was cut off. Read from the front, all that is there can be used.
+    if first.is_err() && read.is_ok() && [*b"OggS", *b"caff", [0x1A, 0x45, 0xDF, 0xA3]].contains(&kind) {
+        return guarded(|| read_as(path, Box::new(ReadOnlySource::new(file()?)))).or(first);
+    }
+    first
+}
+
+fn read_as(path: &Path, source: Box<dyn MediaSource>) -> anyhow::Result<Opened> {
+    let mss = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
@@ -136,15 +192,35 @@ fn open(path: &Path) -> anyhow::Result<(Box<dyn FormatReader>, u32, CodecParamet
     };
     let probed = symphonia::default::get_probe()
         .format(&hint, mss, &fmt_opts, &MetadataOptions::default())
-        .with_context(|| format!("unrecognised container: {}", path.display()))?;
+        .map_err(|e| anyhow::Error::from(e).context(unreadable(path)))?;
     let reader = probed.format;
     let track = reader
         .tracks()
         .iter()
         .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
-        .context("no audio track")?;
+        .context("there is no sound in this file, or only of a kind that isn't supported. Exporting it as WAV may help")?;
     let (id, params) = (track.id, track.codec_params.clone());
     Ok((reader, id, params))
+}
+
+/// Why a file couldn't be opened, as far as that can be told.
+fn unreadable(path: &Path) -> &'static str {
+    let mut all = Vec::new();
+    let _ = File::open(path).and_then(|f| f.take(1 << 20).read_to_end(&mut all));
+    if all.is_empty() {
+        "the file is empty"
+    } else if all.get(4..8) == Some(b"ftyp") && !has_index(path).unwrap_or(true) {
+        "the recording was cut short: its index, which an M4A or MP4 file has at the end, is missing. Copy or export it again from the device it was made with"
+    } else {
+        "this file can't be read as sound: it is damaged, or of a kind that isn't supported. Exporting it as WAV may help"
+    }
+}
+
+/// Whether an MP4 has a `moov` box, without which nobody can tell where its sound is.
+fn has_index(path: &Path) -> std::io::Result<bool> {
+    let mut f = File::open(path)?;
+    let len = f.metadata()?.len();
+    Ok(super::priming::children(&mut f, 0, len).iter().any(|b| &b.0 == b"moov" && b.2 <= len))
 }
 
 fn info_of(params: &CodecParameters) -> anyhow::Result<AudioInfo> {
@@ -186,7 +262,8 @@ fn decode_inner(path: &Path, f_max: Option<f64>) -> anyhow::Result<(Audio, Audio
     let (mut reader, tid, params) = open(path)?;
     let mut info = info_of(&params)?;
     let sr = info.sample_rate;
-    let mut decoder = PacketDecoder::new(&params, sr)?;
+    ensure!(sr > 0, "the file gives no sample rate");
+    let mut decoder = guarded(|| PacketDecoder::new(&params, sr))?;
     info.trimmed_samples = leading_trim(path, reader.as_mut(), &params, sr);
     let mut skip = info.trimmed_samples as usize;
     let q = f_max.map_or(1, |f| decimation_factor(sr, f));
@@ -194,21 +271,48 @@ fn decode_inner(path: &Path, f_max: Option<f64>) -> anyhow::Result<(Audio, Audio
     let cap = params.n_frames.map_or(0, |n| (n / q as u64).min(1 << 28) as usize);
     let mut out = Vec::with_capacity(cap);
     let mut mono = Vec::new();
+    let mut damage = Damage::default();
     loop {
-        let packet = match reader.next_packet() {
-            Ok(p) => p,
-            Err(Error::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
-            Err(Error::ResetRequired) => break,
-            Err(e) => return Err(e.into()),
+        // The readers stop with a panic on some files that were cut short. What came before is good.
+        let packet = match guarded(|| Ok(reader.next_packet())) {
+            Ok(Ok(p)) => p,
+            Ok(Err(Error::IoError(e))) if e.kind() == ErrorKind::UnexpectedEof => break,
+            Ok(Err(Error::ResetRequired)) => break,
+            Ok(Err(Error::IoError(e))) => return Err(e.into()),
+            Ok(Err(e)) => {
+                if damage.lost(e.into()) {
+                    continue;
+                }
+                break;
+            }
+            Err(e) => {
+                damage.lost(e);
+                break;
+            }
         };
         if packet.track_id() != tid {
             continue;
         }
+        let usual = mono.len();
         mono.clear();
-        if let Decoded::Skipped = decoder.decode_mono(&packet, sr, &mut mono)? {
-            info.skipped_packets += 1;
-            continue;
+        match guarded(|| decoder.decode_mono(&packet, sr, &mut mono)) {
+            Ok(Decoded::Ok) => damage.passed(),
+            bad => {
+                let why = match bad {
+                    Ok(Decoded::Skipped(e)) | Err(e) => e,
+                    Ok(Decoded::Ok) => unreachable!(),
+                };
+                info.skipped_packets += 1;
+                if !damage.lost(why) {
+                    break;
+                }
+                // As much silence, or every pass after it would seem to come too early.
+                mono.clear();
+                mono.resize(usual, 0.0);
+            }
         }
+        // A damaged file of plain numbers can hold some that are no sound. One would drown all the rest.
+        mono.iter_mut().filter(|v| v.is_nan() || v.abs() > LOUDEST).for_each(|v| *v = 0.0);
         let drop = skip.min(mono.len());
         skip -= drop;
         match dec.as_mut() {
@@ -216,6 +320,7 @@ fn decode_inner(path: &Path, f_max: Option<f64>) -> anyhow::Result<(Audio, Audio
             None => out.extend_from_slice(&mono[drop..]),
         }
     }
+    damage.judge()?;
     if let Some(d) = dec {
         d.finish(&mut out);
     }
@@ -229,6 +334,49 @@ fn decode_inner(path: &Path, f_max: Option<f64>) -> anyhow::Result<(Audio, Audio
         },
         info,
     ))
+}
+
+/// Beyond any sample: also files of whole numbers written as floats stay far below.
+const LOUDEST: f32 = 1e7;
+
+/// Most damaged packets in a row that are read past: some two seconds of AAC.
+const MOST_LOST: usize = 100;
+
+/// How much of a recording could be decoded.
+#[derive(Default)]
+struct Damage {
+    good: usize,
+    bad: usize,
+    in_a_row: usize,
+    first: Option<anyhow::Error>,
+}
+
+impl Damage {
+    fn passed(&mut self) {
+        self.good += 1;
+        self.in_a_row = 0;
+    }
+
+    /// Notes a packet that can't be used; whether to go on.
+    fn lost(&mut self, why: anyhow::Error) -> bool {
+        self.bad += 1;
+        self.in_a_row += 1;
+        self.first.get_or_insert(why);
+        self.in_a_row <= MOST_LOST
+    }
+
+    /// Fails when less was good than bad: that is no recording with a flaw, but one that isn't understood.
+    fn judge(self) -> anyhow::Result<()> {
+        match self.first {
+            Some(e) if self.good < self.bad => Err(e.context("this recording is too damaged to use, or of a kind that isn't supported")),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// `f`, with a panic turned into an error. The decoders are other people's code and files come damaged in every way.
+fn guarded<T>(f: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err(anyhow::anyhow!("the sound in this file is damaged")))
 }
 
 #[cfg(test)]

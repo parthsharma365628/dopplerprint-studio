@@ -90,7 +90,7 @@ function sharing(r) {
 function kml(name, r) {
   const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
   const [lon, lat] = answer(r);
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><name>${esc(name)}</name><description>Dopplerprint, confidence ${esc(r.confidence?.level || "unknown")}</description><Point><coordinates>${lon},${lat},0</coordinates></Point></Placemark></kml>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><name>${esc(name)}</name><description>DopplerPin, confidence ${esc(r.confidence?.level || "unknown")}</description><Point><coordinates>${lon},${lat},0</coordinates></Point></Placemark></kml>`;
 }
 
 /** What the engine says about the claimed place. Only a trusted answer can speak for or against one. */

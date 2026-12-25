@@ -53,7 +53,7 @@ export class Scope {
       $("scope-luck").hidden = $("disk-row").hidden = true; $("scope-text").textContent = "Fill in the start time to see what this search takes and to allow it more disk space.";
       return;
     }
-    if (key === this.asked) return;
+    if (key === this.asked && !this.short) return;
     this.timer = setTimeout(async () => {
       if ((!now && ["near", "claim"].includes(document.activeElement?.id)) || !this.el.isConnected) return;
       this.asked = key; this.el.hidden = false; $("scope-text").textContent = "Working out what this takes…"; $("scope-luck").hidden = $("disk-row").hidden = true;
@@ -63,6 +63,7 @@ export class Scope {
   }
 
   show(e) {
+    this.short = false;
     if (e.error) { $("scope-text").textContent = dayFirst(e.error); this.needs = null; return; }
     const [alone, checked] = e.search_s, gpu = /^cuda/.test(e.device);
     $("scope-text").textContent = `This makes ${e.windows.toLocaleString()} search${e.windows === 1 ? "" : "es"} over ${e.days} day${e.days === 1 ? "" : "s"}. `
@@ -74,13 +75,17 @@ export class Scope {
     luck.textContent = !e.checkable ? "With the time of day this open, no other times are left to compare with. The search can then only list possible matches. It can't confirm one. If you can, give the time of day within an hour."
       : "The more days are searched, the more flights there are that could fit by luck. The check for that covers every day at once, so a true match can also end up as “can't tell”.";
     this.needs = Math.ceil(e.used_gb + e.disk_gb + 1);
-    const over = e.download_gb > 0 && e.used_gb + e.disk_gb > e.limit_gb;
+    this.short = e.download_gb > 0 && e.free_gb < e.disk_gb;
+    if (this.short) $("scope-text").textContent += ` Only ${gigabytes(e.free_gb)} are free on this computer's disk, so free some first.`;
+    const over = !this.short && e.download_gb > 0 && e.used_gb + e.disk_gb > e.limit_gb;
     $("disk-row").hidden = !over; $("disk").checked = over && this.allowed >= this.needs;
     $("disk-text").textContent = `Let flight data take up to ${this.needs} GB on this computer. It uses ${gigabytes(e.used_gb)} now, and the usual limit is ${Math.round(e.limit_gb)} GB.`;
   }
   /** Why the form can't be sent yet, or "". */
   blocked() {
     if (this.tight && !this.values().start) return "This recording's search needed more disk space than the usual limit. Fill in the start time to see how much and to allow it.";
+    // Asked again, as the person may have made room since.
+    if (this.form() && this.short) { this.refresh(true); return "The disk doesn't have room for the flight data of this search. Free some, then press Locate again, or search fewer days."; }
     return !this.el.hidden && !$("disk-row").hidden && !$("disk").checked ? "This search needs more disk space than the usual limit. Allow it under “When did it start?”, or search fewer days." : "";
   }
 }

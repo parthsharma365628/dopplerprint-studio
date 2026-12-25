@@ -87,8 +87,16 @@ pub fn ensure_dem(bbox_wgs84: [f64; 4], cache_dir: &Path, opts: &DemFetchOptions
     for (i, (tile, source, path)) in inputs.iter().enumerate() {
         let name = path.file_name().and_then(|f| f.to_str()).unwrap_or("?");
         opts.report(DemProgress::Resample { file: name, index: i, count: inputs.len() });
-        let raster = SourceRaster::read(path, *tile)
-            .with_context(|| format!("bad cached tile; delete {} to re-download", path.display()))?;
+        let raster = match SourceRaster::read(path, *tile) {
+            // Damaged since it was fetched. Left there, it would keep every later search in this area on flat ground.
+            Err(_) if !opts.offline => {
+                let url = source.url(*tile);
+                download(&PlannedFile { tile: *tile, source: *source, url, path: path.clone(), bytes: None }, opts)?;
+                SourceRaster::read(path, *tile)
+            }
+            r => r,
+        }
+        .with_context(|| format!("bad cached tile; delete {} to re-download", path.display()))?;
         warp::warp_tile(&grid, &raster, &mut heights);
         used.push(format!("{}:{name}", source.label()));
     }

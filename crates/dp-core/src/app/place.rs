@@ -162,7 +162,7 @@ pub fn area(near: &Near, label: Option<&str>, radius_override_km: Option<f64>) -
     let (w, s, e, n) = COVERAGE;
     if !(s..=n).contains(&lat) || !(w..=e).contains(&lon) {
         return Err(NeedsInput(format!(
-            "{label} is outside the area dopplerprint covers so far (the contiguous US)."
+            "{label} is outside the area covered so far (the contiguous US)."
         )));
     }
     if r > MAX_RADIUS_KM {
