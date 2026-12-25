@@ -2265,3 +2265,27 @@ within the recording (`00bf91e`, `3a753e0`). "Give or take" was already left alo
 - Where: `crates/dp-core/src/adsb/manifest.rs`, `ingest.rs`, `crates/dp-core/src/files.rs`
 - Wrong result: after a file was cut short or blanked, as a power cut can do, every search of that date ended with "Parquet error: Invalid Parquet file. Corrupt footer". A blank manifest blocked the other dates too.
 - 2026-12-26 02:30 IST (Claude, robustness): such a day counts as missing and is fetched again, using the tracks still there; new files are flushed before they get their final name. Tried on real data: with one file cut in half, the next search fetched 0.14 GB and found the plane. Damaged ground heights and aircraft tables already mended themselves. Damage in the middle of a file is still only reported. Proof: `a_damaged_day_counts_as_missing_and_leaves_the_others`.
+
+### BUG-20261226-R9 (P3) — A place name that can't be looked up ends in a raw network error
+- Status: RESOLVED (commit `6f2a079`)
+- Found: 2026-12-26, by the robustness thread, at main `f418d29`
+- Where: `crates/dp-core/src/app/geocode.rs`
+- Wrong result: "GET https://nominatim.openstreetmap.org/search: CONNECT proxy failed", without a word on how to go on.
+- 2026-12-26 02:55 IST (Claude, robustness): the message says that latitude,longitude needs no look-up. Names over 300 characters are turned down without asking the server. Proof: `parses_nominatim_and_serves_from_cache`.
+
+### BUG-20261226-R10 (P3) — The command line lists an unmatched pass as an unknown aircraft at 0 Hz
+- Status: RESOLVED (commit `6f2a079`)
+- Found: 2026-12-26, by the robustness thread, at main `f418d29`
+- Where: `crates/dp-core/src/app/text.rs`
+- Wrong result: "unknown closest … tone 0 Hz match z 0.0" for a pass that no flight fits. The site had it right.
+- 2026-12-26 02:55 IST (Claude, robustness): it says "no flight searched fits it". Proof: `a_pass_without_a_flight_claims_none`.
+
+### BUG-20261226-R11 (P3) — A stereo recording with one channel reversed counts as silent
+- Status: RESOLVED (commit `8b59f12`)
+- Found: 2026-12-26, by the robustness thread, at main `f418d29`
+- Where: `crates/dp-core/src/audio/packet.rs`, `crates/dp-serve/src/web/trim.js`
+- Wrong result: the two channels cancel each other out in the mean, so nothing is heard, shown or kept when a part is cut out.
+- 2026-12-26 02:55 IST (Claude, robustness): the loudest channel is used when the mean is 20 dB below it. The sample with one channel reversed is now found at the same place as the original. Proof: `channels_that_cancel_out_leave_the_louder_one` and the web check "BUG-20261226-R11".
+
+Tried on the same day without finding anything wrong: a 3-hour recording (4 minutes, 0.9 GB of memory), 0.05 s and 1 s of sound, silence, a constant level,
+one steady tone, noise, 4 kHz and 192 kHz sampling, 60 dB too loud, 70 dB too quiet, and some 30 malformed requests to the server.
