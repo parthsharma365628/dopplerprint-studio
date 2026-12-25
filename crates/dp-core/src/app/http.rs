@@ -170,6 +170,15 @@ mod imp {
         }
     }
 
+    /// Removes the file when dropped, if it still has that name.
+    struct Unsure<'a>(&'a Path);
+
+    impl Drop for Unsure<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(self.0);
+        }
+    }
+
     fn attempt(url: &str, dest: &Path, size: Option<u64>, progress: Progress<'_>) -> Result<()> {
         if dest.metadata().is_ok_and(|m| size.is_none_or(|s| m.len() == s)) {
             return Ok(());
@@ -191,14 +200,21 @@ mod imp {
         }
         let mut resp = req.call().with_context(|| format!("GET {url}"))?;
         let header = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
+        // Whether the answer itself says that it is the file. One that doesn't may be a sign-in page, and what came of it must
+        // never be gone on with.
+        let mut sure = true;
         if resp.status().as_u16() != 206 {
             have = 0;
             // A hotel or company network can answer with a page of its own, which must not be taken for the file.
             let len: Option<u64> = header("content-length").parse().ok();
             ensure!(size.is_none() || len.is_none_or(|n| n == expected), "{url}: the server sent something else than the file asked for");
+            sure = len.is_some();
         } else {
             ensure!(super::starts_at(header("content-range"), have), "the server sent another part of the file than asked for");
         }
+        let kept = part;
+        let part = if sure || size.is_none() { kept } else { kept.with_extension("unsure") };
+        let _unsure = (!sure).then(|| Unsure(&part));
         let mut file = std::fs::OpenOptions::new().create(true).append(have > 0).write(true).truncate(have == 0).open(&part)?;
         let mut reader = resp.body_mut().as_reader();
         let mut buf = vec![0u8; 1 << 20];
@@ -219,6 +235,8 @@ mod imp {
         if size.is_some_and(|s| done != s) {
             return Err(super::CutShort { done, expected }).with_context(|| format!("reading {url}"));
         }
+        // Windows neither renames nor removes a file that is open.
+        drop(file);
         crate::files::rename(&part, dest)?;
         Ok(())
     }
@@ -383,6 +401,19 @@ mod tests {
         assert!(e.to_string().contains("something else"), "{e:#}");
         assert!(!dest.exists() && !dir.path().join("a.bin.part").exists());
         t.join().unwrap();
+    }
+
+    /// Without a length the page looks like the beginning of the file.
+    #[cfg(feature = "net")]
+    #[test]
+    fn a_page_without_a_length_is_not_gone_on_with() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("a.bin");
+        let (url, t) = server(vec![("200 OK".into(), b"<htm".to_vec()), ("200 OK\r\nContent-Length: 9".into(), b"abcdefghi".to_vec())]);
+        imp::download(&url, &dest, Some(9), &[0], &mut |_, _| Ok(())).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"abcdefghi");
+        assert!(!t.join().unwrap()[1].contains("range:"));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[cfg(feature = "net")]
