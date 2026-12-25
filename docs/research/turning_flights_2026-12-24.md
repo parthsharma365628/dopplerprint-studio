@@ -83,6 +83,8 @@ wind: 20 right, 5 over 1 km off and 4 "don't know", the same as without it. The 
 
 - No real recording of a turning flight with a known position was available. The gain on turning flights is measured on
   synthetic sound only.
+  Update, 25 December: one was found, and smoothing the logged path was needed to place it
+  ([note](logged_paths_2026-12-25.md)).
 - The same flight log makes and matches the synthetic sound, so errors in the log itself do not show.
 - On real clips about a third of the answers are over 1 km off (2.3 km at worst), as before this change.
 

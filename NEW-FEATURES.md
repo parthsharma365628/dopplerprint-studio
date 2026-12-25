@@ -356,3 +356,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   "may"). See `docs/research/live_passes_2026-12-25.md`. Proof: `app::live::tests`, `asking_for_planes_needs_json_and_a_place` and the
   web check "FEAT-20261225-02". **Not tried against the live service**, which can't be reached from here; that needs one press
   of the button on a computer with normal internet access.
+- 2026-12-25 07:30 IST (Claude, engine thread), FEAT-20261225-04: `DONE` for the engine and the command line in `275cdab` and `5a9789e`. `locate --claim PLACE`
+  answers consistent, doesn't fit or can't tell; the page has no field for it yet. On 40 phone clips
+  20 of 40 true claims were consistent and none was called false; of 78 false claims none was consistent and 2 were "doesn't
+  fit" (docs/USAGE.md). Proof: `app::claim::tests`, `locates_a_turning_flight` in `crates/dp-core/tests/app_locate.rs`.
