@@ -38,7 +38,7 @@ export class LocateForm extends EventTarget {
     this.el = h("form", { noValidate: true, onsubmit: (e) => { e.preventDefault(); this.submit(); } },
       h("h1", {}, "Locate a recording"),
       h("p", {}, "You need a clip with a propeller plane or helicopter passing by, and a rough idea of when and where it was made. Coverage is the 48 connected US states for now."),
-      h("fieldset", { id: "f-file" }, h("legend", {}, "Recording"),
+      h("fieldset", { id: "f-file" }, h("legend", {}, "Your recording"),
         h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A")),
         h("input", { id: "file", type: "file", className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.m4a,.aac", onchange: (e) => this.choose(e.target.files[0]) }),
         recorder((r) => this.recorded(r)),
@@ -62,19 +62,21 @@ export class LocateForm extends EventTarget {
           h("button", { type: "button", id: "here", onclick: () => this.here() }, "Use my location")),
         h("label", {}, "Search within", h("select", { id: "radius", onchange: change }, opt([["2", "2 km"], ["5", "5 km"], ["", "10 km, the usual choice"], ["25", "25 km"], ["50", "50 km"]], ""))),
         h("p", { className: "hint", id: "near-hint" })),
-      h("details", { id: "f-claim" }, h("summary", {}, "Check where someone says it was made"),
+      h("div", { id: "more" }, h("h2", {}, "More options"),
+      h("details", { id: "f-claim" }, h("summary", {}, "Check a claimed place", h("small", {}, "Does it fit where someone says it was made?")),
         h("label", {}, "Claimed place or coordinates", h("input", { id: "claim", autocomplete: "off", placeholder: "Livermore, CA, or 37.69, -121.81", oninput: change, onblur: change })),
         h("p", { className: "hint", id: "claim-hint" })),
-      h("details", { id: "f-more" }, h("summary", {}, "Advanced"),
+      h("details", { id: "f-more" }, h("summary", {}, "Flight data", h("small", {}, "Where flights come from, or a log of your own")),
         h("label", {}, "Flight data", h("select", { id: "flights", onchange: change }, opt([["", "Automatic, the usual choice"], ["area", "Only flights near the place"], ["day", "Every flight that day"]], ""))),
         h("p", { className: "hint", id: "flights-hint" }),
-        h("label", {}, "Engine", h("select", { id: "method", onchange: change }, opt([["", "Standard, the usual choice"], ["geodoppler", "Geodoppler method"]], ""))),
-        h("p", { className: "hint", id: "method-hint" }),
         h("label", {}, "Your own flight log", h("input", { id: "log", type: "file", multiple: true, accept: ".gpx,.kml,.csv,.json,.gz", onchange: (e) => this.addLogs([...e.target.files]) })),
         h("ul", { id: "logs", className: "logs" }),
         h("p", { className: "hint", id: "log-hint", role: "status" })),
-      h("p", { id: "form-error", className: "error", role: "alert" }),
-      h("p", { className: "row" }, h("button", { id: "submit", className: "primary" }, "Locate"), h("progress", { id: "upload", max: 1, value: 0, hidden: true, "aria-label": "Upload" })),
+      h("details", { id: "f-engine" }, h("summary", {}, "Engine", h("small", {}, "Two ways to match sound to flights")),
+        h("label", {}, "Engine", h("select", { id: "method", onchange: change }, opt([["", "Standard, the usual choice"], ["geodoppler", "Geodoppler method"]], ""))),
+        h("p", { className: "hint", id: "method-hint" }))),
+      h("div", { id: "send" }, h("p", { id: "form-error", className: "error", role: "alert" }),
+      h("p", { className: "row" }, h("button", { id: "submit", className: "primary" }, "Locate"), h("progress", { id: "upload", max: 1, value: 0, hidden: true, "aria-label": "Upload" }))),
       h("p", { className: "hint" }, "The recording stays on this computer. It downloads the public flight data the search needs and keeps it. Only locate recordings that are yours or that you have permission to use."));
     this.ready = false;
   }
@@ -230,12 +232,13 @@ export class LocateForm extends EventTarget {
     $("method").value = f.engine === "standard" ? "" : f.engine || "";
     this.logs = f.logs || []; this.badLog = ""; this.listLogs();
     if (this.logs.length) $("f-more").open = true;
+    if ($("method").value) $("f-engine").open = true;
     $("near").value = f.near || ""; $("claim").value = f.claim || ""; $("f-claim").open = !!f.claim;
     this.need(job.outcome?.needs || []);
     this.hints(); this.area();
   }
   /** Sets the engine and shows where that is chosen. */
-  use(name) { $("method").value = name === "standard" ? "" : name; $("f-more").open = true; this.hints(); $("submit").focus(); }
+  use(name) { $("method").value = name === "standard" ? "" : name; $("f-engine").open = true; this.hints(); $("submit").focus(); }
   need(fields) {
     if (fields.includes("claim")) $("f-claim").open = true;
     for (const k of ["start", "near", "claim"]) $(`f-${k}`).classList.toggle("need", fields.includes(k));

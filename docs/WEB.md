@@ -7,8 +7,11 @@
 
 | Part | What it is for |
 |---|---|
-| Show me with examples | A three-step first look at the bundled examples: one found, one that can't settle the side, one where the right answer is “can't tell” |
-| Locate a recording | Choose a file, time and place. The sound is drawn and playable before it is uploaded |
+| Tabs | Home, Locate, My recordings, Samples and Guide, always in sight: across the top, or along the bottom on a phone. Every page but Home starts with a link that names where it goes back to |
+| Home | What the tool does, three ways in (locate, samples, guide), your latest recordings, and a sample flying past without sound |
+| Samples | Three bundled results that work with no data and no internet, with a picture of each. An open sample says "Sample, not your recording" at the top all the time. The guided tour goes through all three: one found, one that can't settle the side, one where the right answer is “can't tell” |
+| Guide | How to make a recording, fill in the form and read the answer, then why it works and how good it is |
+| Locate a recording | Choose a file, time and place, in that order; everything else is under "More options". The sound is drawn and playable before it is uploaded |
 | How sure is the date? | On Locate: searches up to 31 days from the date given, and "Any time of day" under "Give or take" searches every hour. What that downloads, the disk space and a rough time are shown before the search starts, and going over the disk limit has to be allowed |
 | Possible planes | On a result: when several flights fit about equally well, a tab for each with its own values and map, marked "Possible, not confirmed". An answer keeps the first tab |
 | Result | The location, confidence, other possible areas, aircraft heard, and the chance check |
@@ -28,7 +31,6 @@
 | Before you share | On a result: whether the recording gives its place away, and what to do about it if it should stay private |
 | Save | The view as a picture, or the flyover as a film with its sound, both with the map credits |
 | Settings | Metric or US units, day or night colours, keyboard shortcuts. Kept in the browser |
-| Examples | Three bundled results that work with no data and no internet |
 
 Only status `found` is drawn as an answer. For `inconclusive`, "What it considered" says how far the search got. When
 there was a best candidate, opening it also shows that spot and the areas that came closest.
@@ -79,7 +81,8 @@ WebGL 2 the site stays on the flat map.
   `relief.js` mends each tile before the map uses it.
 - MapLibre 5.24 can't add or remove terrain inside a style change, so `restyle()` does it separately.
 
-New search options belong in the form's `#f-more` section in `form.js`, which stays hidden while it is empty.
+New search options belong under "More options" (`#more`) in `form.js`, in the section they fit or a new one with a plain name.
+Pages, tabs and the strip with the way back are in `pages.js`. The pictures on the Samples page are in `web/samples`; take them again if the map changes a lot.
 
 ## Correcting curves
 

@@ -88,6 +88,6 @@ export async function audioBlob(url) {
 /** Bundled example; works without the engine. */
 export async function loadSample(id) {
   const r = await fetch(`samples/${id}.json`);
-  if (!r.ok) throw new ApiError("That example can't be loaded.", r.status);
+  if (!r.ok) throw new ApiError("That sample can't be loaded.", r.status);
   return r.json();
 }

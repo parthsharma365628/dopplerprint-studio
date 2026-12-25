@@ -7,7 +7,8 @@ import { Player } from "./player.js";
 import { fromEngine, fromFile } from "./spectrum.js";
 import { LocateForm, searched } from "./form.js";
 import { resultPanel, others, answer, guess } from "./result.js";
-import { howPage } from "./how.js";
+import { guidePage } from "./how.js";
+import { SAMPLES, TOUR, TAB, NAMES, welcome, samplesPage, madeOf, strip } from "./pages.js";
 import { TraceView } from "./trace.js";
 import { Hud } from "./hud.js";
 import { Profile } from "./profile.js";
@@ -20,17 +21,6 @@ import { later } from "./when.js";
 import { prefs, applyTheme } from "./prefs.js";
 import { STAGES, coordText, metresText, heightText, sentence } from "./explain.js";
 
-const SAMPLES = [
-  { id: "two-passes", title: "Two legs of one flight", note: "The plane curves around the spot, so only one place fits.", audio: "two-passes" },
-  { id: "one-pass", title: "One straight pass", note: "The sound fits two mirror-image spots. See how that looks.", audio: "one-pass" },
-  { id: "wrong-hour", title: "The wrong start time", note: "Same sound, clock half an hour out. The right answer is “can't tell”.", audio: "one-pass" },
-];
-/** The guided first look: an example that is found, one that can't settle the side, and one where the right answer is no answer. */
-const TOUR = [
-  ["two-passes", "A recording that gives its spot away", "Press play. The magenta lines below are the engine note, and it drops as the plane goes by. The search tried every spot in the area and kept the ones where the logged flight would sound like this. The plane curved around the microphone, so only one place fits."],
-  ["one-pass", "One straight pass fits two places", "This time the plane flew straight past once. A microphone the same distance away on the other side would have heard the same thing, so the outline covers both sides and the confidence is lower. A second plane on another path usually settles it."],
-  ["wrong-hour", "Sometimes the right answer is no answer", "The same sound again, but the start time given is half an hour out. No flight in the log explains the curves well enough, so no location is given. With your own recordings, check the start time and time zone first."],
-];
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const phone = matchMedia("(max-width: 820px)");
 
@@ -53,7 +43,8 @@ let tool = null, test = null, measured = [], window_ = 25, pass = -1;
 for (const x of [timeline, profile]) x.addEventListener("seek", (e) => player.seek(e.detail));
 /** Ordinary playback: the home page's silent, fast loop is only for show. */
 const normal = () => { player.loop = false; setSpeed(1); player.setSilent(false); };
-$("play").onclick = () => { if (player.loop && !player.playing) normal(); player.toggle(); };
+$("play").onclick = () => { if (player.loop && !player.playing && document.body.dataset.view !== "home") normal(); player.toggle(); };
+$("hold").onclick = () => player.toggle();
 $("mute").onclick = () => player.setSilent(!player.silent);
 $("only").onclick = () => { player.engineOnly(!player.only); if (player.only && player.silent) player.setSilent(false); };
 $("speed").onchange = (e) => player.setSpeed(+e.target.value);
@@ -63,6 +54,7 @@ const setSpeed = (x) => { player.setSpeed(x); $("speed").value = String(x); };
 player.addEventListener("state", () => {
   $("play-icon").setAttribute("d", player.playing ? "M6 4h4v16H6zM14 4h4v16h-4z" : "M7 4v16l13-8z");
   $("play").setAttribute("aria-label", player.playing ? "Pause" : "Play"); $("play").disabled = !player.dur; $("zoom").hidden = !timeline.events.length || !$("profile").hidden;
+  $("hold").textContent = player.playing ? "Pause" : "Play";
   $("mute").hidden = !player.has; $("mute").textContent = player.silent ? "Sound off" : "Sound on"; $("mute").setAttribute("aria-pressed", player.silent);
   $("only").hidden = !player.has || !player.tone; $("only").setAttribute("aria-pressed", player.only); $("only").disabled = !!filming;
 });
@@ -253,38 +245,35 @@ function confirmRemove(job) {
 async function sampleData(id) {
   const s = SAMPLES.find((x) => x.id === id);
   const [data, blob] = await Promise.all([api.loadSample(id), api.audioBlob(`samples/${s.audio}.mp3`).catch(() => null)]);
-  return { ...data, blob, id, title: `Example: ${s.title.toLowerCase()}` };
+  return { ...data, blob, id, title: s.title };
 }
-const examples = () => h("ul", { className: "list" }, SAMPLES.map((s) => h("li", {}, h("a", { href: `#example-${s.id}` }, h("strong", {}, s.title), h("span", {}, s.note)))));
-const madeOf = () => h("p", { className: "hint" }, "Examples use a real logged flight over Marion, Ohio. The engine sound was simulated for a known spot, then located by the real engine.");
-
 async function home(mine) {
-  panel(h("h1", {}, "Find where a recording was made from the planes you can hear in it"),
-    h("p", {}, "A passing plane's engine note falls in a way that depends on where you stand. Compare that with public flight logs and the recording gives away its spot."),
-    h("p", { className: "row" }, h("a", { className: "button primary", href: "#new" }, "Locate a recording"), h("a", { className: "button", href: "#tour-1" }, "Show me with examples")),
-    h("section", {}, h("h2", {}, "Explore an example"), examples(), madeOf()));
+  empty();
+  const mineToo = engine ? await api.jobs().then((x) => x.jobs.slice(0, 3)).catch(() => []) : [];
+  if (mine !== route) return;
+  panel(welcome(mineToo));
   const data = await sampleData("two-passes");
   if (mine !== route) return;
   await show(data);
   if (mine !== route || still.matches) return;
-  player.setSilent(true); player.loop = true; setSpeed(4); player.seek(150); player.play();
+  player.setSilent(true); player.loop = true; setSpeed(4); player.seek(150); player.play(); $("showing").hidden = false;
   if (map.s.three) setTimeout(() => { if (mine === route && map.camera === "free") map.view("circle"); }, 1000);
 }
 
 /** One step of the guided look: an example with what to notice above it. */
 async function tour(n, mine) {
   const [id, title, text] = TOUR[n - 1] || [], next = n < TOUR.length;
-  if (!id) { location.hash = "home"; return; }
+  if (!id) { location.hash = "samples"; return; }
   await example(id, mine, () => h("section", { id: "tour" }, h("p", { className: "file" }, `Step ${n} of ${TOUR.length}`), h("h2", {}, title), h("p", {}, text),
-    h("p", { className: "row" }, h("a", { className: "button primary", href: next ? `#tour-${n + 1}` : "#new" }, next ? "Next" : "Locate your own recording"), n > 1 && h("a", { href: `#tour-${n - 1}` }, "Back"), h("a", { href: "#home" }, "Leave"))));
+    h("p", { className: "row" }, h("a", { className: "button primary", href: next ? `#tour-${n + 1}` : "#new" }, next ? "Next" : "Locate your own recording"), n > 1 && h("a", { href: `#tour-${n - 1}` }, "Back"))));
 }
 
 async function example(id, mine, lead) {
-  if (!SAMPLES.some((s) => s.id === id)) { location.hash = "home"; return; }
+  if (!SAMPLES.some((s) => s.id === id)) { location.hash = "samples"; return; }
   const data = await sampleData(id);
   if (mine !== route) return;
   const ready = show(data);
-  repaint = () => panel(lead?.(), resultPanel(cur, actions()), !lead && h("section", {}, h("h2", {}, "Other examples"), examples(), madeOf())); repaint();
+  repaint = () => panel(lead?.(), resultPanel(cur, actions()), !lead && h("section", {}, h("h2", {}, "About this sample"), madeOf(), h("p", {}, h("a", { href: "#samples" }, "See the other samples")))); repaint();
   await ready;
 }
 
@@ -429,11 +418,11 @@ async function finish(job, mine) {
 async function curves(id, mine) {
   empty(); timeline.load({}); player.load(null, 0);
   const sample = /^example-(.+)$/.exec(id)?.[1], s = SAMPLES.find((x) => x.id === sample);
-  if (sample && !s) { location.hash = "home"; return; }
+  if (sample && !s) { location.hash = "samples"; return; }
   let sound, open;
   if (s) {
     sound = `samples/${s.audio}.mp3`;
-    open = { title: `Example: ${s.title.toLowerCase()}`, back: `#example-${s.id}`, trace: await api.loadSample(`${s.audio}-trace`) };
+    open = { title: s.title, back: `#example-${s.id}`, trace: await api.loadSample(`${s.audio}-trace`) };
   } else {
     const job = await api.getJob(id);
     if (mine !== route) return;
@@ -466,11 +455,11 @@ async function allJobs(job) {
 
 async function recordings(mine) {
   empty(); timeline.load({}); player.load(null, 0); map.set({ showCoverage: false, picking: false });
-  if (!engine) { panel(h("h1", {}, "My recordings"), h("p", {}, "Recordings you locate are kept on your own computer. This page has no engine behind it, so there is nothing to list."), h("h2", {}, "Examples"), examples()); return; }
+  if (!engine) { panel(h("h1", {}, "My recordings"), h("p", {}, "Recordings you locate are kept on your own computer. This page has no engine behind it, so there is nothing to list."), h("p", {}, h("a", { className: "button", href: "#samples" }, "See samples"))); return; }
   let { jobs, total } = await api.jobs();
   if (mine !== route) return;
   if (!jobs.length) {
-    panel(h("h1", {}, "My recordings"), h("p", {}, "Nothing here yet. Recordings you locate are listed here, newest first, and stay on this computer."), h("p", {}, h("a", { className: "button primary", href: "#new" }, "Locate a recording")));
+    panel(h("h1", {}, "My recordings"), h("p", {}, "Nothing here yet. Recordings you locate are listed here, newest first, and stay on this computer."), h("p", { className: "row" }, h("a", { className: "button primary", href: "#new" }, "Locate a recording"), h("a", { className: "button", href: "#samples" }, "See samples")), h("p", { className: "hint" }, "Samples are finished results to look around in before you have one of your own."));
     return;
   }
   let pins = [], settle = 0, first = true;
@@ -512,7 +501,7 @@ const TOOLS = {
     const n = cur?.events?.length || 0;
     card(h("h2", {}, "Layers"),
       h("fieldset", {}, h("legend", {}, "Background"), [["chart", "Chart"], ["terrain", "Terrain"], ["imagery", "Aerial photos"]].map(([v, t]) => h("label", { className: "check" }, h("input", { type: "radio", name: "base", checked: map.s.base === v, disabled: (v !== "chart" && !map.s[v]) || (v === "terrain" && !map.s.online), onchange: () => map.set({ base: v }) }), h("span", {}, t))),
-        !map.s.online ? h("p", { className: "hint" }, "Offline: only the chart around the examples is available.")
+        !map.s.online ? h("p", { className: "hint" }, "Offline: only the chart around the samples is available.")
           : (!map.s.terrain || !map.s.imagery) && h("p", { className: "hint" }, `${[!map.s.terrain && "Terrain", !map.s.imagery && "Aerial photos"].filter(Boolean).join(" and ")} can't be reached right now.`)),
       check("heat", "Likelihood", "How well each spot explains the sound"), check("region", "90% region", "Should hold the true spot 9 times in 10"), check("tracks", "Flights", "Blue is matched, grey is everything else nearby"),
       map.s.three && [check("hills", "Raise likelihood", "Likelier spots stand taller"),
@@ -555,7 +544,7 @@ const TOOLS = {
       h("button", { type: "button", onclick: () => { measured = []; map.measure([]); out.textContent = "Click two points."; } }, "Start from another point"));
   },
   save() {
-    const name = (cur?.title || "map").replace(/^Example: /, "").replace(/\.[^.]+$/, ""), run = (f) => async () => { try { await f(); } catch (e) { toast(e.message); } };
+    const name = (cur?.title || "map").replace(/\.[^.]+$/, ""), run = (f) => async () => { try { await f(); } catch (e) { toast(e.message); } };
     card(h("h2", {}, "Save this view"), h("p", {}, "Saves what the map shows now, with the answer and the map credits underneath."),
       h("button", { type: "button", id: "save-picture", onclick: run(async () => { await picture(map, words, name); toast("Picture saved"); }) }, "Save a picture"),
       canFly && canFilm() && [h("p", {}, "Or film the flyover from here on, at the speed you play it. Choose a camera first."),
@@ -646,7 +635,7 @@ addEventListener("keydown", (e) => {
   const typing = e.target.closest('textarea,input:not([type="range"],[type="checkbox"],[type="radio"])'), taken = e.target.closest("input,select,textarea,button,a,summary");
   if (typing) return;
   if (e.key === "Escape") {
-    if (!$("how").hidden) location.hash = "home"; else if (tracer.pen) tracer.drawing(false); else if (tool) dropTool(); else if (map.camera !== "free") map.view("free"); else dropTool();
+    if (!$("page").hidden) location.hash = "home"; else if (tracer.pen) tracer.drawing(false); else if (tool) dropTool(); else if (map.camera !== "free") map.view("free"); else dropTool();
   }
   const arrow = e.key === "ArrowLeft" || e.key === "ArrowRight";
   if (e.key === " " && !taken) { e.preventDefault(); if (!e.repeat) $("play").click(); }
@@ -662,11 +651,16 @@ async function go() {
   const mine = ++route, name = location.hash.slice(1) || "home", [view, ...rest] = name.split("-"), id = rest.join("-");
   if (!["job", "example", "tour"].includes(view) && document.body.classList.contains("wide")) $("wide").click();
   stopFilm(); repaint = null; player.pause(); normal(); $("live").textContent = "";
-  document.querySelectorAll("nav a").forEach((a) => { if (a.hash === `#${name}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-  $("how").hidden = view !== "how"; $("trace").hidden = view !== "trace"; tracer.close(); document.body.dataset.view = view;
-  if (view === "how") { $("how").replaceChildren(...howPage({ close: () => { location.hash = "home"; } })); $("how").scrollTop = 0;
-    panel(h("h2", {}, "On this page"), h("ul", { className: "list" }, [...$("how").querySelectorAll("h1,h2")].map((x) => h("li", {}, h("button", { type: "button", onclick: () => x.scrollIntoView({ behavior: still.matches ? "auto" : "smooth" }) }, h("strong", {}, x.textContent))))),
-      h("p", {}, h("a", { className: "button primary", href: "#new" }, "Locate a recording")));
+  const tab = TAB[view] || (view === "trace" ? (/^example-/.test(id) ? "samples" : "recordings") : "home"), above = strip(view, id);
+  $("strip").hidden = !above; $("strip").className = above?.sample ? "sample" : ""; $("strip").replaceChildren(...(above?.kids || []).filter(Boolean)); $("showing").hidden = true;
+  document.title = NAMES[view] ? `${NAMES[view]} - Dopplerprint` : "Dopplerprint";
+  if (phone.matches) scrollTo(0, 0);
+  document.querySelectorAll("nav a").forEach((a) => { if (a.hash === `#${tab}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  const guide = view === "guide" || view === "how", page = guide || view === "samples";
+  $("page").hidden = !page; $("trace").hidden = view !== "trace"; tracer.close(); document.body.dataset.view = guide ? "guide" : NAMES[view] === undefined ? "home" : view;
+  if (page) {
+    const sheet = guide ? guidePage() : samplesPage(); $("page").replaceChildren(sheet); $("page").scrollTop = 0; $("page").setAttribute("aria-label", NAMES[view]);
+    panel(guide && [h("h2", {}, "On this page"), h("ul", { className: "list" }, [...sheet.querySelectorAll("h2")].map((x) => h("li", {}, h("button", { type: "button", onclick: () => x.scrollIntoView({ behavior: still.matches ? "auto" : "smooth" }) }, h("strong", {}, x.textContent)))))]);
     return;
   }
   try {

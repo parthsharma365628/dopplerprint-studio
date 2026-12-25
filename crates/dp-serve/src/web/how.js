@@ -1,4 +1,4 @@
-// "How it works": a hands-on version of the one idea behind the tool, then its limits.
+// The guide: how to use the tool, a hands-on version of the one idea behind it, then its limits.
 import { h } from "./dom.js";
 import { straightPass } from "./flight.js";
 import { STAGES } from "./explain.js";
@@ -30,10 +30,29 @@ function toy() {
   return h("div", { className: "toy" }, h("div", { className: "toy-controls" }, v.row, d.row, out), svg);
 }
 
-export const howPage = (on) => [
+const steps = (...rows) => h("ol", { className: "guide-steps" }, rows.map(([name, text]) => h("li", {}, h("strong", {}, name), h("span", {}, text))));
+
+export const guidePage = () =>
   h("div", { className: "sheet" },
-    h("button", { type: "button", className: "close", onclick: on.close }, "Back to the map"),
-    h("h1", {}, "A passing plane leaves a curve in your recording"),
+    h("h1", {}, "How to use it"),
+    h("p", {}, "You need three things: a recording with a plane passing by, the time it started, and a rough idea of where it was made. Not sure what you'll get? ", h("a", { href: "#samples" }, "Open a sample first"), "."),
+    h("h2", {}, "Make a recording"),
+    steps(["Pick the right plane", "Propeller planes and helicopters work. Jets rarely do, because their sound has no clear note."],
+      ["Record the whole pass", "Start before the plane is close and stop when it has gone. Keep the phone still, out of the wind, and turn off noise removal if you can. Two planes on different paths are better than one."],
+      ["Know when it started", "Check your phone's clock. Within a minute is good. You can also record from the Locate page, which fills in the time for you."]),
+    h("h2", {}, "Fill in the form"),
+    steps(["Choose the file", "WAV, MP3, FLAC, OGG or M4A. The sound is drawn straight away: look for lines that step down from left to right. Those are planes."],
+      ["Give the start time", "Use the time zone of the place where it was recorded. If you only know the day, choose “Any time of day” under “Give or take”. That takes longer and is easier to get wrong."],
+      ["Give a rough place", "Type a town or coordinates, or click the map. The search covers the circle you see."],
+      ["Leave the rest alone", "The settings under “More options” are for when a first search didn't work."]),
+    h("p", {}, h("a", { className: "button primary", href: "#new" }, "Locate a recording")),
+    h("h2", {}, "Read the answer"),
+    h("dl", { className: "wide" },
+      h("dt", {}, "Recorded near…"), h("dd", {}, "A place was found. The outline on the map should hold the true spot 9 times in 10, so look at its size and at the confidence, not only at the pin."),
+      h("dt", {}, "Can't tell"), h("dd", {}, "Nothing fitted well enough, so no place is named. The page says why and what to try next."),
+      h("dt", {}, "Possible planes"), h("dd", {}, "Several flights fit about equally well. Each gets a tab with its own map. At most one of them is right.")),
+    h("p", {}, "Press play to hear the recording while the plane flies past on the map. Switch to 3D to see its height, or use “Try a spot” to see what a microphone elsewhere would have heard."),
+    h("h2", {}, "Why it works"),
     h("p", {}, "As a propeller plane goes by, its engine note drops. Speed sets how far it drops. Distance sets how quickly. Try both."),
     toy(),
     h("p", {}, "Planes also broadcast where they are, and that is logged publicly. So for any spot on the ground, the tool can work out the exact curve a microphone there would have recorded. The spot whose curves match yours is where you were."),
@@ -54,5 +73,4 @@ export const howPage = (on) => [
       h("li", {}, "It covers the 48 connected US states.")),
     h("h2", {}, "Use it fairly"),
     h("p", {}, "This can show where a person was. Use it on your own recordings, or with permission. Recordings are analysed on this computer. The map background, place names, terrain, weather and flight logs come from public internet services, which can see the area being looked at but never the sound."),
-    h("p", { className: "hint" }, "Built on ", h("a", { href: "https://github.com/Hexay/dopplerprint", target: "_blank", rel: "noopener" }, "dopplerprint by Hexay"), " (MIT). Flight data from adsb.lol (ODbL). Map data © OpenStreetMap contributors.")),
-];
+    h("p", { className: "hint" }, "Built on ", h("a", { href: "https://github.com/Hexay/dopplerprint", target: "_blank", rel: "noopener" }, "dopplerprint by Hexay"), " (MIT). Flight data from adsb.lol (ODbL). Map data © OpenStreetMap contributors."));
