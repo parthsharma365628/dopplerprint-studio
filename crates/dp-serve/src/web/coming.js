@@ -25,11 +25,11 @@ function line(p, left) {
   return [h("strong", {}, left <= LEAD ? "Record now. " : `Get ready, record in ${clock(left - LEAD)}. `), `${who}, ${how} about ${metresText(p.distance_m)} away in ${clock(left)}.`];
 }
 
-/** The button and its list. `place()` gives what the form says about where, or null; `stopped()` is told when the person ends it. */
-export function coming(place, stopped) {
+/** The button and its list. `place()` gives what the form says about where, or null; `changed()` is told when looking starts or ends. */
+export function coming(place, changed) {
   const say = h("small", { id: "coming-note", role: "status" }, "Looks for propeller planes and helicopters about to pass, so you know when to record. It tells adsb.lol your place to about 10 km."), list = h("ul", { id: "coming-list", className: "logs" });
   let since = 0, turn = 0, asked = 0, planes = [], timer = null, near = null, ground = null, busy = false, source = LOL, heard = false, failed = 0;
-  const stop = (why) => { clearInterval(timer); timer = null; planes = []; list.replaceChildren(); button.textContent = "Is a plane coming?"; say.textContent = why; };
+  const stop = (why) => { clearInterval(timer); timer = null; planes = []; list.replaceChildren(); button.textContent = "Is a plane coming?"; say.textContent = why; changed(); };
   const matters = () => ground > HIGH || ground < 0;
   const ask = async () => {
     busy = true; asked = Date.now(); const mine = turn;
@@ -61,7 +61,7 @@ export function coming(place, stopped) {
   const credit = () => say.append(" Flights: ", h("a", { href: `https://${source}`, target: "_blank", rel: "noopener" }, source), ".");
   const start = (from) => {
     source = from; since = Date.now(); turn++; heard = false; failed = 0; ground = null; button.textContent = "Stop looking"; say.textContent = `Asking ${source} which planes are flying now…`; busy = false;
-    timer = setInterval(tick, 1000); ask();
+    changed(); timer = setInterval(tick, 1000); ask();
   };
   // Its terms are the person's to accept.
   const change = (to) => { if (timer) stop(""); near = place() || near; start(to); };
@@ -75,7 +75,7 @@ export function coming(place, stopped) {
     if (!busy && !document.hidden && Date.now() - asked > EVERY * 1000) ask();
   };
   const button = h("button", { type: "button", id: "coming", onclick: () => {
-    if (timer) { stop("Stopped looking."); stopped(); return; }
+    if (timer) { stop("Stopped looking."); return; }
     near = place();
     if (!near) { say.textContent = "Say roughly where you are first, under “Roughly where?”."; return; }
     start(LOL);
