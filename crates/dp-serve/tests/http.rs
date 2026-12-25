@@ -364,5 +364,8 @@ fn older_recordings_come_in_pages() {
     let more = rest["jobs"].as_array().unwrap();
     assert_eq!((more.len(), &rest["total"], &more[50]["file_name"]), (51, &json!(251), &json!("old 0.wav")));
     assert!(more.iter().all(|j| !page.contains(j)));
+    let same = |query: String| request(&h, "GET", &format!("/api/jobs{query}"), &[], b"").json();
+    assert_eq!(same("?before=".into()), first, "an empty one is as good as none");
+    assert_eq!(same(format!("?before={}", last.replace('-', "%2D"))), rest);
     h.stop();
 }

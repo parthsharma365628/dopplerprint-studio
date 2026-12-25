@@ -7,7 +7,7 @@ import { recorder } from "./record.js";
 import { sendLog } from "./api.js";
 import { coming } from "./coming.js";
 
-const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
+const size = (b) => (b >= 999.95e6 ? `${(b / 1e9).toFixed(1)} GB` : b > 999e3 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
 const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
 
 export class LocateForm extends EventTarget {

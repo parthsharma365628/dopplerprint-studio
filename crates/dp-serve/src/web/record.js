@@ -13,22 +13,30 @@ const pad = (n) => String(n).padStart(2, "0");
 async function record(tick) {
   // Speech clean-up would remove exactly the steady engine note this is about.
   const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-  const type = ["audio/webm;codecs=pcm", "audio/webm;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t));
-  const rec = new MediaRecorder(mic, { ...(type && { mimeType: type }), audioBitsPerSecond: 192000 }), parts = [], ctx = new AudioContext(), ear = ctx.createAnalyser(), wave = new Float32Array(ear.fftSize = 2048);
-  ctx.createMediaStreamSource(mic).connect(ear);
-  rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
-  const begun = new Promise((r) => { rec.onstart = () => r(Date.now()); }), ended = new Promise((r) => { rec.onstop = r; });
-  rec.start(1000);
-  const from = await begun, timer = setInterval(() => {
-    ear.getFloatTimeDomainData(wave);
-    tick({ seconds: (Date.now() - from) / 1000, level: Math.sqrt(wave.reduce((s, v) => s + v * v, 0) / wave.length), over: rec.state === "inactive" });
-  }, 100);
-  return { stop: async (keep = true) => {
-    if (rec.state !== "inactive") rec.stop();
-    await ended; clearInterval(timer); mic.getTracks().forEach((t) => t.stop()); ctx.close();
-    const start = new Date(from), name = `Recorded ${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} ${pad(start.getHours())}.${pad(start.getMinutes())}.wav`;
-    return keep ? { start, file: await cut(new File(parts, name, { type: rec.mimeType, lastModified: Date.now() }), 0, Infinity, name) } : null;
-  } };
+  let ctx;
+  const off = () => { mic.getTracks().forEach((t) => t.stop()); ctx?.close(); };
+  try { return await listen(); } catch (e) { off(); throw e; }
+
+  async function listen() {
+    const type = ["audio/webm;codecs=pcm", "audio/webm;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t));
+    const rec = new MediaRecorder(mic, { ...(type && { mimeType: type }), audioBitsPerSecond: 192000 }), parts = [];
+    ctx = new AudioContext();
+    const ear = ctx.createAnalyser(), wave = new Float32Array(ear.fftSize = 2048);
+    ctx.createMediaStreamSource(mic).connect(ear);
+    rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
+    const begun = new Promise((r, fail) => { rec.onstart = () => r(Date.now()); rec.onerror = (e) => fail(e.error || e); }), ended = new Promise((r) => { rec.onstop = r; });
+    rec.start(1000);
+    const from = await begun, timer = setInterval(() => {
+      ear.getFloatTimeDomainData(wave);
+      tick({ seconds: (Date.now() - from) / 1000, level: Math.sqrt(wave.reduce((s, v) => s + v * v, 0) / wave.length), over: rec.state === "inactive" });
+    }, 100);
+    return { stop: async (keep = true) => {
+      if (rec.state !== "inactive") rec.stop();
+      await ended; clearInterval(timer); off();
+      const start = new Date(from), name = `Recorded ${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} ${pad(start.getHours())}.${pad(start.getMinutes())}.wav`;
+      return keep ? { start, file: await cut(new File(parts, name, { type: rec.mimeType, lastModified: Date.now() }), 0, Infinity, name) } : null;
+    } };
+  }
 }
 
 /** The "Record here" button with its meter. `done({file, start})` gets the recording. */
@@ -56,7 +64,7 @@ export function recorder(done) {
         if (over || seconds > LONGEST) stop();
       });
       button.textContent = "Stop recording"; level.hidden = false; addEventListener("beforeunload", leaving);
-    } catch (e) { say.textContent = e.name === "NotAllowedError" ? "The microphone is blocked for this page. Allow it in the browser's address bar, or add a file." : "No microphone was found. Add a file instead."; }
+    } catch (e) { say.textContent = e.name === "NotAllowedError" ? "The microphone is blocked for this page. Allow it in the browser's address bar, or add a file." : e.name === "NotFoundError" ? "No microphone was found. Add a file instead." : "This browser couldn't record from the microphone. Add a file instead."; }
     button.disabled = false;
   });
   return h("div", { id: "rec-row" }, h("p", { className: "row" }, button, level), say);

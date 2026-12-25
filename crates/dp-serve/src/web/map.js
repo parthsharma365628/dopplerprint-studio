@@ -127,17 +127,25 @@ export class ChartMap extends EventTarget {
     const add = () => { if (!this.map.getLayer(this.scene.id)) this.map.addLayer(this.scene); };
     this.map.on("styledata", add);
     // Ground heights read as 0 until their tiles arrive, so place the flight again whenever more have.
+    // Tiles in view that failed to arrive. One that has left the view since says nothing about the ground there now.
+    this.torn = new Set(); this.asks = 0;
+    const missing = () => { for (const t of this.torn) if (t.state === "loaded" || !(t.uses > 0)) this.torn.delete(t); return [...this.torn]; };
     const land = (tries) => {
       const at = this.scene.origin;
       if (!at || !this.map.getTerrain() || !this.map.getSource("relief")) return;
       // The spot's own height, or 0 once the map has drawn all it has for the part that holds it. Until then 0 means "not drawn yet".
-      const known = this.map.queryTerrainElevation(at) || (this.drawn && !this.torn && this.map.getBounds().contains(at) && this.map.isSourceLoaded("relief"));
+      const known = this.map.queryTerrainElevation(at) || (this.drawn && !missing().length && this.map.getBounds().contains(at) && this.map.isSourceLoaded("relief"));
       if (!known) { if (tries > 0) this.landing = setTimeout(land, 500, tries - 1); return; }
       this.landed = true; this.scene.set({}); this.dispatchEvent(new Event("land"));
     };
     // Looking stops after 20 s, for example while the map is kept moving, so look once more whenever it comes to rest.
+    // The map never asks again by itself for a tile that failed, so ask a few times, further and further apart.
+    const mendLater = () => {
+      if (this.mending || this.asks > 6) return;
+      this.mending = setTimeout(() => { this.mending = null; const lost = missing(); if (lost.length && this.map.getSource("relief")) this.map.refreshTiles("relief", lost.map((t) => t.tileID.canonical)); }, 1000 * 2 ** this.asks++);
+    };
     this.map.on("idle", () => { this.drawn = true; if (!this.landed) { clearTimeout(this.landing); land(0); } });
-    this.map.on("error", (e) => { if (e.sourceId === "relief") this.torn = true; });
+    this.map.on("error", (e) => { if (e.sourceId === "relief" && e.tile) { this.torn.add(e.tile); mendLater(); } });
     this.seek = () => { this.drawn = false; clearTimeout(this.landing); this.landing = setTimeout(land, 250, 40); };
     this.map.on("sourcedata", (e) => { if (e.sourceId === "relief" && e.tile) this.seek(); });
     // Taking hold of the map ends an automatic camera.
@@ -233,7 +241,7 @@ export class ChartMap extends EventTarget {
 
   /** The flights as the 3D view needs them. With `sea`, `ground` is sea level and not the real ground. `live` is the part of a matched flight that is in the recording: it gets a wall. */
   paths(origin, ground, flights, live, sea) {
-    this.landed = this.torn = false; this.seek(); // heights known for the last place say nothing about this one
+    this.landed = false; this.torn.clear(); this.asks = 0; this.seek(); // heights known for the last place say nothing about this one
     this.scene.load({ origin, sea, paths: flights.flatMap(({ flight, hit }) => {
       const T = flight.times, sample = (from, to) => {
         const pts = [], a = Math.max(T[0], from), b = Math.min(T.at(-1), to), n = Math.max(1, Math.min(600, Math.ceil((b - a) / 2)));
