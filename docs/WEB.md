@@ -12,6 +12,7 @@
 | Samples | Three bundled results that work with no data and no internet, with a picture of each. An open sample says "Sample, not your recording" at the top all the time. The guided tour goes through all three: one found, one that can't settle the side, one where the right answer is “can't tell” |
 | Guide | How to make a recording, fill in the form and read the answer, then why it works and how good it is |
 | Locate a recording | Choose a file, time and place, in that order; everything else is under "More options". The sound is drawn and playable before it is uploaded |
+| Dates | Day first everywhere, dd/mm/yy, whatever language the browser uses. The date field is the site's own (`start.js`), because a native one follows the browser. Engine text passes through `dayFirst` in `when.js`; files and the command line keep 2026-11-04 |
 | How sure is the date? | On Locate: searches up to 31 days from the date given, and "Any time of day" under "Give or take" searches every hour. What that downloads, the disk space and a rough time are shown before the search starts, and going over the disk limit has to be allowed |
 | Possible planes | On a result: when several flights fit about equally well, a tab for each with its own values and map, marked "Possible, not confirmed". An answer keeps the first tab |
 | Result | The location, confidence, other possible areas, aircraft heard, and the chance check |

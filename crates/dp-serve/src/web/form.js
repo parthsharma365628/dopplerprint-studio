@@ -1,6 +1,7 @@
 // "Locate a recording": file, time, place. The same form answers a needs-details result.
 import { h, $ } from "./dom.js";
-import { fillZones, fromIso, utcText } from "./when.js";
+import { fillZones, fromIso, utcText, stamp, dayFirst } from "./when.js";
+import { startField } from "./start.js";
 import { covered } from "./map.js";
 import { metresText } from "./explain.js";
 import { placed } from "./place.js";
@@ -40,7 +41,7 @@ export class LocateForm extends EventTarget {
           h("p", { className: "row", id: "part-set", hidden: true }, ["Start", "End"].map((t, i) => h("button", { type: "button", onclick: () => this.dispatchEvent(new CustomEvent("partedge", { detail: i })) }, `${t} at the playhead`)))),
         h("label", { className: "check", id: "keep-row", hidden: true }, h("input", { type: "checkbox", id: "keep-curves", checked: true }), h("span", {}, "Keep my curves and settings", h("small", {}, "Untick to let the engine find the curves again.")))),
       h("fieldset", { id: "f-start" }, h("legend", {}, "When did it start?"),
-        h("label", {}, "Date and time", h("input", { id: "start", type: "datetime-local", step: 1, oninput: change })),
+        startField(change),
         h("label", {}, "Time zone where it was recorded", h("select", { id: "tz", onchange: change })),
         this.scope.date,
         h("label", {}, "Give or take", h("select", { id: "tol", onchange: change }, opt([["10", "10 seconds"], ["30", "30 seconds"], ["60", "1 minute"], ["120", "2 minutes"], ["300", "5 minutes"], ["900", "15 minutes"], ["3600", "1 hour"], ["10800", "3 hours"], [String(ANY_TIME), "Any time of day"]], "120"))),
@@ -84,7 +85,7 @@ export class LocateForm extends EventTarget {
 
   values() {
     const num = (v) => (v === "" ? null : Number(v)), tol = num($("tol").value), near = $("near").value.trim() || null, claim = $("claim").value.trim() || null;
-    return { start: this.scope.start($("start").value, $("tz").value, tol), tolerance_s: tol, ...this.scope.fields(), near, ...(claim ? { claim } : {}), radius_km: num($("radius").value), flights: ((near || claim) && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
+    return { start: this.scope.start(tol === ANY_TIME ? $("start").day : $("start").value, $("tz").value, tol), tolerance_s: tol, ...this.scope.fields(), near, ...(claim ? { claim } : {}), radius_km: num($("radius").value), flights: ((near || claim) && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
   }
   center() { return placed($("near").value)?.at || null; }
   setCenter([lng, lat]) { $("near").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; this.hints(); this.area(); }
@@ -92,9 +93,13 @@ export class LocateForm extends EventTarget {
 
   hints() {
     const v = this.values(), c = this.center(), some = v.near || v.claim, said = placed(v.claim), wide = this.scope.days > 1 || v.tolerance_s === ANY_TIME;
-    $("start-hint").textContent = this.cut && !v.start ? "Needed when you use only part of the recording: the time saved in the file doesn't go with the part." : v.start && this.scope.text($("start").value, $("tz").value, v.tolerance_s) || (v.start ? `That is ${utcText(v.start)}. Check the time zone: an hour out is the most common reason for no answer.`
+    $("start-hint").textContent = this.cut && !v.start ? "Needed when you use only part of the recording: the time saved in the file doesn't go with the part." : v.start && this.scope.text($("start").value || $("start").day, $("tz").value, v.tolerance_s) || (v.start ? `That is ${utcText(v.start)}. Check the time zone: an hour out is the most common reason for no answer.`
       : "Leave empty to use the time saved in the file, if it has one. A rough time is fine with a wider “give or take”.");
     if (!v.start && this.scope.days > 1) $("start-hint").textContent = "Fill in the first date it could have been, and a rough time of day.";
+    $("clock").disabled = v.tolerance_s === ANY_TIME;
+    const slip = $("start").problem(v.tolerance_s === ANY_TIME);
+    if (slip && !$("start").typing) $("start-hint").textContent = slip;
+    $("start-hint").classList.toggle("error", !!slip && !$("start").typing);
     const out = c && !covered(c);
     $("near-hint").textContent = out ? "That point is outside the covered area, so there is no flight match to be made there."
       : v.near ? "The true spot must be inside this distance. Smaller is faster and less likely to match by luck."
@@ -130,8 +135,8 @@ export class LocateForm extends EventTarget {
     if (this.el.isConnected) { $("log").value = ""; this.listLogs(); this.hints(); }
   }
   listLogs() {
-    const at = (t) => utcText(new Date(t * 1000).toISOString()).slice(0, 16);
-    $("logs").replaceChildren(...this.logs.map((l) => h("li", {}, h("span", {}, l.holds ? `${l.holds.aircraft}, ${at(l.holds.from)} to ${at(l.holds.to).slice(11)} UTC, ${l.holds.positions.toLocaleString()} positions` : l.name), " ",
+    const at = (t) => utcText(new Date(t * 1000).toISOString()).slice(0, 14);
+    $("logs").replaceChildren(...this.logs.map((l) => h("li", {}, h("span", {}, l.holds ? `${l.holds.aircraft}, ${at(l.holds.from)} to ${at(l.holds.to).slice(9)} UTC, ${l.holds.positions.toLocaleString()} positions` : l.name), " ",
       h("button", { type: "button", "aria-label": `Leave out ${l.name}`, onclick: () => { this.logs = this.logs.filter((x) => x !== l); this.badLog = ""; this.listLogs(); this.hints(); } }, "Remove"))));
   }
 
@@ -167,7 +172,7 @@ export class LocateForm extends EventTarget {
     const el = $("saved-time"), t = this.file?.lastModified;
     el.hidden = !t || seconds === 0 || this.whole;
     if (el.hidden) return;
-    const when = new Date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }), fresh = Date.now() - t < 120e3;
+    const when = stamp(t), fresh = Date.now() - t < 120e3;
     if (!seconds) { el.replaceChildren(`The file was saved ${when} your time. If that is when the recording stopped, it started earlier by its length.`); return; }
     const start = new Date(t - seconds * 1000), pad = (n) => String(n).padStart(2, "0");
     el.replaceChildren(`${fresh ? "The file was saved just now. If you have only just stopped recording, it" : `The file was saved ${when} your time, so it may have`} started ${pad(Math.floor(seconds / 60))}:${pad(Math.floor(seconds % 60))} before that. `,
@@ -235,12 +240,14 @@ export class LocateForm extends EventTarget {
     for (const k of ["start", "near", "claim"]) $(`f-${k}`).classList.toggle("need", fields.includes(k));
     if (fields[0]) $(fields[0])?.focus();
   }
-  error(t) { $("form-error").textContent = t; }
+  error(t) { $("form-error").textContent = dayFirst(t); }
   busy(text) { $("submit").disabled = !!text; $("submit").textContent = text || "Locate"; $("upload").hidden = !text || !this.file; }
 
   submit() {
     this.error("");
     if (!this.file && !this.reuse) { this.error("Choose a recording first."); $("file").focus(); return; }
+    const slip = $("start").problem(this.values().tolerance_s === ANY_TIME);
+    if (slip) { this.error(slip); $("start").focus(); return; }
     if (this.cut && !this.values().start) { this.error("Give the start time of the whole recording to use only part of it."); $("start").focus(); return; }
     if (!this.values().start && this.scope.days > 1) { this.error("Give the first date it could have been."); $("start").focus(); return; }
     if (this.scope.blocked()) { this.error(this.scope.blocked()); $("disk").focus(); return; }

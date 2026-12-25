@@ -1,5 +1,6 @@
 // Plain-language text for the engine's codes and stages, and numbers in the units the person chose.
 import { prefs } from "./prefs.js";
+import { dayFirst } from "./when.js";
 
 export const STATUS = {
   queued: "Waiting", running: "Working", found: "Located", needs_input: "Needs details", inconclusive: "Can't tell", error: "Failed",
@@ -63,5 +64,5 @@ export function axis(m, height) {
   return { step: step * unit, max: Math.max(x, step) * unit * 1.02 };
 }
 export const coordText = (lat, lon) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-export const sentence = (s) => (s ? s[0].toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? "" : ".") : "");
+export const sentence = (s) => (s ? dayFirst(s[0].toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? "" : ".")) : "");
 export const secondsText = (s) => { const a = Math.abs(s); return a < 90 ? `${Math.round(a)} seconds` : a < 5400 ? `${Math.round(a / 60)} minutes` : `${(a / 3600).toFixed(1)} hours`; };

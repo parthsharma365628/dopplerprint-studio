@@ -46,8 +46,13 @@ export function later(iso, seconds) {
 
 export function utcText(iso) {
   const t = Date.parse(iso);
-  return Number.isNaN(t) ? "" : new Date(t).toISOString().replace("T", " ").slice(0, 19) + " UTC";
+  return Number.isNaN(t) ? "" : dayFirst(new Date(t).toISOString().replace("T", " ").slice(0, 19)) + " UTC";
 }
+
+/** Text with every date in it, 2026-11-04 as the engine writes it, turned into 04/11/26. */
+export const dayFirst = (text) => (text ?? "").replace(/(?<![\w/-])\d{2}(\d{2})-(\d{2})-(\d{2})(?![\w/-])/g, "$3/$2/$1");
+/** A moment in this computer's time zone, "04/11/26, 09:15". */
+export const stamp = (ms) => { const d = new Date(ms); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${pad(d.getFullYear() % 100)}, ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
 // Puts a stored ISO string back into the inputs, adding an offset option if needed.
 export function fromIso(iso, input, select) {

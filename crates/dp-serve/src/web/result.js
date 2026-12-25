@@ -1,5 +1,6 @@
 // The panel for one finished recording. Only status "found" is ever shown as an answer.
 import { h, copy, save } from "./dom.js";
+import { dayFirst } from "./when.js";
 import { clock } from "./timeline.js";
 import { truthText } from "./record.js";
 import { tabsOf, tabBar, values, searched } from "./possible.js";
@@ -107,7 +108,7 @@ function details(r) {
   const row = (k, v) => v && [h("dt", {}, k), h("dd", {}, v)];
   if (r.events_found == null) return null;
   return h("details", {}, h("summary", {}, "Search details"), h("dl", {},
-    row("Recording started", r.clock?.start_utc), row("Searched around", r.area && `${r.area.label}, ${metresText(r.area.radius_km * 1000)} radius`),
+    row("Recording started", dayFirst(r.clock?.start_utc)), row("Searched around", r.area && `${r.area.label}, ${metresText(r.area.radius_km * 1000)} radius`),
     row("Passes heard", `${r.events_found}, ${r.events_used} used`), row("Flights compared", String(r.tracks_considered)), row("Spots tested", r.cells_scored?.toLocaleString()),
     row("Engine", r.engine && (r.engine === "geodoppler" ? "Geodoppler method" : "Standard")),
     row("Flight data", r.flights && `${r.flights.provider}, ${r.flights.source === "area" ? "only flights near the place" : "every flight that day"}${r.flights.no_track ? `. ${r.flights.no_track} aircraft that may have been near have no track in it, so they can't be found` : ""}`),
@@ -162,7 +163,7 @@ export function resultPanel(cur, on, chosen) {
         cur.distance && h("p", { className: "truth" }, truthText(truth, cur.distance(at), true))),
       spots(r, on), aircraft(r, on),
       h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)),
-      r.days && h("section", {}, h("h2", {}, "When"), h("p", {}, `It fits best if the recording started ${r.clock?.start_utc}.`)), searched(r.days),
+      r.days && h("section", {}, h("h2", {}, "When"), h("p", {}, `It fits best if the recording started ${dayFirst(r.clock?.start_utc)}.`)), searched(r.days),
       !r.days && off != null && Math.abs(off) > 1 && h("section", {}, h("h2", {}, "Clock"), h("p", {}, `The recording fits best if it started ${secondsText(off)} ${off < 0 ? "earlier" : "later"} than the time given.`)));
   } else {
     const reasons = r?.reasons?.length ? r.reasons : [{ code: "", message: r?.message || job?.outcome?.message }];
