@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::fs::{File, TryLockError};
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,7 +24,6 @@ use super::LocateRequest;
 use crate::adsb::heatmap::{self, Bbox};
 use crate::adsb::partial::{Layout, OverBudget, RangeRead, parallel, read_traces};
 use crate::adsb::{IngestOptions, TrackQuery, ingest_day, load_tracks};
-use crate::adsb::trace::parse_trace;
 use crate::dem::geoid_undulation;
 use crate::geo::Geodetic;
 use crate::track::Track;
@@ -100,8 +100,9 @@ impl Flights {
         dates_between(window.0, window.1).iter().map(|d| Pool::open(&self.cache, d).absent(b, window).len()).sum()
     }
 
-    pub fn tracks(&self, q: &TrackQuery) -> Result<Vec<Track>> {
-        let _held = self.bbox.map(|_| hold(&self.cache, false, &|| ())).transpose()?;
+    pub fn tracks(&self, q: &TrackQuery, ui: &dyn Ui) -> Result<Vec<Track>> {
+        let waiting = || ui.info("Waiting for another search to finish storing flights...");
+        let _held = self.bbox.map(|_| hold(&self.cache, false, &waiting)).transpose()?;
         load_tracks(&self.store, q)
     }
 }
@@ -204,16 +205,23 @@ pub fn nearby(req: &LocateRequest, hours: f64, ui: &dyn Ui) -> Result<(Nearby, (
     let (dem, _) = terrain(&LocateRequest { offline: true, ..req.clone() }, &cache, &area, ui)?;
     let h_ell_m = dem.and_then(|d| d.height_ellipsoid_latlon(area.lat, area.lon)).unwrap_or(sea);
     let ground = Geodetic { lat_deg: area.lat, lon_deg: area.lon, h_ell_m };
-    Ok((Nearby { area, ground, info: f.info.clone(), tracks: f.tracks(&q)? }, window))
+    Ok((Nearby { area, ground, info: f.info.clone(), tracks: f.tracks(&q, ui)? }, window))
 }
 
 /// Keeps other searches from changing the area store while this one reads it, or from using it while this one
-/// changes it. Several can read at once. Freed when the file is closed, also after a crash.
-fn hold(cache: &Cache, change: bool, waiting: &dyn Fn()) -> Result<File> {
+/// changes it. Several can read at once. Freed when the file is closed, also after a crash. `None` when reading a
+/// cache that nobody here can write to.
+fn hold(cache: &Cache, change: bool, waiting: &dyn Fn()) -> Result<Option<File>> {
     let root = area_root(cache);
     let path = root.join("lock");
     let open = || File::options().create(true).append(true).open(&path);
-    let f = std::fs::create_dir_all(&root).and_then(|()| open()).with_context(|| format!("opening {}", path.display()))?;
+    let f = match std::fs::create_dir_all(&root).and_then(|()| open()) {
+        Err(e) if !change && matches!(e.kind(), ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem) => match File::open(&path) {
+            Ok(f) => f,
+            Err(_) => return Ok(None),
+        },
+        f => f.with_context(|| format!("opening {}", path.display()))?,
+    };
     let free = if change { f.try_lock() } else { f.try_lock_shared() };
     if matches!(free, Err(TryLockError::WouldBlock)) {
         waiting();
@@ -221,7 +229,7 @@ fn hold(cache: &Cache, change: bool, waiting: &dyn Fn()) -> Result<File> {
     if free.is_err() {
         if change { f.lock() } else { f.lock_shared() }.with_context(|| format!("locking {}", path.display()))?;
     }
-    Ok(f)
+    Ok(Some(f))
 }
 
 fn area_root(cache: &Cache) -> PathBuf {
@@ -321,10 +329,18 @@ impl Pool {
         names.filter(|e| e.path().extension().is_some_and(|x| x == "json")).count()
     }
 
-    /// Whether the trace of `id` is there and readable.
+    /// Whether the whole trace of `id` is there. Its ends tell: reading thousands of them through would take minutes.
     fn has(&self, id: u32) -> bool {
         let path = self.traces().join(format!("trace_full_{}.json", crate::adsb::model::format_icao(id)));
-        std::fs::read(path).is_ok_and(|b| parse_trace(&b).is_ok())
+        let whole = || -> std::io::Result<bool> {
+            let mut f = File::open(path)?;
+            let (mut first, mut last) = ([0; 1], Vec::new());
+            f.read_exact(&mut first)?;
+            f.seek(SeekFrom::Start(f.metadata()?.len().saturating_sub(8)))?;
+            f.read_to_end(&mut last)?;
+            Ok(first == *b"{" && last.trim_ascii_end().ends_with(b"}"))
+        };
+        whole().unwrap_or(false)
     }
 
     fn layout(&self, of: &str) -> Option<Layout> {
@@ -635,6 +651,8 @@ mod tests {
         std::fs::remove_file(trace(1)).unwrap();
         assert_eq!(known(), 0, "a trace is gone");
         assert!(p.has(2) && !p.has(1));
+        std::fs::write(trace(2), "{\"icao\":\"000002\",\"trace\":[]}\n").unwrap();
+        assert!(p.has(2), "the archive's own files end with a new line");
         std::fs::write(trace(2), "{\"icao\":").unwrap();
         assert!(!p.has(2), "damaged");
         let l = p.keep_layout("a 1 x", Layout { size: 7, ..Layout::default() }).unwrap();
@@ -694,6 +712,15 @@ mod tests {
             drop(reading);
             change.join().unwrap();
         });
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_cache_that_cannot_be_written_can_still_be_read() {
+        // Not even root can make a folder here.
+        let cache = Cache { root: "/sys/dopplerprint".into() };
+        assert!(hold(&cache, false, &|| ()).unwrap().is_none());
+        assert!(hold(&cache, true, &|| ()).is_err());
     }
 
     /// The chance check's times are fetched even when an earlier search already covers the recording's own.
