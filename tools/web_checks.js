@@ -188,6 +188,20 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "An unknown date: a disk without room is named, and asked about again once some was made"(b, base) {
+    let free = 1, sent = 0; const j = job("inconclusive", { files: {} });
+    const p = await open(b, base, { "POST /api/jobs": () => { sent++; return { status: 202, json: j }; }, [`GET /api/jobs/${ID}`]: j,
+      "POST /api/estimate": () => ({ days: 7, windows: 7, checkable: true, download_gb: 3, disk_gb: 7, used_gb: 2, limit_gb: 20, free_gb: free, search_s: [60, 600], device: "cpu" }) });
+    await go(p, base, "new");
+    await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    await setStart(p, "2026-10-30T09:24"); await p.selectOption("#days", "7");
+    await p.waitForFunction(() => /Only 1\.0 GB are free/.test(document.querySelector("#scope-text").textContent));
+    await p.click("#submit"); assert.match(await p.textContent("#form-error"), /doesn't have room/); assert.equal(sent, 0);
+    free = 50; await p.click("#submit"); await p.waitForFunction(() => !/are free/.test(document.querySelector("#scope-text").textContent) && /downloads about/.test(document.querySelector("#scope-text").textContent));
+    await p.click("#submit"); await p.waitForSelector('h1:has-text("Can\'t tell")'); assert.equal(sent, 1);
+    assert.deepEqual(p.problems, []);
+  },
+
   async "An unknown date: any time of day needs the date, days to come are named, and a failed estimate doesn't block"(b, base) {
     let est = { days: 2, windows: 2, future_from_utc: "2026-11-01 13:10:00 UTC", checkable: true, download_gb: 0, disk_gb: 0, used_gb: 2, limit_gb: 20, search_s: [60, 600], device: "cpu" }, sent = 0, slow = 0; const j = job("inconclusive", { files: {} });
     const p = await open(b, base, { "POST /api/estimate": async () => { await sleep(slow); return est; }, "POST /api/jobs": () => { sent++; return { status: 202, json: j }; }, [`GET /api/jobs/${ID}`]: j });

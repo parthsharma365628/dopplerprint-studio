@@ -8,12 +8,19 @@ pub enum UploadError {
     TooLarge,
     NotAudio,
     Empty,
+    /// The recording stopped coming.
+    CutOff,
+    DiskFull,
     Io(io::Error),
 }
 
 impl From<io::Error> for UploadError {
     fn from(e: io::Error) -> Self {
-        UploadError::Io(e)
+        match e.kind() {
+            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => UploadError::DiskFull,
+            io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted | io::ErrorKind::TimedOut => UploadError::CutOff,
+            _ => UploadError::Io(e),
+        }
     }
 }
 
@@ -28,7 +35,16 @@ pub fn sniff(head: &[u8]) -> Option<&'static str> {
         Some("ogg")
     } else if at(0, b"ID3") {
         Some("mp3")
-    } else if at(4, b"ftyp") {
+    } else if (at(0, b"RF64") || at(0, b"BW64")) && at(8, b"WAVE") {
+        Some("wav")
+    } else if at(0, b"FORM") && (at(8, b"AIFF") || at(8, b"AIFC")) {
+        Some("aiff")
+    } else if at(0, b"caff") {
+        Some("caf")
+    } else if at(0, &[0x1A, 0x45, 0xDF, 0xA3]) {
+        Some("webm")
+    // Some cameras and editors put padding before the box that names the format.
+    } else if [b"ftyp", b"wide", b"free", b"skip", b"styp"].iter().any(|b| at(4, *b)) {
         Some("m4a")
     } else if head.len() >= 2 && head[0] == 0xFF && head[1] & 0xF6 == 0xF0 {
         Some("aac")
@@ -109,6 +125,10 @@ mod tests {
         assert_eq!(sniff(&[0xFF, 0xFB, 0x90, 0x64]), Some("mp3"));
         assert_eq!(sniff(&[0xFF, 0xF1, 0x50, 0x80]), Some("aac"));
         assert_eq!(sniff(b"\0\0\0\x20ftypM4A "), Some("m4a"));
+        assert_eq!(sniff(b"\0\0\0\x08wide\0\0\0\0"), Some("m4a"));
+        assert_eq!(sniff(b"\x1A\x45\xDF\xA3\x01\0\0\0"), Some("webm"));
+        assert_eq!(sniff(b"FORM\0\0\0\0AIFF"), Some("aiff"));
+        assert_eq!(sniff(b"RF64\xFF\xFF\xFF\xFFWAVE"), Some("wav"));
         assert_eq!(sniff(b"<html><body>"), None);
         assert_eq!(sniff(b"PK\x03\x04"), None);
     }
