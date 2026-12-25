@@ -170,6 +170,14 @@ fn damaged_spots_become_silence_of_the_same_length() {
     let (a, info) = decode_bytes("spots.aac", &b).unwrap();
     assert!(info.skipped_packets > 0, "nothing was damaged, so this shows nothing");
     assert!((a.duration_s() - whole).abs() < 0.01, "{} s of {whole}", a.duration_s());
+    // From the first one on, when there is no good one yet to go by.
+    let mut b = fixture("tone250.aac");
+    for &i in &frames[..3] {
+        b[i + 7..i + 20].fill(0xB7);
+    }
+    let (a, info) = decode_bytes("start.aac", &b).unwrap();
+    assert!(info.skipped_packets > 0);
+    assert!((a.duration_s() - whole).abs() < 0.01, "{} s of {whole}", a.duration_s());
     // Damaged throughout.
     for &i in &frames {
         b[i + 7..(i + 20).min(fixture("tone250.aac").len())].fill(0xB7);

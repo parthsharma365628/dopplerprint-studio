@@ -281,6 +281,7 @@ fn decode_mixed(path: &Path, f_max: Option<f64>, mix: &mut Mix) -> anyhow::Resul
     let mut out = Vec::with_capacity(cap);
     let mut mono = Vec::new();
     let mut damage = Damage::default();
+    let mut gaps = Gaps::default();
     loop {
         // The readers stop with a panic on some files that were cut short. What came before is good.
         let packet = match guarded(|| Ok(reader.next_packet())) {
@@ -302,10 +303,12 @@ fn decode_mixed(path: &Path, f_max: Option<f64>, mix: &mut Mix) -> anyhow::Resul
         if packet.track_id() != tid {
             continue;
         }
-        let usual = mono.len();
         mono.clear();
         match guarded(|| decoder.decode_mono(&packet, sr, mix, &mut mono)) {
-            Ok(Decoded::Ok) => damage.passed(),
+            Ok(Decoded::Ok) => {
+                damage.passed();
+                gaps.heard(packet.dur(), &mut mono);
+            }
             bad => {
                 let why = match bad {
                     Ok(Decoded::Skipped(e)) | Err(e) => e,
@@ -317,7 +320,7 @@ fn decode_mixed(path: &Path, f_max: Option<f64>, mix: &mut Mix) -> anyhow::Resul
                 }
                 // As much silence, or every pass after it would seem to come too early.
                 mono.clear();
-                mono.resize(usual, 0.0);
+                gaps.lost(packet.dur(), &mut mono);
             }
         }
         // A damaged file of plain numbers can hold some that are no sound. One would drown all the rest.
@@ -350,6 +353,43 @@ pub(super) const LOUDEST: f32 = 1e7;
 
 /// Most damaged packets in a row that are read past: some two seconds of AAC.
 const MOST_LOST: usize = 100;
+
+/// How much silence stands in for a damaged packet. The container says how long each packet lasts, but not always in samples,
+/// so packets that could be decoded are the measure.
+#[derive(Default)]
+struct Gaps {
+    /// Length in the container's units and in samples of the last packet with sound.
+    known: Option<(u64, usize)>,
+    /// Lengths of the damaged packets before the first good one.
+    waiting: Vec<u64>,
+}
+
+impl Gaps {
+    /// No packet is this many times as long as another in the same recording. More is damage too.
+    const MOST: u64 = 64;
+
+    fn samples((of, n): (u64, usize), dur: u64) -> usize {
+        if of == 0 || dur == 0 || dur / of > Self::MOST { n } else { (n as u64 * dur / of) as usize }
+    }
+
+    fn lost(&mut self, dur: u64, mono: &mut Vec<f32>) {
+        match self.known {
+            Some(k) => mono.resize(Self::samples(k, dur), 0.0),
+            None => self.waiting.push(dur),
+        }
+    }
+
+    fn heard(&mut self, dur: u64, mono: &mut Vec<f32>) {
+        // The first packet of Vorbis gives no sound.
+        if mono.is_empty() {
+            return;
+        }
+        let k = (dur, mono.len());
+        self.known = Some(k);
+        let before = self.waiting.drain(..).map(|d| Self::samples(k, d)).sum();
+        mono.splice(0..0, std::iter::repeat_n(0.0, before));
+    }
+}
 
 /// How much of a recording could be decoded.
 #[derive(Default)]
@@ -391,6 +431,22 @@ fn guarded<T>(f: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn silence_lasts_as_long_as_the_packet_it_stands_for() {
+        let (mut g, mut v) = (Gaps::default(), Vec::new());
+        g.lost(20, &mut v);
+        g.lost(0, &mut v);
+        assert!(v.is_empty());
+        v = vec![1.0; 960];
+        g.heard(20, &mut v);
+        assert_eq!((v.len(), v[1919], v[1920]), (3 * 960, 0.0, 1.0));
+        for (dur, n) in [(60, 2880), (10, 480), (0, 960), (u64::MAX, 960)] {
+            v.clear();
+            g.lost(dur, &mut v);
+            assert_eq!(v.len(), n);
+        }
+    }
 
     fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
         [&(body.len() as u32 + 8).to_be_bytes()[..], kind, body].concat()
