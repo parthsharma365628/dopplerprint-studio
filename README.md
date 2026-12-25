@@ -118,6 +118,7 @@ It can also:
 
 - **Fix the curves:** leave out, move or redraw a pitch curve, then search again.
 - **Try a spot:** drag a pin and compare the pitch heard there with your recording.
+- **Combine recordings:** search several recordings from one spot as one. A second plane can rule out the mirror spot ([what was measured](docs/research/recordings_together_2026-12-26.md)).
 - **Check a claim:** ask whether a recording fits the place someone says it was made.
 - **Get a second opinion:** search again with a separate method, or compare with another program's answer.
 - **Record here:** record with the computer's microphone, and see if a plane is about to pass.

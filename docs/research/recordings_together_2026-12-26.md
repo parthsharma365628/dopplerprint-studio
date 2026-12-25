@@ -5,7 +5,13 @@ one on the other side of the flight path. Does a second recording from the same 
 
 ## Answer
 
-@@ANSWER@@
+Yes, on the one site where it could be tested. With exact start times (10 s) and a place known to 4 km:
+
+- **Two recordings**: 10 of 10 pairs were found, half of them within 0.22 km. The first recording alone was found 9 times of 10, half within 0.35 km.
+- **Three recordings**: 6 of 6 were found, all within 120 m.
+- **No wrong start time gave an answer**: 0 of 16 when every recording claimed the wrong time.
+- **One wrong start time among them**: 14 answers of 16, all with the true spot in the 90% area, the farthest 1.4 km off. The recording with the wrong
+  time was left out 14 times of 16. Once it counted beside a right one, and once it pushed the first recording out, which gave no answer.
 
 ## How it works
 
@@ -35,15 +41,31 @@ the radius away) and a start time off by up to half the tolerance:
 
 Setup "tight" is a start time known to 10 s and a place known to 4 km; "minute" is 60 s and 5 km.
 
-@@TABLE@@
+Setup "tight". Distances are from the true spot, over the answers given.
+
+| Recordings | Arm | Groups | Answers | Within 300 m | Median | Farthest | True spot in the 90% area | Can't tell |
+|---|---|---|---|---|---|---|---|---|
+| 1 | alone | 10 | 9 | 4 | 0.35 km | 1.00 km | 9 of 9 | 1 |
+| 2 | right | 10 | 10 | 7 | 0.22 km | 0.85 km | 10 of 10 | 0 |
+| 2 | one | 10 | 8 | 3 | 0.44 km | 1.00 km | 8 of 8 | 2 |
+| 2 | wrong | 10 | 0 | | | | | 10 |
+| 3 | right | 6 | 6 | 6 | 0.05 km | 0.12 km | 6 of 6 | 0 |
+| 3 | one | 6 | 6 | 5 | 0.14 km | 1.40 km | 6 of 6 | 0 |
+| 3 | wrong | 6 | 0 | | | | | 6 |
+
+The mirror spot was ruled out in 6 of 10 pairs and 5 of 6 groups of three with right times, and never for a recording alone. The true spot was in the
+90% area every time, so the right side was kept.
+
+The "minute" setup has not been measured yet.
 
 ## Limits
 
 - **All clips come from one spot**, and the groups share clips. This is one site measured often, not many sites.
 - The standard engine was tuned on part of these clips before ([which](turning_flights_2026-12-24.md)). The joint search has no numbers
   of its own that were tuned on them.
-- @@BACK@@
+- A wrong recording can count by luck. In a pair with a wrong time it counted twice in 10, and one of those said the mirror spot was ruled out
+  because of it (the answer was 0.49 km off and on the right side). `recordings` lists what counted, so a surprising one can be taken out.
 - A true recording can be left out too, when its own evidence is weak. The answer is then that of the rest.
-- It takes a few times as long as one search: a median of @@TIME@@ on 4 busy cores.
+- It takes a few times as long as one search: a median of 205 s for two and 243 s for three, against 74 s for one, on 4 busy cores.
 - The recordings have to come from exactly the same spot. Two places 200 m apart were not tested.
 - `echolocate` has the same idea in its `fuse-site` step ([note](similar_projects_2026-11-05.md)). No code was taken: it works on that program's scores.
