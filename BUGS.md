@@ -1129,6 +1129,10 @@ The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight dat
   fetch-or-not; thousands of pooled aircraft re-parsed on each area fetch.
 - Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `2d6e383`. Only the first and last bytes are read. Files are written whole or not at all, so this finds the damaged ones.
   Proof: `a_pool_with_files_missing_is_not_trusted`.
+- Update 2026-12-25 05:50 IST (Claude, flight data): the fix in `2d6e383` was itself wrong and was on main from 05:21 IST. It looked for `{` and `}`, but
+  the archive's traces are gzip, so every stored one counted as damaged and was downloaded again when the area or time grew. Answers were not
+  affected. The check now knows gzip by its start and by the unpacked size at its end.
+  Proof: `a_pool_with_files_missing_is_not_trusted` with gzip, whole and cut short, and `real_traces_are_recognised` on 1,600 downloaded traces.
 
 ### BUG-20261225-71 (P3, PR #14) — Reader lock requires write access
 
