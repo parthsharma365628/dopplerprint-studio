@@ -90,6 +90,20 @@ const CHECKS = {
     }
   },
 
+  async "Advice before sharing fits the verdict and never repeats the place"(b, base) {
+    const d = sample("one-pass"), advice = async (status, r) => {
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job(status), ...files({ ...d, result: { ...d.result, ...r } }) });
+      await go(p, base, `job-${ID}`); await p.click("#sharing summary");
+      const t = await p.textContent("#sharing"); assert.deepEqual(p.problems, []); await p.close();
+      assert.doesNotMatch(t, /-?\d+\.\d{3}/, "no coordinates"); return t;
+    };
+    const none = { status: "inconclusive", location: null, posterior: null };
+    assert.match(await advice("found", {}), /gives its place away.*about.*without its sound/s);
+    assert.match(await advice("inconclusive", { ...none, events_found: 2 }), /doesn't make it safe.*without its sound/s);
+    const quiet = await advice("inconclusive", { ...none, events_found: 0 });
+    assert.match(quiet, /No aircraft was heard.*can be missed/); assert.doesNotMatch(quiet, /without its sound/);
+  },
+
   async "BUG-02 the wrong-hour example says how far the search got"(b, base) {
     const p = await open(b, base);
     await go(p, base, "example-wrong-hour");
@@ -135,6 +149,44 @@ const CHECKS = {
     assert.match(await p.innerText("#flights-hint"), /0\.1 to 0\.6 GB/);
     await p.fill("#near", "");
     assert.match(await p.innerText("#flights-hint"), /whole country/);
+  },
+
+  async "the engine choice explains itself, needs a place for the second engine, and is sent"(b, base) {
+    const again = job("needs_input", { form: { start: null, tolerance_s: null, near: "40.4246, -83.2120", radius_km: null, engine: "geodoppler" }, files: {} });
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: again });
+    await go(p, base, `again-${ID}`);
+    await p.waitForFunction(() => document.querySelector("#method")?.value === "geodoppler");
+    await p.click("text=Advanced");
+    assert.match(await p.innerText("#method-hint"), /no 90% area/);
+    await p.fill("#near", "");
+    assert.match(await p.innerText("#method-hint"), /needs a place/);
+    await p.fill("#near", "40.4246, -83.2120");
+    const [sent] = await Promise.all([p.waitForRequest((r) => r.method() === "POST" && /\/api\/jobs/.test(r.url())), p.click("#submit")]);
+    assert.match(sent.postData() || "", /"engine":"geodoppler"/);
+    await p.selectOption("#method", "");
+    assert.match(await p.innerText("#method-hint"), /double-check/);
+  },
+
+  async "a flight log says what it holds, needs a place, is sent, and comes back when searching again"(b, base) {
+    const log = { id: "aaaaaaaaaaaa-000001", name: "mine.gpx" }, form = { start: null, tolerance_s: null, near: "40.4246, -83.2120", radius_km: null, engine: "geodoppler", logs: [log] };
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("needs_input", { form, files: {} }),
+      "POST /api/logs": (q) => (/bad/.test(q.headers()["x-filename"]) ? { status: 422, contentType: "application/json", body: '{"error":"the flight log can\'t be used: <b>no times</b>."}' } : { ...log, id: "aaaaaaaaaaaa-000002", holds: { aircraft: "N1<i>", from: 1788873325, to: 1788875125, positions: 1800 } }) });
+    await go(p, base, `again-${ID}`);
+    await p.waitForFunction(() => document.querySelector("#logs li"));
+    assert.match(await p.innerText("#logs"), /mine\.gpx/);
+    const put = (name) => p.setInputFiles("#log", { name, mimeType: "text/plain", buffer: Buffer.from("x") });
+    await put("mine.gpx");
+    await p.waitForFunction(() => document.querySelectorAll("#logs li").length === 2);
+    assert.match(await p.innerText("#logs"), /N1<i>, 2026-09-08 13:15 to 13:45 UTC, 1,800 positions/);
+    await put("bad.gpx");
+    await p.waitForFunction(() => /no times/.test(document.querySelector("#log-hint").textContent));
+    assert.match(await p.innerText("#log-hint"), /bad\.gpx: .*<b>no times/);
+    await p.click("#logs li button");
+    await p.fill("#near", "");
+    assert.match(await p.innerText("#log-hint"), /needs a place/);
+    await p.fill("#near", "40.4246, -83.2120");
+    const [sent] = await Promise.all([p.waitForRequest((r) => r.method() === "POST" && /\/api\/jobs/.test(r.url())), p.click("#submit")]);
+    assert.deepEqual(JSON.parse(sent.postData()).logs, [{ id: "aaaaaaaaaaaa-000002", name: "mine.gpx" }]);
   },
 
   async "curves can be opened when a search failed or still needs something"(b, base) {
@@ -403,12 +455,14 @@ const CHECKS = {
       const kept = {
         island: [tile((x, y) => wildAt(x, y, box(x, y, 10, 10, 10, 5) ? 800 : 0)), 29],
         canyon: [tile((x, y) => wildAt(x, y, box(x, y, 10, 10, 10, 5) ? 700 : 2000)), 29],
+        lake: [tile((x, y) => wildAt(x, y, y < 5 ? 0 : 1000)), 29],
+        shore: [tile((x, y) => (x === 30 && y === 2 ? 32767 : y < 5 ? 0 : 1000)), 29],
         peak: [tile((x, y) => Math.max(0, 1080 - 154 * Math.hypot(x - 30, y - 30))), 115],
         butte: [tile((x, y) => (box(x, y, 30, 30, 3, 3) ? 1800 : 1500)), 115],
       };
       return { flat: [mend(flat, N, 29) > 0, ...range(flat)], cliff: [mend(cliff, N, 29), ...range(cliff)], ...Object.fromEntries(Object.entries(kept).map(([k, [d, px]]) => { mend(d, N, px); return [k, range(d)]; })) };
     });
-    assert.deepEqual(r, { flat: [true, 280, 280], cliff: [0, 300, 1200], island: [0, 800], canyon: [700, 2000], peak: [0, 1080], butte: [1500, 1800] });
+    assert.deepEqual(r, { flat: [true, 280, 280], cliff: [0, 300, 1200], island: [0, 800], canyon: [700, 2000], lake: [0, 1000], shore: [0, 1000], peak: [0, 1080], butte: [1500, 1800] });
   },
 
   async "Save: a picture and a film come out with something in them"(b, base) {
@@ -475,6 +529,40 @@ const CHECKS = {
     await go(q, base, "new"); assert.ok(await q.isDisabled("#rec")); assert.match(await q.textContent("#rec-note"), /its own app/);
   },
 
+  async "BUG-20261225-43 a map that never rested still finds the ground later"(b, base) {
+    const d = sample("one-pass"), p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d) }, { outside: { "s3.amazonaws.com": () => ground(300) } });
+    await go(p, base, `job-${ID}`); await p.waitForFunction(() => globalThis.dopplerprint.map.landed, null, { timeout: 60000 });
+    // As it stands once the retries have run out.
+    await p.evaluate(() => { const { map } = globalThis.dopplerprint; clearTimeout(map.landing); map.landed = false; map.map.panBy([4, 0], { duration: 200 }); });
+    await p.waitForFunction(() => globalThis.dopplerprint.map.landed, null, { timeout: 60000 }); assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261225-45 to 47 other searches, late answers and engine only"(b, base) {
+    const src = "0123456789ab-000001", at = (lat) => ({ status: "found", summary: { best: { lat, lon: -83.2 } } }), mine = { ...job("inconclusive"), source: src, attempt: 3 };
+    const rest = [{ ...job("found"), id: src, source: src, attempt: 1, outcome: at(40.4) }, { ...job("found"), id: "0123456789ab-000002", source: src, attempt: 2, outcome: at(40.5) }], filler = Array.from({ length: 200 }, (_, i) => ({ ...job("found"), id: `ffffffffffff-${String(999 - i).padStart(6, "0")}`, source: "x", outcome: at(41) }));
+    let hold = null;
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: mine, ...files(sample("wrong-hour")), "GET /api/jobs": async (q) => { await hold; return new URL(q.url()).searchParams.has("before") ? { jobs: rest.toReversed(), total: 202 } : { jobs: filler, total: 202 }; } });
+    await go(p, base, `job-${ID}`); await p.waitForSelector("#others", { timeout: 5000 }).catch(async () => { throw new Error(`${p.problems} ${await p.textContent("#panel")}`); }); assert.match(await p.textContent("#others"), /different places/); assert.equal(await p.$$eval("#others li", (x) => x.length), 2);
+    assert.ok(await p.isHidden("#only"), "nothing was matched, so there is no engine note to follow");
+    let release; hold = new Promise((r) => { release = r; });
+    await p.goto(`${base}#new`); await p.goto(`${base}#job-${ID}`); await p.waitForSelector('h1:has-text("Can\'t tell")'); await p.goto(`${base}#new`); await p.waitForSelector("#submit"); release(); await sleep(400);
+    assert.ok(await p.isVisible("#submit")); await p.evaluate(async () => { (await import("./prefs.js")).prefs.set("units", "us"); }); await sleep(200); assert.ok(await p.isVisible("#submit")); assert.deepEqual(p.problems, []);
+  },
+
+  async "FEAT-20261225-02 a plane about to pass is announced, and looking stops when told"(b, base) {
+    let asked = 0, reply = { area: { label: "Marion, OH" }, planes: [{ icao24: "a", name: "N1<b>", type_code: "C172", engine: "piston", in_s: 78, distance_m: 800, altitude_m: 600 }, { icao24: "b", name: null, type_code: null, engine: "helicopter", in_s: 250, distance_m: 2000, altitude_m: 300 }] };
+    const p = await open(b, base, { "POST /api/overhead": () => { asked++; return reply; } });
+    await go(p, base, "new"); await p.click("#coming"); assert.match(await p.textContent("#coming-note"), /where you are first/); assert.equal(asked, 0, "asked without a place");
+    await p.fill("#near", "40.58, -83.13"); await p.click("#coming"); await p.waitForFunction(() => document.querySelectorAll("#coming-list li").length === 2);
+    const [a, c] = await p.$$eval("#coming-list li", (x) => x.map((y) => y.textContent));
+    assert.match(a, /N1<b>, propeller plane \(C172\), should pass about 800 m away in 1:1\d/); assert.match(c, /without a name, helicopter, may pass/);
+    await p.waitForFunction(() => /^Record now/.test(document.querySelector("#coming-list li").textContent), null, { timeout: 8000 });
+    reply = { status: 422, contentType: "application/json", body: '{"error":"asking adsb.lol which planes are flying now: no answer"}' };
+    await p.click("#coming"); assert.equal(await p.$$eval("#coming-list li", (x) => x.length), 0); assert.equal(asked, 1);
+    await p.click("#coming"); await p.waitForFunction(() => /no answer/.test(document.querySelector("#coming-note").textContent)); assert.equal(await p.textContent("#coming"), "Is a plane coming?");
+    assert.deepEqual(p.problems, []);
+  },
+
   async "Older recordings can be loaded and searched"(b, base) {
     const one = (i) => ({ ...job("found"), id: `aaaaaaaaaaaa-${String(999 - i).padStart(6, "0")}`, file_name: `walk ${i}.wav`, outcome: { status: "found", summary: { best: { lat: 40 + i / 1000, lon: -83 } } } }), all = Array.from({ length: 250 }, (_, i) => one(i)), asked = [];
     const p = await open(b, base, { "GET /api/jobs": (q) => { const last = new URL(q.url()).searchParams.get("before"); asked.push(last); const from = last ? all.findIndex((j) => j.id === last) + 1 : 0; return { jobs: all.slice(from, from + 200), total: 250 }; } });
@@ -482,6 +570,38 @@ const CHECKS = {
     await p.click("#older"); await p.waitForFunction(() => !document.querySelector("#older"));
     assert.equal(await p.inputValue("#find"), "249"); assert.deepEqual(await p.$$eval(".jobs strong", (x) => x.map((y) => y.textContent)), ["walk 249.wav"]);
     assert.deepEqual(asked, [null, all[199].id]); assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261225-59 a recorder that can't start lets go of the microphone"(b, base) {
+    for (const broken of ["MediaRecorder", "AudioContext"]) {
+      const p = await open(b, base, {}, { permissions: ["microphone"] });
+      await p.addInitScript((name) => {
+        const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async (c) => (globalThis.mic = await get(c));
+        const old = globalThis[name]; globalThis[name] = class { static isTypeSupported(t) { return old.isTypeSupported?.(t); } constructor() { throw new DOMException("no", "NotSupportedError"); } };
+      }, broken);
+      await go(p, base, "new"); await p.click("#rec"); await p.waitForFunction(() => /couldn't record/.test(document.querySelector("#rec-note").textContent));
+      assert.deepEqual(await p.evaluate(() => globalThis.mic.getTracks().map((t) => t.readyState)), ["ended"], broken);
+      assert.ok(await p.isEnabled("#rec")); assert.deepEqual(p.problems, []); await p.close();
+    }
+  },
+
+  // The first request only asks whether the service can be reached.
+  async "BUG-20261225-60 ground tiles that failed are asked for again, so land at 0 m is found"(b, base) {
+    let failed = 0;
+    const seen = new Set(), d = sample("one-pass");
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d) }, { outside: { "s3.amazonaws.com": (u) => { const again = seen.has(u.pathname); seen.add(u.pathname); if (again || seen.size === 1) return ground(0); failed++; return { status: 503, headers: { "Access-Control-Allow-Origin": "*" }, body: "" }; } } });
+    await go(p, base, `job-${ID}`); await p.waitForFunction(() => globalThis.dopplerprint.map.landed, null, { timeout: 60000 });
+    assert.ok(failed > 0); assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261225-61 loading older recordings keeps the filter, the words and the place in the list"(b, base) {
+    const all = Array.from({ length: 250 }, (_, i) => ({ ...job(i % 2 ? "found" : "inconclusive"), id: `aaaaaaaaaaaa-${String(999 - i).padStart(6, "0")}`, file_name: `walk ${i}.wav`, outcome: i % 2 ? { status: "found", summary: { best: { lat: 40, lon: -83 } } } : { status: "inconclusive" } }));
+    const p = await open(b, base, { "GET /api/jobs": (q) => { const last = new URL(q.url()).searchParams.get("before"), from = last ? all.findIndex((j) => j.id === last) + 1 : 0; return { jobs: all.slice(from, from + 100), total: 250 }; } });
+    await go(p, base, "recordings"); await p.click("[data-show=other]"); await p.fill("#find", "Walk "); await p.locator("#older").scrollIntoViewIfNeeded();
+    const top = await p.evaluate(() => document.querySelector("#panel").scrollTop); assert.ok(top > 0);
+    await p.click("#older"); await p.waitForFunction(() => document.querySelectorAll(".jobs li").length === 100);
+    assert.deepEqual(await p.evaluate(() => [document.querySelector("[data-show=other]").getAttribute("aria-pressed"), document.querySelector("#find").value, Math.abs(document.querySelector("#panel").scrollTop), document.activeElement.id]), ["true", "Walk ", top, "older"]);
+    assert.deepEqual(p.problems, []);
   },
 
   async "The guided look goes from a found example to one that can't be told"(b, base) {
@@ -515,6 +635,38 @@ const CHECKS = {
     const rows = await p.$$eval("#others li", (x) => x.map((e) => e.innerText.replace(/\s+/g, " ")));
     assert.equal(rows.length, 2); assert.match(rows[0], /^Search 3 .*Can't tell/); assert.match(rows[1], /^Search 1 .*11(\.\d)? km from this answer/);
     assert.match(await p.textContent("#others .note"), /different places/);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "FEAT-20261225-01 another program's answer is compared, and only an answer is shown as one"(b, base) {
+    const d = sample("one-pass"), a = d.result.posterior?.answer || d.result.location;
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d) });
+    await go(p, base, `job-${ID}`); await p.waitForSelector("#compare"); await p.click("#compare summary");
+    const say = () => p.evaluate(() => document.querySelector("#compared").innerText.replace(/\s+/g, " ")), pin = () => p.locator(".pin-other").count();
+    const load = async (name, o) => { await p.evaluate(() => document.querySelector("#compared").replaceChildren()); await p.setInputFiles("#other-file", { name, mimeType: "application/json", buffer: Buffer.from(typeof o === "string" ? o : JSON.stringify(o)) }); await p.waitForFunction(() => document.querySelector("#compared").childElementCount); };
+    await load("geodoppler.json", { lat: a.lat, lon: a.lon, confidence: "high", score: 3 });
+    assert.match(await say(), /^They agree\. .*90% region/); assert.match(await say(), /isn't proof/); assert.doesNotMatch(await say(), /high/); assert.equal(await pin(), 1);
+    assert.equal(await p.inputValue("#other-name"), "geodoppler");
+    await load("far.json", { location: { latitude: a.lat + 0.2, longitude: a.lon }, radius_km: 1 });
+    assert.match(await say(), /^They disagree\. The two spots are 22 km apart/); assert.equal(await pin(), 1);
+    for (const [o, want] of [[{ status: "inconclusive", location: null, rejected: { lat: a.lat, lon: a.lon } }, /^Can't tell\. .*inconclusive/], ["not json", /coordinates as latitude/], [{ lat: null, lon: null }, /No latitude/]]) {
+      await load("x.json", o); assert.match(await say(), want); assert.equal(await pin(), 0);
+    }
+    await p.fill("#other-at", `${a.lat}, ${a.lon}`); await p.click("#compare button");
+    assert.match(await say(), /^They agree/);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "FEAT-20261225-01 the other engine is one click away, and agreement between engines is stated"(b, base) {
+    const d = sample("one-pass"), a = d.result.posterior?.answer || d.result.location;
+    const at = (lat, lon) => ({ status: "found", message: "", needs: [], summary: { best: { lat, lon }, confidence: "high" } });
+    const me = job("found", { source: "s", attempt: 1, outcome: at(a.lat, a.lon) }), two = { ...me, id: "aaaaaaaaaaaa-000001", attempt: 2, form: { ...me.form, engine: "geodoppler" }, outcome: at(a.lat + 0.002, a.lon) };
+    const p = await open(b, base, { "GET /api/jobs": { jobs: [me, two] }, [`GET /api/jobs/${ID}`]: me, ...files(d) });
+    await go(p, base, `job-${ID}`); await p.waitForSelector("#second");
+    assert.match(await p.textContent("#second"), /geodoppler engine found a spot 2\d0 m from this one/);
+    assert.match(await p.textContent("#others li"), /geodoppler engine/);
+    await p.click("#swap"); await p.waitForFunction(() => document.querySelector("#method")?.value === "geodoppler");
+    assert.ok(await p.isVisible("#method"));
     assert.deepEqual(p.problems, []);
   },
 

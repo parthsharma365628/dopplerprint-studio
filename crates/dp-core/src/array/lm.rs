@@ -43,6 +43,27 @@ pub fn inverse(a: &[f64], n: usize) -> Option<Vec<f64>> {
     Some(inv)
 }
 
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(p, q)| p * q).sum()
+}
+
+/// Columns of the forward-difference Jacobian at `x`, where the residuals are `r`.
+fn jacobian(f: &impl Fn(&[f64]) -> Vec<f64>, x: &[f64], r: &[f64]) -> Vec<Vec<f64>> {
+    const STEP: f64 = 1e-5;
+    (0..x.len())
+        .map(|k| {
+            let mut y = x.to_vec();
+            y[k] += STEP;
+            f(&y).iter().zip(r).map(|(a, b)| (a - b) / STEP).collect()
+        })
+        .collect()
+}
+
+/// JᵀJ, row-major.
+fn product(jac: &[Vec<f64>]) -> Vec<f64> {
+    jac.iter().flat_map(|a| jac.iter().map(|b| dot(a, b))).collect()
+}
+
 pub struct Fit {
     pub x: Vec<f64>,
     pub residuals: Vec<f64>,
@@ -57,22 +78,9 @@ pub fn minimise(f: impl Fn(&[f64]) -> Vec<f64>, start: Vec<f64>, iterations: usi
     let square = |r: &[f64]| r.iter().map(|v| v * v).sum::<f64>();
     let (mut x, mut r) = (start.clone(), f(&start));
     let (mut cost, mut damp) = (square(&r), 1e-3);
-    let mut normal = vec![0.0; n * n];
     for _ in 0..iterations.max(1) {
-        let mut jac = Vec::with_capacity(n);
-        for k in 0..n {
-            const STEP: f64 = 1e-5;
-            let mut y = x.clone();
-            y[k] += STEP;
-            jac.push(f(&y).iter().zip(&r).map(|(a, b)| (a - b) / STEP).collect::<Vec<_>>());
-        }
-        let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(p, q)| p * q).sum::<f64>();
-        for i in 0..n {
-            for j in 0..=i {
-                let v = dot(&jac[i], &jac[j]);
-                (normal[i * n + j], normal[j * n + i]) = (v, v);
-            }
-        }
+        let jac = jacobian(&f, &x, &r);
+        let normal = product(&jac);
         let grad: Vec<f64> = jac.iter().map(|c| -dot(c, &r)).collect();
         let mut gained = 0.0;
         for _ in 0..12 {
@@ -95,5 +103,24 @@ pub fn minimise(f: impl Fn(&[f64]) -> Vec<f64>, start: Vec<f64>, iterations: usi
             break;
         }
     }
+    let normal = product(&jacobian(&f, &x, &r));
     Fit { x, residuals: r, cost, normal }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_normal_matrix_belongs_to_the_solution() {
+        let f = |x: &[f64]| vec![x[0] * x[0] - 4.0, x[0] * x[1] - 6.0];
+        for iterations in [1, 40] {
+            let fit = minimise(f, vec![1.0, 1.0], iterations);
+            let (x, y) = (fit.x[0], fit.x[1]);
+            let want = [4.0 * x * x + y * y, x * y, x * y, x * x];
+            assert!(fit.normal.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3), "{:?} {want:?}", fit.normal);
+        }
+        let fit = minimise(f, vec![1.0, 1.0], 40);
+        assert!((fit.x[0] - 2.0).abs() < 1e-6 && (fit.x[1] - 3.0).abs() < 1e-6);
+    }
 }

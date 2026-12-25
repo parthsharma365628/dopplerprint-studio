@@ -6,6 +6,7 @@ pub mod calibration;
 pub mod catalog;
 mod drift;
 mod fixed;
+pub mod geodoppler;
 pub mod global;
 #[cfg(feature = "cuda")]
 mod gpu;

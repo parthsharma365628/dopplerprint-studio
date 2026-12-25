@@ -62,8 +62,10 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     match (method, parts.as_slice()) {
         (Method::Get, ["api", "info"]) => ok(json!({ "max_upload_bytes": ctx.max_upload, "version": env!("CARGO_PKG_VERSION") })),
-        (Method::Get, ["api", "jobs"]) => ok(library(ctx, before(req.url()))),
+        (Method::Get, ["api", "jobs"]) => ok(library(ctx, before(req.url()).as_deref())),
         (Method::Post, ["api", "jobs"]) => create(ctx, req),
+        (Method::Post, ["api", "logs"]) => flight_log(ctx, req),
+        (Method::Post, ["api", "overhead"]) => overhead(ctx, req),
         (Method::Get, ["api", "jobs", id]) => match ctx.store.load(id) {
             Some(job) => ok(view(ctx, &job)),
             None => not_found(),
@@ -110,6 +112,48 @@ fn create(ctx: &Ctx, req: &mut Request) -> Resp {
         }
     };
     enqueue(ctx, Job { source: id.clone(), attempt: 1, id, created: 0, updated: 0, file_name, audio, bytes, form, state: State::Queued, events: vec![], outcome: None })
+}
+
+/// Planes about to pass a place. A POST with JSON, so that no other site can make this one ask.
+fn overhead(ctx: &Ctx, req: &mut Request) -> Resp {
+    let body = match json_body(req) {
+        Ok(b) => serde_json::from_str::<Value>(&b).unwrap_or(Value::Null),
+        Err(r) => return r,
+    };
+    let Some(near) = body["near"].as_str().map(str::trim).filter(|n| !n.is_empty() && n.len() <= 200) else {
+        return error(400, "Say roughly where you are.");
+    };
+    match catch_unwind(AssertUnwindSafe(|| ctx.backend.overhead(near))) {
+        Ok(Ok(v)) => ok(v),
+        Ok(Err(e)) => error(422, &format!("{e:#}")),
+        Err(_) => error(500, "Looking for planes failed unexpectedly."),
+    }
+}
+
+/// Keeps a flight log and says what is in it. `X-Filename` is required, which forces a preflight like `X-Locate` does.
+fn flight_log(ctx: &Ctx, req: &mut Request) -> Resp {
+    let Some(name) = header(req, "X-Filename") else { return error(400, "Missing request details.") };
+    let mut bytes = Vec::new();
+    match req.as_reader().take(MAX_LOG + 1).read_to_end(&mut bytes) {
+        Ok(0) => return error(400, "The flight log is empty."),
+        Ok(n) if n as u64 > MAX_LOG => return error(413, "That flight log is over 50 MB. Export only the flight you need."),
+        Ok(_) => {}
+        Err(_) => return error(400, "Couldn't read the request."),
+    }
+    ctx.store.drop_unused_logs(LOG_KEPT_S);
+    let kept = ctx.store.reserve_log(display_name(&name)).and_then(|(log, path)| Ok(std::fs::write(&path, bytes).map(|()| (log, path))?));
+    let (log, path) = match kept {
+        Ok(k) => k,
+        Err(e) => return error(500, &format!("Couldn't keep the flight log: {e:#}")),
+    };
+    let read = catch_unwind(AssertUnwindSafe(|| ctx.backend.read_log(&path))).unwrap_or_else(|_| Err(anyhow::anyhow!("The flight log couldn't be read.")));
+    match read {
+        Ok(v) => ok(json!({ "id": log.id, "name": log.name, "holds": v })),
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(path.parent().unwrap_or(&path));
+            error(422, &format!("{e:#}"))
+        }
+    }
 }
 
 /// Same audio, new answers (typically after a needs-input result). Requires a JSON content type,
@@ -188,6 +232,7 @@ fn delete(ctx: &Ctx, id: &str) -> Resp {
         return respond_json(202, &json!({ "stopping": id }));
     }
     ctx.store.discard(id);
+    ctx.store.drop_unused_logs(LOG_KEPT_S);
     ok(json!({ "deleted": id }))
 }
 
@@ -215,12 +260,17 @@ fn file(ctx: &Ctx, id: &str, kind: &str) -> Resp {
     if kind == "html" { resp.with_header(h("Content-Security-Policy", "sandbox allow-scripts allow-popups")) } else { resp }
 }
 
+/// Largest flight log, and how long one that no recording uses is kept (s).
+const MAX_LOG: u64 = 50_000_000;
+const LOG_KEPT_S: u64 = 86_400;
+
 fn parse_form(raw: &str) -> Result<JobForm, String> {
     let mut f: JobForm = serde_json::from_str(raw).map_err(|_| "The request details weren't valid JSON.".to_string())?;
     let clean = |s: Option<String>, max: usize| s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(|s| s.chars().take(max).collect());
     f.start = clean(f.start, 64);
     f.near = clean(f.near, 200);
     f.flights = clean(f.flights, 16);
+    f.engine = clean(f.engine, 16);
     f.settings = f.settings.filter(|v| !v.is_null());
     f.passes = f.passes.filter(|v| !v.is_null());
     if f.tolerance_s.is_some_and(|t| !(0.0..=7.0 * 86400.0).contains(&t)) {
@@ -232,12 +282,21 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
     if f.flights.as_deref().is_some_and(|s| !["auto", "area", "day"].contains(&s)) {
         return Err("Flight data must be \"auto\", \"area\" or \"day\".".into());
     }
+    if f.engine.as_deref().is_some_and(|s| !["standard", "geodoppler"].contains(&s)) {
+        return Err("The engine must be \"standard\" or \"geodoppler\".".into());
+    }
+    if f.logs.len() > 5 {
+        return Err("At most 5 flight logs can be searched at once.".into());
+    }
+    if !f.logs.is_empty() && f.near.is_none() {
+        return Err("Your own flight log needs a place to search near.".into());
+    }
     Ok(f)
 }
 
 /// The `before` of a list request.
-fn before(url: &str) -> Option<&str> {
-    url.split_once('?')?.1.split('&').find_map(|p| p.strip_prefix("before="))
+fn before(url: &str) -> Option<String> {
+    url.split_once('?')?.1.split('&').find_map(|p| p.strip_prefix("before=")).map(percent_decode).filter(|id| !id.is_empty())
 }
 
 /// The newest recordings with only what a list shows, and how many there are in all.

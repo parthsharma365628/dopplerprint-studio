@@ -73,6 +73,18 @@ function considered(r, on) {
         : `It heard ${n(r.events_found, "possible aircraft pass", "possible aircraft passes")} and compared ${r.events_found === 1 ? "it" : "them"} with ${n(r.tracks_considered, "logged flight")}${r.cells_scored ? `, testing ${n(r.cells_scored, "spot")}` : ""}. No spot fitted well enough to become a candidate, so there is nothing to show on the map.`));
 }
 
+/** What the recording gives away about where it was made, for someone about to post it. Never repeats the place itself. */
+function sharing(r) {
+  const heard = r.events_found, found = r.status === "found", all = r.posterior?.area_km2;
+  const say = found ? `This recording gives its place away. Anyone who knows or guesses roughly when it was made could narrow it to ${all != null ? `about ${areaText(all)}` : "one spot"}, as this search did.`
+    : heard ? "Aircraft can be heard, but this search couldn't tell the place. That doesn't make it safe to post: a better start time, a rough place or another tool could still find it."
+      : "No aircraft was heard, so this method has nothing to go on. Faint ones can be missed, and other sounds, the picture or the file itself may still tell the place.";
+  return h("details", { id: "sharing" }, h("summary", {}, "Before you share this recording"), h("p", {}, say), heard > 0 && [
+    h("p", {}, "If the place should stay private:"),
+    h("ul", { className: "plain" }, ["Post it without its sound, or cut out every stretch with an aircraft. Then search the new file here to check.", "Leave out the date and time. A search needs those most.",
+      "Don't count on waiting. Flight logs are public and old ones stay available.", "Remove the details saved in the file. Phones often store the time, and sometimes the place."].map((t) => h("li", {}, t)))]);
+}
+
 function kml(name, r) {
   const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
   const [lon, lat] = answer(r);
@@ -85,25 +97,32 @@ function details(r) {
   return h("details", {}, h("summary", {}, "Search details"), h("dl", {},
     row("Recording started", r.clock?.start_utc), row("Searched around", r.area && `${r.area.label}, ${metresText(r.area.radius_km * 1000)} radius`),
     row("Passes heard", `${r.events_found}, ${r.events_used} used`), row("Flights compared", String(r.tracks_considered)), row("Spots tested", r.cells_scored?.toLocaleString()),
-    row("Flight data", r.flights && `${r.flights.provider}, ${r.flights.source === "area" ? "only flights near the place" : "every flight that day"}`),
+    row("Engine", r.engine && (r.engine === "geodoppler" ? "Geodoppler method" : "Standard")),
+    row("Flight data", r.flights && `${r.flights.provider}, ${r.flights.source === "area" ? "only flights near the place" : "every flight that day"}${r.flights.no_track ? `. ${r.flights.no_track} aircraft that may have been near have no track in it, so they can't be found` : ""}`),
+    row("Your flight logs", r.flight_logs?.length ? r.flight_logs.join(", ") : null),
     row("Ground height", sentence(r.terrain)), row("Air", sentence(r.air)), row("Time taken", r.runtime_s ? secondsText(r.runtime_s) : null)));
 }
 
 /** The other searches made of the same recording, newest first. `apart(a, b)` is the distance in metres between two [lng, lat]. */
 export function others(job, jobs, apart) {
+  const engine = (j) => j.form.engine || "standard";
   const mine = job.source || job.id, spot = (j) => (j.outcome?.status === "found" && j.outcome.summary?.best ? [j.outcome.summary.best.lon, j.outcome.summary.best.lat] : null);
   const rest = jobs.filter((j) => j.id !== job.id && (j.source || j.id) === mine).sort((a, b) => b.attempt - a.attempt), here = spot(job);
   if (!rest.length) return null;
-  const far = here ? rest.filter((j) => spot(j) && apart(here, spot(j)) > 1000) : [];
+  const at = [here, ...rest.map(spot)].filter(Boolean), far = at.some((a, i) => at.slice(i + 1).some((b) => apart(a, b) > 1000));
+  const second = here && !far && rest.find((j) => spot(j) && engine(j) !== engine(job));
   return h("section", { id: "others" }, h("h2", {}, "Other searches of this recording"),
-    far.length > 0 && h("p", { className: "note" }, "These searches put the recording in different places. At most one of them can be right."),
+    far && h("p", { className: "note" }, "These searches put the recording in different places. At most one of them can be right."),
+    second && h("p", { id: "second" }, `The ${METHOD[engine(second)]} engine found a spot ${metresText(apart(here, spot(second)))} from this one. Two separate methods that agree are better evidence than one, but both rest on the same start time and flight log.`),
     h("ul", { className: "list" }, rest.map((j) => {
-      const s = j.outcome?.status || j.state, at = spot(j);
+      const s = j.outcome?.status || j.state, there = spot(j);
       return h("li", {}, h("a", { href: `#job-${j.id}` }, h("strong", {}, `Search ${j.attempt}`),
-        h("span", {}, [j.form.start && `Start ${j.form.start.replace("T", " ")}`, j.form.near && `near ${j.form.near}`].filter(Boolean).join(", ") || "No start time or place given"),
-        h("em", { className: `tag ${s}` }, STATUS[s] || s, at && here ? `, ${metresText(apart(here, at))} from this answer` : "")));
+        h("span", {}, [j.form.start && `Start ${j.form.start.replace("T", " ")}`, j.form.near && `near ${j.form.near}`, j.form.engine === "geodoppler" && "geodoppler engine"].filter(Boolean).join(", ") || "No start time or place given"),
+        h("em", { className: `tag ${s}` }, STATUS[s] || s, there && here ? `, ${metresText(apart(here, there))} from this answer` : "")));
     })));
 }
+
+const METHOD = { standard: "standard", geodoppler: "geodoppler" };
 
 const FROM = {
   tuned: "These curves were found with settings you changed.",
@@ -143,7 +162,13 @@ export function resultPanel(cur, on) {
   if (job?.outcome?.status === "error") out.push(h("section", {}, h("h2", {}, "The curves"),
     h("p", {}, "You can still look at the pitch curves in this recording."),
     h("p", {}, h("a", { className: "button", href: `#trace-${job.id}` }, "See and fix the curves"))));
+  const next = r?.engine === "geodoppler" ? "standard" : "geodoppler";
+  if (at) out.push(h("section", { id: "check" }, h("h2", {}, "Get a second opinion"),
+    job && job.form?.near && on.engine && [h("p", {}, "This program has two engines that match sound to flights in different ways. If both pick the same spot, that is better evidence than one alone."),
+      h("p", {}, h("button", { type: "button", id: "swap", onclick: () => on.engine(next) }, `Search again with the ${METHOD[next]} engine`))],
+    on.compare?.()));
   if (r) out.push(details(r));
+  if (job && r?.events_found != null && job.outcome?.status !== "error") out.push(sharing(r));
   if (job) {
     const f = job.files || {}, stem = job.file_name.replace(/\.[^.]+$/, "") || "result";
     const dl = (k, ext, text) => f[k] && h("a", { href: f[k], download: `${stem}.${ext}` }, text);

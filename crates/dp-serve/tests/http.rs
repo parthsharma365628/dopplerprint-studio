@@ -140,6 +140,32 @@ fn backend_errors_and_inconclusive_are_reported() {
 }
 
 #[test]
+fn asking_for_planes_needs_json_and_a_place() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let ask = |kind: &str, body: &str| request(&h, "POST", "/api/overhead", &[("Content-Type", kind)], body.as_bytes()).status;
+    assert_eq!(ask("text/plain", r#"{"near":"40,-83"}"#), 415, "another site could send this");
+    assert_eq!(ask("application/json", r#"{"near":" "}"#), 400);
+    assert_eq!(ask("application/json", r#"{"near":"40,-83"}"#), 422, "the fake engine can't");
+    h.stop();
+}
+
+#[test]
+fn flight_logs_are_kept_only_when_they_can_be_read() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let send = |headers: &[(&str, &str)], body: &[u8]| request(&h, "POST", "/api/logs", headers, body);
+    assert_eq!(send(&[], b"x").status, 400, "without the header another site could send it");
+    assert_eq!(send(&[("X-Filename", "a.gpx")], b"").status, 400);
+    assert_eq!(send(&[("X-Filename", "a.gpx")], b"x").status, 422, "the fake engine reads none");
+    let kept = std::fs::read_dir(tmp.path().join("logs")).unwrap().count();
+    assert_eq!((kept, job_dirs(tmp.path())), (0, 1), "only the empty folder for logs");
+    let form = |near: Value, id: &str| json!({ "start": START, "near": near, "logs": [{ "id": id, "name": "a.gpx" }] });
+    assert_eq!(upload(&h, "x.wav", form(Value::Null, "0123456789ab-cdef01"), WAV).status, 400, "no place");
+    h.stop();
+}
+
+#[test]
 fn bad_uploads_are_rejected_and_leave_nothing_behind() {
     let tmp = tempfile::tempdir().unwrap();
     let h = serve(tmp.path());
@@ -151,6 +177,7 @@ fn bad_uploads_are_rejected_and_leave_nothing_behind() {
     assert_eq!(upload(&h, "x.wav", form.clone(), &big).status, 413);
     assert_eq!(upload(&h, "x.wav", json!({ "start": START, "tolerance_s": -5 }), WAV).status, 400);
     assert_eq!(upload(&h, "x.wav", json!({ "start": START, "flights": "elsewhere" }), WAV).status, 400);
+    assert_eq!(upload(&h, "x.wav", json!({ "start": START, "engine": "other" }), WAV).status, 400);
     assert_eq!(request(&h, "POST", "/api/jobs", &[("X-Locate", "not json")], WAV).status, 400);
     assert_eq!(job_dirs(tmp.path()), 0);
     h.stop();
@@ -337,5 +364,8 @@ fn older_recordings_come_in_pages() {
     let more = rest["jobs"].as_array().unwrap();
     assert_eq!((more.len(), &rest["total"], &more[50]["file_name"]), (51, &json!(251), &json!("old 0.wav")));
     assert!(more.iter().all(|j| !page.contains(j)));
+    let same = |query: String| request(&h, "GET", &format!("/api/jobs{query}"), &[], b"").json();
+    assert_eq!(same("?before=".into()), first, "an empty one is as good as none");
+    assert_eq!(same(format!("?before={}", last.replace('-', "%2D"))), rest);
     h.stop();
 }

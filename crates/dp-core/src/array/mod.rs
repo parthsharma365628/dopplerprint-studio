@@ -33,6 +33,26 @@ pub struct Recording {
 }
 
 impl Recording {
+    /// Whether every curve has its microphone, every time its note, and every arrival time two different microphones.
+    pub fn fits_together(&self) -> bool {
+        let finite = |v: &[f64]| v.iter().all(|x| x.is_finite());
+        self.mics.len() == self.curves.len()
+            && self.mics.iter().all(|m| finite(m))
+            && self.curves.iter().all(|c| {
+                c.t.len() == c.f_hz.len() && finite(&c.t) && c.f_hz.iter().all(|f| f.is_finite() && *f > 0.0) && c.t.windows(2).all(|w| w[0] < w[1])
+            })
+            && self.lags.iter().all(|l| l.a != l.b && l.a.max(l.b) < self.mics.len() && l.t.is_finite() && l.lag_s.is_finite())
+    }
+
+    /// Whether arrival times cover enough of the pass to show clocks that are seconds apart: at least 10, over 27 s or more
+    /// that both microphones' curves cover. Fewer were never measured.
+    pub fn arrivals_check_clocks(&self) -> bool {
+        let heard = |mic: usize, t: f64| self.curves[mic].t.first().is_some_and(|f| *f <= t) && self.curves[mic].t.last().is_some_and(|l| t <= *l);
+        let t: Vec<f64> = self.lags.iter().filter(|l| heard(l.a, l.t) && heard(l.b, l.t + l.lag_s)).map(|l| l.t).collect();
+        let (first, last) = (t.iter().copied().fold(f64::MAX, f64::min), t.iter().copied().fold(f64::MIN, f64::max));
+        t.len() >= 10 && last - first >= 27.0
+    }
+
     /// Mean place of the microphones on the ground.
     pub fn middle(&self) -> [f64; 2] {
         [0, 1].map(|i| self.mics.iter().map(|m| m[i]).sum::<f64>() / self.mics.len() as f64)
@@ -132,6 +152,8 @@ pub enum Outcome {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
+    /// Curves, microphones or arrival times that don't belong together.
+    BadInput,
     TooLittleHeard,
     /// No straight, level flight past synchronised microphones makes these curves.
     NoStraightFlight,

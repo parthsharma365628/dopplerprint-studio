@@ -1,6 +1,7 @@
 //! The locate report: best spot, how much better it is than the alternatives, and which flights it rests on.
 //! Confidence levels are heuristics on the score gap (z units), not probabilities; see docs/USAGE.md#output.
 
+use super::engine::Engine;
 use super::place::Area;
 use super::when::{StartPrior, fmt_utc};
 use crate::search::pipeline::Candidate;
@@ -9,7 +10,7 @@ use crate::track::{EngineClass, Track};
 /// Alternatives must be this far from every spot already listed.
 const MODE_SEP_M: f64 = 600.0;
 /// Only alternatives within this score gap are worth mentioning.
-const MODE_WINDOW: f64 = 10.0;
+pub const MODE_WINDOW: f64 = 10.0;
 const MAX_ALTERNATIVES: usize = 3;
 /// Below this per-event z a matched curve is not distinguishable from noise.
 pub const MIN_EVENT_Z: f64 = 4.0;
@@ -125,6 +126,11 @@ pub struct Report {
     /// Whether the recording fits the claimed place; only when one was given.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub claim: Option<super::claim::Claim>,
+    /// Aircraft added from the user's own flight logs, by name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub flight_logs: Vec<String>,
+    /// The search that ran; scores and `z` are in its own units.
+    pub engine: Engine,
 }
 
 impl Report {
@@ -157,6 +163,8 @@ impl Report {
             files: Vec::new(),
             decoy: None,
             flights: None,
+            flight_logs: Vec::new(),
+            engine: Engine::Standard,
         }
     }
 
@@ -253,13 +261,13 @@ pub fn location(c: &Candidate) -> Location {
     }
 }
 
-/// Distinct alternatives to `ranked[0]` and the confidence that follows from their score gap.
-pub fn alternatives(ranked: &[Candidate]) -> (Vec<Alternative>, Confidence) {
+/// Distinct alternatives to `ranked[0]`, and its score minus the best of theirs.
+pub fn alternatives(ranked: &[Candidate], window: f64) -> (Vec<Alternative>, Option<f64>) {
     let best = &ranked[0];
     let mut kept: Vec<&Candidate> = vec![best];
     let mut out = Vec::new();
     for (rank, c) in ranked.iter().enumerate().skip(1) {
-        if out.len() >= MAX_ALTERNATIVES || best.score - c.score > MODE_WINDOW {
+        if out.len() >= MAX_ALTERNATIVES || best.score - c.score > window {
             break;
         }
         if kept.iter().any(|k| crate::eval::distance_m(k.lat_deg, k.lon_deg, c.lat_deg, c.lon_deg) < MODE_SEP_M) {
@@ -278,13 +286,7 @@ pub fn alternatives(ranked: &[Candidate]) -> (Vec<Alternative>, Confidence) {
         });
     }
     let margin = out.first().map(|a| a.score_gap);
-    let level = match margin {
-        None => "high",
-        Some(m) if m >= 6.0 => "high",
-        Some(m) if m >= 2.0 => "medium",
-        Some(_) => "low",
-    };
-    (out, Confidence { level: level.into(), margin })
+    (out, margin)
 }
 
 fn offset(a: &Candidate, b: &Candidate) -> (f64, &'static str) {
@@ -336,6 +338,11 @@ pub fn icao_hex(icao: u32) -> String {
 mod tests {
     use super::*;
     use crate::geo::albers::Cell;
+
+    fn alternatives(ranked: &[Candidate]) -> (Vec<Alternative>, Confidence) {
+        let (alts, margin) = super::alternatives(ranked, MODE_WINDOW);
+        (alts, Engine::Standard.confidence(margin, ranked[0].score, 1, None))
+    }
 
     fn cand(lat: f64, lon: f64, score: f64, ids: &[&str]) -> Candidate {
         Candidate {

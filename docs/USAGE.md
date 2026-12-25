@@ -67,6 +67,10 @@ needs like `locate` does. `--json` and `--geojson FILE` give the same for other 
 | `weather/openmeteo-*.json` | Archived hourly weather profiles, one per ~1 km site and UTC day (~10 kB) |
 | `dem/*.u16`, `dem/tiles/` | Ground heights (30 m) for each search area, built from downloaded 1° tiles; `--offline` uses only what is cached |
 
+<a id="engine"></a>`--engine geodoppler` searches with a second, separate method. Use it to double-check an answer: two methods that
+pick the same spot are better evidence than one. It needs `--near`, gives no 90% region, and its scores can't be compared
+with the standard engine's. Both share the passes heard, the flight data and the start time, so they can be wrong together.
+
 <a id="flights"></a>ADS-B comes from the adsb.lol `globe_history` daily archives (ODbL). `--flights` says what to fetch when the
 cache lacks it:
 
@@ -75,6 +79,20 @@ cache lacks it:
 | `auto` (default) | `area` when `--near` is given, else `day` |
 | `area` | Only the aircraft that came near the search area around that time: 125 to 610 MB in tests, most over big cities (docs/DATA.md) |
 | `day` | The whole day, ~3.5 GB per UTC day the time window touches. Worth it for many recordings of one day |
+
+<a id="flight-log"></a>`--flight-log FILE` adds an aircraft from a log you have, for one the public data misses or has too few positions of. It
+needs `--near`, and may be repeated. It reads:
+
+| File | Needs |
+|---|---|
+| GPX | Track points with `ele` and `time` |
+| KML | A `gx:Track` with times; a plain drawn line has none |
+| CSV | A header naming time, latitude, longitude and altitude, with the unit in the name (`altitude_ft`, `altitude_m`). Flightradar24 and OpenSky tables work as they are |
+| readsb or tar1090 trace | JSON, zipped or not |
+
+Heights are taken as above sea level. Positions more than 60 s apart split the log. If the public data has the same flight, the
+log replaces it. The chance check still compares with public flights from other times, so an answer that rests on your log
+is only as good as the log.
 
 A day already in the cache is always used. Either way a yes/no question shows the size first; `--yes`
 skips the question, `--offline` never downloads, and `--max-cache-gb` (default 20) refuses a download that

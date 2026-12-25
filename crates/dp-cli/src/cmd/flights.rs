@@ -71,7 +71,7 @@ fn closest(t: &Track, ground: Geodetic, window: (f64, f64)) -> Option<Pass> {
         engine: format!("{:?}", t.engine).to_lowercase(),
         closest_utc: fmt_utc(when),
         distance_m: d.round(),
-        altitude_m: (ecef_to_geodetic(pos).h_ell_m - ground.h_ell_m).round(),
+        altitude_m: (ecef_to_geodetic(pos).h_ell_m - geoid_undulation(ground.lat_deg, ground.lon_deg)).round(),
     })
 }
 
@@ -95,8 +95,7 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
             return Ok(app::Status::NeedsInput.exit_code());
         }
     };
-    let ground = Geodetic { lat_deg: found.area.lat, lon_deg: found.area.lon, h_ell_m: geoid_undulation(found.area.lat, found.area.lon) };
-    let mut passes: Vec<Pass> = found.tracks.iter().filter_map(|t| closest(t, ground, window)).collect();
+    let mut passes: Vec<Pass> = found.tracks.iter().filter_map(|t| closest(t, found.ground, window)).collect();
     passes.sort_by(|x, y| x.distance_m.total_cmp(&y.distance_m));
     if let Some(p) = a.geojson {
         std::fs::write(&p, serde_json::to_vec(&tracks_geojson(&found.tracks))?)?;
@@ -108,7 +107,7 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
     println!("{} flights within {:.0} km of {} from {}:", passes.len(), found.area.radius_km, found.area.label, fmt_utc(window.0));
     for p in &passes {
         println!(
-            "  {:<24} {:<5} {:<10} {}  {:>6.1} km away, {:>5.0} m up",
+            "  {:<24} {:<5} {:<10} {}  {:>6.1} km away, {:>5.0} m above sea level",
             p.track,
             p.type_code.as_deref().unwrap_or("-"),
             p.engine,

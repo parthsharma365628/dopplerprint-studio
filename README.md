@@ -46,7 +46,8 @@ without a recording or any downloads. On Windows the program is
 ./target/release/dopplerprint locate clip.wav --start "2026-05-14 10:02 -07:00" --near "Livermore, CA"
 ```
 
-A search near a known place downloads only the flights around it, 0.1 to 0.6 GB. A search of the whole country needs the
+A search near a known place downloads only the flights around it: 0.1 to 0.6 GB for a start time known to
+an hour or so, about 1 GB for a whole day. A search of the whole country needs the
 whole day: about 3.5 GB, of which it keeps about 1.5 GB. Every option is in
 [docs/USAGE.md](docs/USAGE.md).
 
@@ -88,5 +89,6 @@ it to find or track people.
 
 [MIT](LICENSE). The method comes from
 [colsto's video](https://www.youtube.com/watch?v=UytYrhYLOKI). Flight data is from [adsb.lol](https://adsb.lol)
-under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). Other data credits are in the
+under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). The second engine follows
+[geodoppler](https://github.com/dreamiurg/geodoppler) by Dmytro Gaivoronsky (MIT). Other data credits are in the
 [upstream README](docs/UPSTREAM_README.md#credits-and-data).

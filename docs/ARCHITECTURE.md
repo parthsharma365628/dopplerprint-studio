@@ -45,6 +45,15 @@ Each refinement level runs as plan → score → reduce. The CPU plans every cel
 
 7. **Confidence.** Report ambiguity modes such as the mirror and along-track solutions. A null distribution comes from re-running the search with ADS-B shifted in time. The output is a posterior, a 90% region and a reliable/inconclusive flag. Built: area-weighted posterior over refined cells (`search/surface.rs`), basin modes (`search/modes.rs`), fitted T and per-stratum conformal q̂ (`search/calibration.toml`, `dopplerprint calibrate`); method in docs/research/calibration_2026-11-03.md, shipped values fitted on discovered events in calibration_discovered_2026-11-03.md. Not built: the time-shifted null.
 
+### The second engine
+
+`locate --engine geodoppler` replaces steps 2 to 6 with `search/geodoppler`, a Rust version of the method of
+[geodoppler](https://github.com/dreamiurg/geodoppler) (MIT, licence kept beside the code). It averages the brightness of
+a linear spectrogram under each nearby flight's exact pitch curve. Passes, flights, terrain, air and the chance check
+are shared, so a wrong start time or a missing flight misleads both engines. `app/engine.rs` holds what differs in
+judging an answer: the weakest match allowed and the confidence levels. It has no 90% region, and it needs `--near`.
+Measurements: docs/research/geodoppler_engine_2026-12-25.md.
+
 ## Iteration loop
 
 - `dopplerprint eval` runs every case in `data/cases/*/` (truth in `truth.json`) and the sim suite.
