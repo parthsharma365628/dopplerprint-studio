@@ -1620,3 +1620,12 @@ seen_pos > 0 because in_s = -age.
   download and from the cache; the Windows app workflow now does this before it publishes. No other file is locked. Renames
   and removals wait while another program holds the file (`files.rs`). A search that broke off gets advice about files or the
   connection (web check "A search that broke off gives advice about that").
+
+### BUG-20261225-W2 (P2) — A phone recording with stray bytes at its end could not be opened
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 13:22 IST, on an iPhone Voice Memos recording
+- Where: `crates/dp-core/src/audio/decode.rs` (`open`)
+- Wrong result: "unrecognised container: end of stream" for an M4A that other players open. Three bytes followed its last
+  box, and the MP4 reader took them for the start of another.
+- 2026-12-25 13:33 IST (Claude): up to 7 bytes after the last whole box, too few for a box, are left out. Test
+  `stray_bytes_after_the_last_box_are_left_out`; the recording itself now opens and all of it is read.

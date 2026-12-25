@@ -1,11 +1,12 @@
 use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use anyhow::{Context, bail};
 use symphonia::core::codecs::{CODEC_TYPE_NULL, CODEC_TYPE_OPUS, CodecParameters};
 use symphonia::core::errors::Error;
 use symphonia::core::formats::{FormatOptions, FormatReader};
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
@@ -34,9 +35,74 @@ impl AudioInfo {
     }
 }
 
+/// Size and type, the least a box in an MP4 can be.
+const BOX_HEAD: u64 = 8;
+
+/// An MP4 or M4A without what follows its last whole box: the reader takes a few stray bytes there for a box and refuses the
+/// file. Anything else as it is.
+fn boxes_only(mut file: File) -> std::io::Result<Box<dyn MediaSource>> {
+    let len = file.metadata()?.len();
+    let (mut at, mut head) = (0, [0; 16]);
+    // A box that is cut short is left for the reader to judge.
+    while len - at >= 16 {
+        file.seek(SeekFrom::Start(at))?;
+        file.read_exact(&mut head)?;
+        if at == 0 && &head[4..8] != b"ftyp" {
+            break;
+        }
+        let size = match u32::from_be_bytes([head[0], head[1], head[2], head[3]]) {
+            0 => len - at,
+            1 => u64::from_be_bytes([head[8], head[9], head[10], head[11], head[12], head[13], head[14], head[15]]),
+            n => u64::from(n),
+        };
+        if size < BOX_HEAD || size > len - at {
+            break;
+        }
+        at += size;
+    }
+    file.seek(SeekFrom::Start(0))?;
+    Ok(if at > 0 && len - at < BOX_HEAD { Box::new(Cut { file, len: at, at: 0 }) } else { Box::new(file) })
+}
+
+/// The first `len` bytes of a file.
+struct Cut {
+    file: File,
+    len: u64,
+    at: u64,
+}
+
+impl Read for Cut {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = (&mut self.file).take(self.len.saturating_sub(self.at)).read(buf)?;
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for Cut {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        let to = match to {
+            SeekFrom::End(d) => SeekFrom::Start(self.len.saturating_add_signed(d)),
+            other => other,
+        };
+        self.at = self.file.seek(to)?;
+        Ok(self.at)
+    }
+}
+
+impl MediaSource for Cut {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.len)
+    }
+}
+
 fn open(path: &Path) -> anyhow::Result<(Box<dyn FormatReader>, u32, CodecParameters)> {
     let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mss = MediaSourceStream::new(boxes_only(file)?, Default::default());
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
@@ -140,4 +206,32 @@ fn decode_inner(path: &Path, f_max: Option<f64>) -> anyhow::Result<(Audio, Audio
         },
         info,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Three bytes after the last box once made a whole phone recording unreadable.
+    #[test]
+    fn stray_bytes_after_the_last_box_are_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let boxed = |kind: &[u8; 4], n: u32| [&(n + 8).to_be_bytes()[..], kind, &vec![7; n as usize]].concat();
+        let whole = [boxed(b"ftyp", 12), boxed(b"mdat", 100), boxed(b"moov", 40)].concat();
+        let len = |bytes: &[u8]| {
+            let path = dir.path().join("a.m4a");
+            std::fs::write(&path, bytes).unwrap();
+            let mut src = boxes_only(File::open(&path).unwrap()).unwrap();
+            let mut all = Vec::new();
+            src.read_to_end(&mut all).unwrap();
+            assert!(bytes.starts_with(&all) && src.byte_len() == Some(all.len() as u64));
+            assert_eq!(src.seek(SeekFrom::End(-40)).unwrap(), all.len() as u64 - 40);
+            all.len()
+        };
+        assert_eq!(len(&whole), whole.len());
+        assert_eq!(len(&[&whole[..], b"0))"].concat()), whole.len());
+        // Not for this to judge: a box cut short, and other kinds of file.
+        assert_eq!(len(&whole[..whole.len() - 4]), whole.len() - 4);
+        assert_eq!(len(&[7; 203]), 203);
+    }
 }
