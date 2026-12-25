@@ -13,6 +13,9 @@ pub struct JobForm {
     pub tolerance_s: Option<f64>,
     pub near: Option<String>,
     pub radius_km: Option<f64>,
+    /// A place to check the recording against; see `LocateOptions::claim`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<String>,
     /// "auto", "area" or "day"; see `LocateOptions::flights`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flights: Option<String>,
