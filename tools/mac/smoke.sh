@@ -48,12 +48,23 @@ open "$app"; sleep 5
 [ "$(pgrep -x dopplerprint | wc -l)" -eq 1 ] || fail "not exactly one copy is running"
 stop
 
-# After a forced quit the server stays. The next start takes it over, and Quit then stops it.
-start "No Downloads"
+# After a forced quit the server stays, here on another port because 8737 is taken. The next start replaces it.
+python3 -m http.server 8737 --bind 127.0.0.1 >/dev/null 2>&1 & other=$!
+sleep 2; url=http://127.0.0.1:8738
+start "Allow Downloads"
+old=$(pgrep -x dopplerprint)
 pkill -9 -f "$app/Contents/MacOS/" || fail "the app was not running"
-wait_for 20 gone; up >/dev/null || fail "expected the server to be left running"
-open "$app"; sleep 8
-stop
+wait_for 20 gone || fail "the app survived a forced quit"
+up >/dev/null || fail "expected the server to be left running"
+kill $other; url=http://127.0.0.1:8737
+start "No Downloads"
+[ "$(pgrep -x dopplerprint | wc -l)" -eq 1 ] || fail "the server left over is still running"
+[ "$(pgrep -x dopplerprint)" != "$old" ] || fail "the server left over was kept"
+# A server that isn't the app's own is left alone.
+"$app/Contents/Resources/dopplerprint" serve --cache "$(mktemp -d)" --port 8790 >/dev/null 2>&1 & other=$!
+sleep 2; osascript -e "tell application id \"$id\" to quit"; wait_for 20 gone || fail "the app did not quit"
+[ "$(pgrep -x dopplerprint)" = "$other" ] || fail "Quit must stop the app's server and no other"
+kill $other; wait_for 10 down || fail "the test's own server is still running"
 codesign --verify --strict --deep "$app" || fail "using the app broke its signature"
 echo "All start checks passed."
 
