@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::decoy::DecoyCheck;
 use super::report::{Confidence, MIN_EVENT_Z};
+use crate::search::geodoppler::MIN_SHARE;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -26,9 +27,6 @@ impl std::str::FromStr for Engine {
     }
 }
 
-/// A flight that was heard matches about as well as the straight pass fitted to the sound itself. This only stops clear
-/// misfits; lucky fits are left to the chance check (docs/research/geodoppler_engine_2026-12-25.md).
-const MIN_SHARE: f64 = 0.85;
 /// Its answers need this many times the best score against other flights, and this many passes, to be sure.
 const DECOY_RATIO: f64 = 1.2;
 const SURE_PASSES: usize = 3;
@@ -62,7 +60,9 @@ impl Engine {
             },
             Self::Geodoppler => {
                 let top = decoy.and_then(|d| d.scores.iter().flatten().copied().reduce(f64::max)).unwrap_or(0.0);
-                if decoy.is_some() && passes >= SURE_PASSES && best >= DECOY_RATIO * top {
+                if best <= 0.0 {
+                    "low"
+                } else if decoy.is_some() && passes >= SURE_PASSES && best >= DECOY_RATIO * top {
                     "high"
                 } else if margin.is_none_or(|m| m >= MARGIN * (best - m)) {
                     "medium"
@@ -72,5 +72,17 @@ impl Engine {
             }
         };
         Confidence { level: level.into(), margin }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn geodoppler_is_never_sure_of_a_spot_without_brightness() {
+        let level = |margin, best| Engine::Geodoppler.confidence(margin, best, 3, None).level;
+        assert_eq!((level(None, 0.0), level(Some(0.5), -0.1)), ("low".into(), "low".into()));
+        assert_eq!((level(None, 1.0), level(Some(0.05), 1.0)), ("medium".into(), "low".into()));
     }
 }

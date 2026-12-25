@@ -1107,3 +1107,107 @@ The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight dat
   first page/error. Ids are URL-safe, so only external API callers hit this.
 - Update 2026-12-25 05:45 IST (Claude): fixed in `87e99ac`. The value is percent-decoded, and an empty one gives the
   first page. Proof: `older_recordings_come_in_pages`.
+
+### BUG-20261225-64 (P2, PR #14) — Geodoppler gives up after first lead pair
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (locate())
+- Wrong result: breaks on any non-empty ranked, however low the score; a spurious/jet brightest pass can
+  pair geometrically and score near zero, pairs without it never tried — abstention instead of correct pair.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `8a210ea`. A lead pair that doesn't fit (under 85 % of the straight pass's brightness) no longer ends the search: any one of the three brightest passes can be left out. Measured before and after in docs/research/geodoppler_engine_2026-12-25.md.
+  Proof: `a_misfit_of_the_brightest_passes_is_not_the_last_word`.
+
+### BUG-20261225-65 (P2, PR #14) — explain_rest inflates explanations
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (explain_rest())
+- Wrong result: any remaining pass "explained" by best flight with raw brightness z>0 (maximised over
+  25 pitches x 7 scales x 9 shifts, near-guaranteed noise), no speed/slant fits() check, used never
+  updated so same track explains multiple passes; inflates score, can trigger weak-fit doubt.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `8a210ea`. The other passes need a flight that fits in speed and distance and reaches the same 85 %; one approach explains one pass, while a flight that comes by twice may explain two. Measured before and after in docs/research/geodoppler_engine_2026-12-25.md.
+  Proof: `geodoppler_explains_only_what_fits` in app_locate.rs.
+
+### BUG-20261225-66 (P2, PR #14) — Flight-log antimeridian velocity
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/adsb/flightlog.rs (track())
+- Wrong result: raw b.lon - a.lon; 179.9 -> -179.9 at dt=10 s gives ~-4.0e6 m/s (probe-verified).
+  Positions correct ECEF, velocities absurd for Pacific/NZ/Alaska logs.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `c03ad1e`. Longitude differences go the short way round.
+  Proof: `speed_is_right_across_the_180th_meridian`.
+
+### BUG-20261225-67 (P2, PR #14) — Multi-aircraft CSV silently merged
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/adsb/flightlog.rs (table())
+- Wrong result: one-aircraft check only if ICAO column exists and parseable; two aircraft without it are
+  time-sorted into one zigzag track. Conversely blank ICAO rows after a valid one error as multi-aircraft.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `c03ad1e`. Without an address the registration or callsign is compared, and positions that keep jumping are refused; empty address cells are skipped.
+  Proof: `two_aircraft_in_one_table_are_refused`.
+- Update 2026-12-25 05:25 IST (Claude, flight data): from the reviewer's list of things to verify, "KML multi-track mispairing" was real: one time
+  outside a track made the whole file read as empty. Times and places are now paired within each track.
+  Proof: `kml_times_outside_a_track_are_left_alone`.
+
+### BUG-20261225-68 (P2, PR #14) — CSV altitude unit/datum misreads
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/adsb/flightlog.rs (table())
+- Wrong result: any Position column forces feet, so generic Position+metres CSV scaled x0.3048 with no
+  prompt; geo_altitude accepted but not in ellipsoid list, geoid not subtracted (up to ~+/-100 m).
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `c03ad1e`. Only Flightradar24's own export (Callsign, Position, Direction) is taken as feet; other tables must name the unit. geo_altitude and alt_geom with a unit are above the ellipsoid.
+  Proof: `heights_need_a_unit_and_a_datum`.
+
+### BUG-20261225-69 (P3, PR #14) — Geodoppler clock can leave start prior
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (score())
+- Wrong result: first-pass shift +/-6 s applied after prior check; clock can be ~6 s+ outside [lo,hi],
+  never re-checked.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `8a210ea`. The first pass is moved only as far as the start time given allows.
+  Proof: `geodoppler_explains_only_what_fits`, which checks every candidate's clock.
+
+### BUG-20261225-70 (P3, PR #14) — Pool::has() reparses pool
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/app/flights.rs (Pool::has())
+- Wrong result: every nearby ID's trace fully read/JSON-parsed (gzip up to 500 MB cap) just to decide
+  fetch-or-not; thousands of pooled aircraft re-parsed on each area fetch.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `2d6e383`. Only the first and last bytes are read. Files are written whole or not at all, so this finds the damaged ones.
+  Proof: `a_pool_with_files_missing_is_not_trusted`.
+
+### BUG-20261225-71 (P3, PR #14) — Reader lock requires write access
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/app/flights.rs (hold(), tracks())
+- Wrong result: readers create area dir + open lock append; read-only cache with valid store now fails to
+  load. Readers also wait silently behind a writer, no UI message.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `2d6e383`. A cache that can't be written is read without the lock when there is none to open; a reader that has to wait says so.
+  Proof: `a_cache_that_cannot_be_written_can_still_be_read`.
+
+### BUG-20261225-72 (P3, PR #14) — Geodoppler confidence edge cases
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/app/engine.rs
+- Wrong result: no alternatives gives "medium" even if best score <=0; margin m >= 0.15(best-m) trivially
+  true for negative best.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `8a210ea`. A best score of zero or less is "low". No alternatives with a real score stays "medium".
+  Proof: `geodoppler_is_never_sure_of_a_spot_without_brightness`.
+
+### BUG-20261225-73 (P3, PR #14) — Log registration overwrite / silent no-op
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/app/run.rs, adsb/flightlog.rs (merge())
+- Wrong result: log name overwrites public registration for same ICAO even if log outside window and added
+  nothing; report lists log with no warning it contributed no tracks.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `2d6e383`. A log names an aircraft only when it was in the air at the time; otherwise the result and the terminal say it was not used. Two logs of one aircraft at different times are both kept now.
+  Proof: `replaces_the_public_copy_of_the_same_flight`.

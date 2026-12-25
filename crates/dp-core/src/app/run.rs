@@ -122,8 +122,12 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             (a, used.into_iter().map(|i| events[i].clone()).collect())
         }
     };
-    let mut tracks = load_tracks(&flights, &area, window)?;
-    merge(&mut tracks, &logs, window);
+    let mut tracks = load_tracks(&flights, &area, window, ui)?;
+    let flew = merge(&mut tracks, &logs, window);
+    for ((l, name), _) in logs.iter().zip(&mut rep.flight_logs).zip(&flew).filter(|(_, flew)| !**flew) {
+        ui.info(&format!("{}: no positions around the time of the recording; check that its times are in UTC", l.name));
+        name.push_str(" (not used: no positions at that time)");
+    }
     rep.tracks_considered = tracks.len();
     if tracks.is_empty() {
         let msg = format!("no aircraft in the ADS-B data near {} between {} and {}.", area.label, fmt_utc(window.0), fmt_utc(window.1));
@@ -194,7 +198,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     (rep.alternatives, rep.confidence) = (alts, sure(None));
     let icaos: Vec<u32> = tracks.iter().filter(|t| best.track_ids.contains(&t.id)).map(|t| t.icao24).collect();
     let mut regs = registrations(&cache.typedb(), &icaos);
-    regs.extend(logs.iter().map(|l| (l.icao24, l.name.clone())));
+    regs.extend(logs.iter().zip(&flew).filter(|(_, flew)| **flew).map(|(l, _)| (l.icao24, l.name.clone())));
     let t_cpa: Vec<f64> = used.iter().zip(&flown).map(|(e, f)| f.as_ref().map_or(e.fit.best.t_cpa_arrive, |f| f.t_closest_s)).collect();
     rep.aircraft = matched(best, &t_cpa, &tracks, &|icao| regs.get(&icao).cloned());
     rep.clock = Some(Clock { start_unix: best.clock, start_utc: fmt_utc(best.clock), offset_from_given_s: best.clock - prior.nominal });
@@ -222,7 +226,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         ui.step("decoys", 0.7, "Checking the match beats chance: same search against flights from other times...");
         let mut watch = Watch::new(ui, "decoys", "Checking other times", (0.7, 0.97), decoy::REGIONAL);
         let mut search_decoy = |d: f64| -> Result<Outcome> {
-            let mut decoy_tracks = load_tracks(&flights, &area, (window.0 + d, window.1 + d))?;
+            let mut decoy_tracks = load_tracks(&flights, &area, (window.0 + d, window.1 + d), ui)?;
             merge(&mut decoy_tracks, &logs, (window.0 + d, window.1 + d));
             if (decoy_tracks.len() as f64) < decoy::MIN_TRAFFIC * tracks.len() as f64 {
                 watch.skip();
@@ -321,7 +325,7 @@ fn default_out(req: &LocateRequest) -> PathBuf {
     PathBuf::from("dopplerprint-results").join(stem)
 }
 
-fn load_tracks(from: &Flights, a: &Area, window: (f64, f64)) -> Result<Vec<Track>> {
+fn load_tracks(from: &Flights, a: &Area, window: (f64, f64), ui: &dyn Ui) -> Result<Vec<Track>> {
     let q = TrackQuery {
         t_start: window.0,
         t_end: window.1,
@@ -329,7 +333,7 @@ fn load_tracks(from: &Flights, a: &Area, window: (f64, f64)) -> Result<Vec<Track
         max_alt_m: Some(MAX_ALT_M),
         exclude_engines: Vec::new(),
     };
-    from.tracks(&q)
+    from.tracks(&q, ui)
 }
 
 fn search_params(cfg: &Config, prior: &StartPrior, a: &Area) -> SearchParams {
