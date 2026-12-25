@@ -17,6 +17,7 @@ use super::manifest::{hour_dir, list_days, points_file_name};
 use super::model::{engine_code, engine_from_code, enu_to_track_point, track_id};
 use super::pieces::MAX_PIECE_S;
 use super::schema::{ALT_SCALE, DEG_SCALE, T_SCALE, VEL_SCALE, column, opt_str, string_column, to_ms};
+use crate::track::smooth::{LOGGED, smooth};
 use crate::track::{EngineClass, Track};
 
 /// Track key: (icao, track_no).
@@ -172,11 +173,13 @@ fn trim(pts: &mut Vec<Pt>, t_start: f64, t_end: f64) {
 pub struct LoadOptions {
     /// Drop `~` tracks that shadow an ICAO track (see `dedup`).
     pub dedup: Option<DedupParams>,
+    /// Keep the points exactly as logged, jitter included (see `track::smooth`).
+    pub as_logged: bool,
 }
 
 impl Default for LoadOptions {
     fn default() -> Self {
-        Self { dedup: Some(DedupParams::default()) }
+        Self { dedup: Some(DedupParams::default()), as_logged: false }
     }
 }
 
@@ -243,16 +246,22 @@ pub fn load_tracks_with(store: &Path, q: &TrackQuery, opts: &LoadOptions) -> any
                 return None;
             }
             let w = &wants[&key];
+            let points = pts.iter().map(|p| enu_to_track_point(p[0], p[1], p[2], p[3], [p[4], p[5], p[6]])).collect();
             Some(Track {
                 id: format!("{}/{}", mf.date, track_id(key.0, key.1)),
                 icao24: key.0,
                 type_code: w.type_code.clone(),
                 engine: w.engine,
-                points: pts.iter().map(|p| enu_to_track_point(p[0], p[1], p[2], p[3], [p[4], p[5], p[6]])).collect(),
+                points,
             })
         }));
     }
     let mut tracks = join_days(tracks);
+    if !opts.as_logged {
+        tracks.par_iter_mut().for_each(|t| {
+            smooth(&mut t.points, &LOGGED);
+        });
+    }
     tracks.sort_by(|a, b| a.t_start().total_cmp(&b.t_start()).then_with(|| a.id.cmp(&b.id)));
     Ok(match &opts.dedup {
         Some(p) => drop_shadow_tracks(tracks, p).0,

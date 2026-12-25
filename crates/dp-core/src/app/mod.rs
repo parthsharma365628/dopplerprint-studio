@@ -2,6 +2,7 @@
 //! The CLI and the Python package both call `locate`; flags and defaults are documented in docs/USAGE.md.
 
 pub mod cache;
+pub mod claim;
 pub mod decoy;
 pub mod engine;
 pub mod fetch;
@@ -55,6 +56,8 @@ pub struct LocateRequest {
     pub radius_km: Option<f64>,
     /// Where flights come from when the cache doesn't have them.
     pub flights: flights::Source,
+    /// Where someone says it was recorded, written as `near`: the report then says whether the recording fits that.
+    pub claim: Option<String>,
     pub engine: engine::Engine,
     /// The user's own logs of aircraft, searched along with the public flights (`adsb::flightlog`).
     pub flight_logs: Vec<PathBuf>,
@@ -90,6 +93,7 @@ impl Default for LocateRequest {
             near: None,
             radius_km: None,
             flights: flights::Source::Auto,
+            claim: None,
             engine: Default::default(),
             flight_logs: Vec::new(),
             cache: None,
