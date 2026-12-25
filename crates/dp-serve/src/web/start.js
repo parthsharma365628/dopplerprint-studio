@@ -10,9 +10,13 @@ export function readDay(text) {
   const s = text.trim(), n = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s), m = n ? [s, n[3], n[2], n[1]] : /^(\d{1,2})[/.\- ](\d{1,2})[/.\- ](\d{4}|\d{2})$/.exec(s) || /^(\d{2})(\d{2})(\d{4}|\d{2})$/.exec(s);
   if (!s) return { iso: "" };
   if (!m) return { wrong: "Write the date as dd/mm/yy. 4 November 2026 is 04/11/26." };
-  const d = +m[1], mo = +m[2], y = m[3].length === 2 ? 2000 + +m[3] : +m[3], t = new Date(Date.UTC(y, mo - 1, d));
+  const d = +m[1], mo = +m[2], y = m[3].length === 2 ? 2000 + +m[3] : +m[3], t = new Date(0);
+  t.setUTCFullYear(y, mo - 1, d); // Date.UTC would read years up to 99 as 19xx
   if (mo > 12 && d <= 12) return { wrong: `There is no month ${mo}. The day comes first: dd/mm/yy.` };
   if (t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) return { wrong: "That date doesn't exist. Write it as dd/mm/yy." };
+  if (y < 1900) return { wrong: "Write the year as 26 or 2026." };
+  // A day of slack, for places where it is already tomorrow.
+  if (t - Date.now() > 864e5) return { wrong: `${pad(d)}/${pad(mo)}/${y} hasn't happened yet. Check the year.` };
   return { iso: `${y}-${pad(mo)}-${pad(d)}` };
 }
 

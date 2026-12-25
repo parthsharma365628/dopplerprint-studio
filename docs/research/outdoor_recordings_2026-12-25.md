@@ -63,8 +63,26 @@ likely cause, not a proven one: an error in a published place could look similar
 - Check the comment in the WAV header: site 809's file names are in UTC-4 although the record says UTC.
 - The flight log of that day is a single `.tar` (`v2024.04.09-planes-readsb-prod-0`), which `locate` can't download by itself. Fetch it and run
   `dopplerprint ingest`.
-- Then `locate clip.wav --start <clip start> --start-tolerance 10s --near <lat,lon,4> --no-weather`, with the centre moved up to 2 km from the true
-  place, or `120s`, radius 10 and up to 5 km.
+- Cut each clip and give each search the values below. The start is on 9 April 2024, in UTC. The centre is metres north and metres east of the
+  place published in the clip's record, so centre latitude = latitude + north / 111,130, and centre longitude = longitude + east /
+  (111,320 x cos(centre latitude)), both rounded to 5 decimals.
+- Set-up A: `locate clip.wav --start 2024-04-09T<start A>Z --start-tolerance 10s --near <centre A>,4 --no-weather --yes`.
+  Set-up B: start B, `120s`, centre B and radius 10.
+
+| Site | File | Cut from (s into the file), 240 s long | Start A | Centre A (m N, m E) | Start B | Centre B (m N, m E) |
+|---|---|---|---|---|---|---|
+| 193 | 20240409_060401.WAV | 42034.790 | 17:44:34 | -1341, -424 | 17:44:18 | -3351, -1061 |
+| 961 | 20240409_071129.WAV | 29504.456 | 15:23:13 | -1145, -3 | 15:23:13 | -2863, -7 |
+| 144 | 20240409_082242.WAV | 41370.312 | 19:52:08 | -291, -532 | 19:51:20 | -728, -1330 |
+| 953 | 20240409_100508.WAV | 29995.466 | 18:25:02 | +1697, -608 | 18:24:43 | +4243, -1519 |
+| 809 | 20240409_052648.WAV | 42037.803 | 21:07:21 | -641, -1446 | 21:06:31 | -1605, -3615 |
+| 117 | 20240409_082037.WAV | 28217.683 | 16:10:55 | -466, +12 | 16:10:56 | -1165, +31 |
+| 810 | 20240409_112212.WAV | 36155.117 | 21:24:46 | -942, -276 | 21:24:30 | -2355, -691 |
+| 272 | 20240409_045400.WAV | 44027.016 | 17:07:46 | +1105, -340 | 17:07:29 | +2762, -850 |
+| 322 | 20240409_185528.WAV | 11260.309 | 22:03:04 | +759, -1601 | 22:02:14 | +1899, -4004 |
+| 278 | 20240409_155621.WAV | 1350.377 | 16:18:50 | -1828, -568 | 16:18:34 | -4569, -1422 |
+
+Repeated from this table with the saved clips and a freshly ingested flight log: all 20 runs gave the same answers. Rounding moves two centres by about 1 m.
 
 ## Credit
 

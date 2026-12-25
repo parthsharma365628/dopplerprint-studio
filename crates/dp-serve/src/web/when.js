@@ -49,8 +49,12 @@ export function utcText(iso) {
   return Number.isNaN(t) ? "" : dayFirst(new Date(t).toISOString().replace("T", " ").slice(0, 19)) + " UTC";
 }
 
-/** Text with every date in it, 2026-11-04 as the engine writes it, turned into 04/11/26. */
-export const dayFirst = (text) => (text ?? "").replace(/(?<![\w/-])\d{2}(\d{2})-(\d{2})-(\d{2})(?![\w/-])/g, "$3/$2/$1");
+const DATE = /(?<![\w/\\.-])(\d{4}-\d\d-\d\d)(?:T(\d\d:\d\d(?::\d\d)?)(?:\.\d+)?(Z|[+-]\d\d:\d\d)?)?(?:-(\d{4}-\d\d-\d\d))?(?![\w/\\-]|\.\w|[ _][\w.-]*\.(?:wav|mp3|m4a|mp4|flac|og[ga]|aac|csv|gpx|kml|json|gz|tar|zip)\b)/gi;
+const real = (iso) => { const t = new Date(`${iso}T00:00Z`); return !Number.isNaN(+t) && t.toISOString().startsWith(iso); };
+const turned = (iso) => iso.replace(/^\d\d(\d\d)-(\d\d)-(\d\d)$/, "$3/$2/$1");
+/** Text with every date in it, 2026-11-04 as the engine writes it, turned into 04/11/26. Names of files keep theirs. */
+export const dayFirst = (text) => (text ?? "").replace(DATE, (all, day, time, zone, last) => (!real(day) || (last && !real(last)) ? all
+  : `${turned(day)}${time ? ` ${time}` : ""}${zone ? ` ${zone.toUpperCase() === "Z" ? "UTC" : zone}` : ""}${last ? ` to ${turned(last)}` : ""}`));
 /** A moment in this computer's time zone, "04/11/26, 09:15". */
 export const stamp = (ms) => { const d = new Date(ms); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${pad(d.getFullYear() % 100)}, ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
