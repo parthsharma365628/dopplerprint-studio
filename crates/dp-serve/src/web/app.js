@@ -27,7 +27,7 @@ const SAMPLES = [
 ];
 /** The guided first look: an example that is found, one that can't settle the side, and one where the right answer is no answer. */
 const TOUR = [
-  ["two-passes", "A recording that gives its spot away", "Press play. The magenta lines below are the engine note, and it drops as the plane goes by. The search tried every spot in the area and kept the ones where the logged flight would make exactly these curves. The plane curved around the microphone, so only one place fits."],
+  ["two-passes", "A recording that gives its spot away", "Press play. The magenta lines below are the engine note, and it drops as the plane goes by. The search tried every spot in the area and kept the ones where the logged flight would sound like this. The plane curved around the microphone, so only one place fits."],
   ["one-pass", "One straight pass fits two places", "This time the plane flew straight past once. A microphone the same distance away on the other side would have heard the same thing, so the outline covers both sides and the confidence is lower. A second plane on another path usually settles it."],
   ["wrong-hour", "Sometimes the right answer is no answer", "The same sound again, but the start time given is half an hour out. No flight in the log explains the curves well enough, so no location is given. With your own recordings, check the start time and time zone first."],
 ];
@@ -441,7 +441,7 @@ tracer.addEventListener("search", async ({ detail }) => {
 /** The recordings made after `job`'s sound was first uploaded: every search of it is among them. */
 async function allJobs(job) {
   const first = job.source || job.id; let { jobs } = await api.jobs();
-  while (jobs.length && jobs.at(-1).id > first) { const next = (await api.jobs(jobs.at(-1).id)).jobs; if (!next.length) break; jobs = [...jobs, ...next]; }
+  while (jobs.length && jobs.at(-1).id > first) { const next = (await api.jobs(jobs.at(-1).id)).jobs; if (!next.length || next.at(-1).id >= jobs.at(-1).id) break; jobs = [...jobs, ...next]; }
   return jobs;
 }
 
