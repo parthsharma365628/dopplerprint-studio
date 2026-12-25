@@ -98,7 +98,7 @@ function claimed(r, on) {
   if (!c) return null;
   const fit = r.status === "found" && CLAIM[c.fit] ? c.fit : "cant_tell";
   return h("section", { id: "claim-result", className: fit }, h("h2", {}, CLAIM[fit]), h("p", {}, c.message),
-    h("p", { className: "hint" }, `Claimed: ${c.place.label || coordText(c.place.lat, c.place.lon)}, taken as exact to ${metresText(c.place.radius_km * 1000)}. This is about the start time you gave too: with a wrong one, a true claim can look wrong. `,
+    h("p", { className: "hint" }, `Claimed: ${c.place.label || coordText(c.place.lat, c.place.lon)}${c.bbox ? "" : `, taken as exact to ${metresText(c.place.radius_km * 1000)}`}. This is about the start time you gave too: with a wrong one, a true claim can look wrong. `,
       h("button", { type: "button", className: "plain", onclick: () => on.go([c.place.lon, c.place.lat]) }, "Show it on the map")));
 }
 
