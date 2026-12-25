@@ -1,69 +1,149 @@
-# Dopplerprint Studio
+<p align="center">
+  <img src="docs/img/readme/banner.png" alt="Dopplerprint Studio: where was this recorded? The planes you can hear in it give the place away." width="100%">
+</p>
 
-Find where a recording was made from the aircraft heard in it.
+<p align="center">
+  <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/Dopplerprint-Windows.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows%20app-14508c?style=for-the-badge"></a>
+  <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/parthsharma365628/dopplerprint-studio/total?color=b0124f&style=for-the-badge"></a>
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/Licence-MIT-12263f?style=for-the-badge"></a>
+</p>
 
-A propeller plane's pitch falls as it flies past. How it falls depends on where the microphone was, and public
-ADS-B data records where the plane was. This project matches the two and shows the result on a map.
+<p align="center">
+  <a href="https://github.com/parthsharma365628/dopplerprint-studio/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/parthsharma365628/dopplerprint-studio/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <img alt="Rust 1.90+" src="https://img.shields.io/badge/Rust-1.90%2B-b7410e?logo=rust&logoColor=white">
+  <img alt="Web app: plain JavaScript, no build step" src="https://img.shields.io/badge/Web%20app-plain%20JavaScript-f7df1e?logo=javascript&logoColor=black">
+  <img alt="Maps: MapLibre" src="https://img.shields.io/badge/Maps-MapLibre-396cb2?logo=maplibre&logoColor=white">
+  <img alt="Flight data: adsb.lol" src="https://img.shields.io/badge/Flight%20data-adsb.lol-14508c">
+  <img alt="Coverage: 48 US states" src="https://img.shields.io/badge/Coverage-48%20US%20states-55637a">
+</p>
 
-It is built on [Dopplerprint](https://github.com/Hexay/dopplerprint) by Henry Alexander (MIT), starting from
-commit `c271b82` with its history kept. Two things are being added:
+<p align="center">
+  <b><a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/Dopplerprint-Windows.zip">Download the Windows app</a></b>
+  &nbsp;·&nbsp; <a href="#try-it">Try it</a>
+  &nbsp;·&nbsp; <a href="#how-often-it-is-right">How often it is right</a>
+  &nbsp;·&nbsp; <a href="docs/USAGE.md">Command line guide</a>
+  &nbsp;·&nbsp; <a href="#docs">Docs</a>
+</p>
 
-- **Fewer wrong answers.** The engine should say "I don't know" when a match could be chance.
-- **A better web app.** A map, heatmap, spectrogram and animations that explain each result.
+Dopplerprint Studio finds where a recording was made from the aircraft heard in it. A propeller plane's pitch falls as it
+flies past, and how it falls depends on where the microphone was. Public flight logs say where the plane was. The app
+matches the two, shows the spot on a map, and says "can't tell" when the match could be luck.
 
-**Status: in development.** The engine changes and the new web app are being built, and neither has been measured
-on real recordings yet.
+<p align="center">
+  <img src="docs/img/readme/result-3d.jpg" alt="A result in 3D: the plane's path curving around the located spot, sound spreading from the plane, and the recording's spectrogram below" width="100%">
+</p>
+<p align="center"><sub>A bundled example: a real logged flight over Marion, Ohio, with simulated engine sound. The answer is 20 m from the true spot.</sub></p>
 
-## What it needs
+## Try it
 
-- At least one propeller plane or helicopter that can be heard passing. Jets rarely work.
-- The time the recording started, to within a few minutes, and roughly where it was made.
-- A place in the contiguous US. Other areas aren't supported yet.
+1. Download **[Dopplerprint-Windows.zip](https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/Dopplerprint-Windows.zip)**
+   (about 14 MB) and unzip it. Nothing else needs installing. On Mac or Linux, [build it](#build-it-yourself) instead.
+2. Double-click **Start Dopplerprint.bat**. Type **Y** to allow flight log downloads, or **N** to only look around. Your browser opens.
+3. Pick **Show me with examples**. The three examples need no recording and no downloads.
+4. To use your own recording, choose **Locate a recording**, drop in the file, and give the start time and a rough place.
+   Then press **Locate**.
 
-Most ordinary recordings can't be located. When the
-[AircraftWitness](https://arxiv.org/abs/2611.08791) study ran Dopplerprint on 73 clips, it answered
-16, and 4 of those answers were within 1 km.
+Keep the black window open while you use the app, and close it to stop. Your recordings stay on your computer.
+[What leaves it](docs/WEB.md#what-leaves-the-computer) is listed in the docs.
 
-## Run it
+<p align="center"><img src="docs/img/readme/locate.jpg" alt="The Locate a recording form with a file chosen, its sound drawn below, and a circle on the map around the rough place" width="85%"></p>
 
-On Windows, download `Dopplerprint-Windows.zip` from the `windows-app` release, unzip it and double-click
-`Start Dopplerprint.bat`. Nothing else needs installing. The **Windows app** workflow builds and tests it.
+### What your recording needs
 
-To build it yourself:
+- **A propeller plane or helicopter passing by**, from before it is near until it has gone. Jets rarely work.
+- **When it started**, to within a few minutes. Seconds are better. The wrong time zone is the most common mistake.
+- **Roughly where**, such as a town. The search covers 10 km around it unless you change that.
+- **A place in the 48 connected US states.** Other areas aren't supported yet.
+
+A search near a known place downloads 0.1 to 0.6 GB of flight logs for a start time known to an hour or so. A search of the whole
+country downloads about 3.5 GB.
+
+## What it does
+
+**Shows how it got the answer.** Play the recording and watch the flyover in step with it, on a map or in 3D over real terrain. The
+panel says where in the sky to look, and how high, how fast and how far away the plane is.
+
+**Shows the other places it could be.** One straight pass sounds the same from both sides of the plane's path, so there is a
+mirror spot. The heatmap and the outlined 90% region show both.
+
+**Says when it doesn't know.** Each match is searched again with flights from nine other times. If any of those fits as well, no location is given.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/img/readme/mirror-spot.jpg" alt="Two mirror-image areas on either side of a straight flight path"><br><sub>One straight pass fits two spots, and both are shown</sub></td>
+    <td width="50%"><img src="docs/img/readme/cant-tell.jpg" alt="The result Can't tell where this was recorded, with what to try next"><br><sub>The same sound with the clock half an hour out: can't tell</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/readme/from-the-microphone.jpg" alt="The plane seen from the microphone's place on the ground"><br><sub>The plane as seen from the microphone</sub></td>
+    <td><img src="docs/img/readme/curves.jpg" alt="The six steps from raw sound to the pitch curve"><br><sub>How the pitch curve was found, step by step</sub></td>
+  </tr>
+</table>
+
+It can also:
+
+- **Fix the curves:** leave out, move or redraw a pitch curve, then search again.
+- **Try a spot:** drag a pin and compare the pitch heard there with your recording.
+- **Check a claim:** ask whether a recording fits the place someone says it was made.
+- **Get a second opinion:** search again with a separate method, or compare with another program's answer.
+- **Record here:** record with the computer's microphone, and see if a plane is about to pass.
+- **Use your own flight log:** add a GPX, KML or CSV file for a plane the public data misses.
+- **Save:** export a picture, a film of the flyover, or files for other mapping programs.
+
+Every feature is described in [docs/WEB.md](docs/WEB.md).
+
+## How it works
+
+```mermaid
+flowchart LR
+  A["Your recording"] --> B["Trace the pitch<br>of each aircraft"]
+  C["Time and rough place"] --> D["Get the flights nearby<br>from adsb.lol"]
+  B --> E["Compare with the pitch each flight<br>would make at every spot"]
+  D --> E
+  W["Terrain, wind and temperature"] --> E
+  E --> F["Repeat with flights<br>from nine other times"]
+  F -->|"none fits as well"| G["Location and 90% region"]
+  F -->|"one fits as well"| H["Can't tell"]
+```
+
+The physics is in [docs/PHYSICS.md](docs/PHYSICS.md) and the design in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## How often it is right
+
+Measured on the 40 phone clips of [Zenodo record 24075029](https://zenodo.org/records/24075029), on 25 December 2026. The start time was known to
+10 seconds and the place to 2 km, which is better than most people will have.
+
+| | Within 1 km | Over 1 km off | Can't tell |
+|---|---|---|---|
+| Right start time, 40 clips | **29** | 5 | 6 |
+
+- The median error of the 34 answers was 0.25 km, and all of them named the right aircraft.
+- With a start time that was wrong on purpose, 3 of the 40 clips still got an answer. Every one of those is a mistake.
+- Some of these clips were also used to tune the engine, so expect worse on new recordings.
+
+**Most ordinary recordings can't be located.** When the [AircraftWitness](https://arxiv.org/abs/2611.08791) study ran the original
+Dopplerprint on 73 clips, it answered 16, and 4 of those answers were within 1 km. This version hasn't been run on those clips.
+
+The method and limits of these figures are in the [research note](docs/research/logged_paths_2026-12-25.md).
+
+## Build it yourself
 
 You need Rust 1.90 or newer. On Windows you also need the Visual Studio C++ build tools.
 
 ```bash
+git clone https://github.com/parthsharma365628/dopplerprint-studio
+cd dopplerprint-studio
 cargo build --release -p dp-cli
-./target/release/dopplerprint serve --open
+./target/release/dopplerprint serve --open      # the web app, at http://127.0.0.1:8737/
 ```
 
-This opens the local web app at `http://127.0.0.1:8737/`. It opens on a worked example, so you can look around
-without a recording or any downloads. On Windows the program is
-`target\release\dopplerprint.exe`. To use the command line instead:
+On Windows the program is `target\release\dopplerprint.exe`. The same search works from the command line:
 
 ```bash
 ./target/release/dopplerprint locate clip.wav --start "2026-05-14 10:02 -07:00" --near "Livermore, CA"
+./target/release/dopplerprint flights --near "Livermore, CA" --start "2026-12-20 11:30 -08:00"     # what flew over
 ```
 
-A search near a known place downloads only the flights around it: 0.1 to 0.6 GB for a start time known to
-an hour or so, about 1 GB for a whole day. A search of the whole country needs the
-whole day: about 3.5 GB, of which it keeps about 1.5 GB. Every option is in
-[docs/USAGE.md](docs/USAGE.md).
-
-## The web app
-
-- Replays the flyover on the map, with the plane's sound spreading out at real speed, in step with the audio.
-- Shows the flight in 3D at true height over real terrain, from behind the plane, from the microphone or from anywhere.
-- Shows where in the sky to look, and the plane's height, speed and direction at each moment.
-- Shows a likelihood heatmap, the 90% region and any mirror-image spot.
-- Plays the recording on its spectrogram, with the fitted pitch curve drawn on top.
-- Lets you drag a pin and compare the pitch heard there with the recording.
-- Says "can't tell" plainly, with what to try next.
-
-Your recordings stay on your computer. Features, HTTP endpoints and how to change it: [docs/WEB.md](docs/WEB.md).
-
-## Reading a result
+`locate` writes a map you can open in a browser, plus GeoJSON, GeoPackage and JSON. Its `status` is one of:
 
 | Status | Meaning |
 |---|---|
@@ -71,24 +151,61 @@ Your recordings stay on your computer. Features, HTTP endpoints and how to chang
 | `inconclusive` | The engine doesn't know. The message says why |
 | `needs_input` | The time, place or flight data is missing |
 
-## Documentation
+Every option is in [docs/USAGE.md](docs/USAGE.md). To run the tests:
 
-- [AGENTS.md](AGENTS.md): how to work on this code, for people and coding agents
-- [docs/WEB.md](docs/WEB.md): the web app and its HTTP endpoints
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the engine is put together
-- [docs/PHYSICS.md](docs/PHYSICS.md): the model behind it
-- [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md): the original project's README, with its accuracy figures and
-  data credits
+```bash
+cargo test --release --workspace        # engine, command line and web server
+node tools/web_checks.js                # the site in a real browser (needs Playwright)
+```
+
+## Repository
+
+| Path | What |
+|---|---|
+| `crates/dp-core` | The engine: sound, flight data, search, checks and output files |
+| `crates/dp-cli` | The `dopplerprint` command |
+| `crates/dp-serve` | The local web server and the site (`src/web`, plain JavaScript) |
+| `crates/dp-py`, `python/` | Python package and data preparation |
+| `tools/`, `experiments/` | Tests, measurements and their settings |
+| `docs/` | Guides and research notes |
+
+## Docs
+
+| Doc | What's in it |
+|---|---|
+| [USAGE.md](docs/USAGE.md) | The command line: every option, what it needs and what you get |
+| [WEB.md](docs/WEB.md) | The web app, its HTTP endpoints and how to change it |
+| [DATA.md](docs/DATA.md) | Where flights, terrain and weather come from |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the engine is put together |
+| [PHYSICS.md](docs/PHYSICS.md) | The model behind it |
+| [docs/research](docs/research) | Every measurement, with its limits |
+| [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md) | How to work on this code, for people and coding agents |
+| [BUGS.md](BUGS.md), [NEW-FEATURES.md](NEW-FEATURES.md) | Known bugs and proposed features |
+| [UPSTREAM_README.md](docs/UPSTREAM_README.md) | The original project's README, with its accuracy figures and data credits |
+
+## Known limits
+
+- One straight pass can't tell the two sides of the plane's path apart. A second aircraft or a turn settles it.
+- A match by pure chance still gets through about 1 time in 10. Trying many times or places until something fits makes that worse.
+- A sudden throttle change can put the answer over 1 km off.
+- Turning flights were measured almost only on simulated sound.
+- Aircraft that don't broadcast their position are missing from the flight logs.
 
 ## Responsible use
 
 A result can reveal where a person was. Use this on your own recordings, or with the recordist's consent. Don't use
-it to find or track people.
+it to find or track people. **Before you share** on a result says whether a recording gives its place away.
 
-## Licence and credits
+## Credits
 
-[MIT](LICENSE). The method comes from
-[colsto's video](https://www.youtube.com/watch?v=UytYrhYLOKI). Flight data is from [adsb.lol](https://adsb.lol)
-under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). The second engine follows
-[geodoppler](https://github.com/dreamiurg/geodoppler) by Dmytro Gaivoronsky (MIT). Other data credits are in the
-[upstream README](docs/UPSTREAM_README.md#credits-and-data).
+- **[Dopplerprint](https://github.com/Hexay/dopplerprint)** by Henry Alexander (MIT) is the engine this is built on, starting from
+  commit `c271b82` with its history kept.
+- **[colsto's video](https://www.youtube.com/watch?v=UytYrhYLOKI)** is where the method comes from.
+- **[geodoppler](https://github.com/dreamiurg/geodoppler)** by Dmytro Gaivoronsky (MIT) is the method the second engine follows.
+- **[adsb.lol](https://adsb.lol)** provides the flight data, under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
+- **Maps** use [MapLibre](https://maplibre.org), [OpenFreeMap](https://openfreemap.org) and [OpenStreetMap](https://www.openstreetmap.org/copyright), with terrain from Mapzen and USGS.
+- Other data credits are in the [upstream README](docs/UPSTREAM_README.md#credits-and-data).
+
+Dopplerprint Studio is made by [@parthsharma365628](https://github.com/parthsharma365628). Claude Code wrote much of its code and docs.
+
+[MIT licence](LICENSE).
