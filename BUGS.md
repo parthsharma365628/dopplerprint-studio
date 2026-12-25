@@ -1260,3 +1260,24 @@ The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight dat
 - Wrong result: a height of 1e300 ft or a single position 100 km away was kept, with speeds of up to 1e14 m/s in the track around it.
 - Update 2026-12-25 06:05 IST (Claude, flight data): heights outside -500 to 20,000 m and single stray positions are left out, and a track is split where
   it still jumps. The same 200,000 logs then gave no crash and no speed above 2,500 m/s. Proof: `two_aircraft_in_one_table_are_refused`.
+
+### BUG-20261225-FD3 (P3) — A day that isn't published yet is reported as "http status: 403"
+
+- Status: RESOLVED
+- Found: 2026-12-25 06:45 IST by Claude (flight data), by asking for odd dates
+- Where: crates/dp-core/src/app/fetch.rs (release()), app/flights.rs (nearby())
+- Wrong result: when GitHub limits its list (60 requests an hour per network), a recording from today or yesterday ended in a bare "http
+  status: 403". `dopplerprint flights` also looked for archives of future dates.
+- Update 2026-12-25 06:45 IST (Claude, flight data): it now says that the day is probably not published yet and when to try again, and `flights` refuses
+  future dates as `locate` does. Proof: `a_refusal_by_github_is_explained`.
+
+### BUG-20261225-FD4 (P2) — A pass at midnight UTC is searched with half a flight
+
+- Status: RESOLVED
+- Found: 2026-12-25 07:00 IST by Claude (flight data), by listing real flights over Livermore, California across 00:00 UTC
+- Where: crates/dp-core/src/adsb/query.rs (load_tracks_with())
+- Wrong result: the archive has one file per aircraft and day, so every flight in the air at 00:00 UTC (7 PM in New York, 4 PM in California, an
+  hour later in summer) became two unrelated tracks, and a pass within about a minute of it had half a curve. Good answers were withheld.
+- Update 2026-12-25 07:00 IST (Claude, flight data): the halves are joined when they are at most 60 s apart and the second starts where the first was
+  heading. Proof: `a_flight_cut_at_midnight_is_whole_again`. Three real flights over Livermore on 12 May 2026 with simulated sound, both
+  engines: before 2 of 6 found, now 5 of 6, all within 0.1 km. Given a start time 41 minutes off, none of the 6 is answered.

@@ -60,12 +60,21 @@ pub(super) fn release(date: &str) -> Result<Day> {
             return Ok(Some(Day { date: date.into(), tag, parts }));
         }
         // Other names, or a part among them that wasn't found.
-        match listed(date, tag)? {
+        let day = listed(date, tag).or_else(|e| if parts.is_empty() { not_there(date, e) } else { Err(e) });
+        match day? {
             Some(d) if !whole(&d.parts)? => bail!("the adsb.lol archive {} is not complete", d.tag),
             d => Ok(d),
         }
     };
     first_good(&SERVERS, of)?.with_context(|| format!("adsb.lol has no archive for {date} (yet); days are published a day or two later"))
+}
+
+/// GitHub limits how often its list is asked for. With none of the usual files there, the day is most likely not out yet.
+fn not_there(date: &str, e: anyhow::Error) -> Result<Option<Day>> {
+    if !e.is::<http::Refused>() {
+        return Err(e);
+    }
+    Err(e.context(format!("adsb.lol seems to have no archive for {date} yet (days are published a day or two later), and GitHub wouldn't confirm it")))
 }
 
 /// What the first of `from` to have something has. A failure counts only when none has.
@@ -224,6 +233,14 @@ mod tests {
         let t = 1_778_778_120.0;
         assert_eq!(dates_between(t - 900.0, t + 3600.0), ["2026-05-14"]);
         assert_eq!(dates_between(t, t + 86_400.0), ["2026-05-14", "2026-05-15"]);
+    }
+
+    #[test]
+    fn a_refusal_by_github_is_explained() {
+        let e = Err::<(), _>(http::Refused(403)).context("GET x").unwrap_err();
+        let said = format!("{:#}", not_there("2026-12-24", e).unwrap_err());
+        assert!(said.contains("no archive for 2026-12-24 yet") && said.contains("try again in an hour"), "{said}");
+        assert_eq!(not_there("2026-12-24", anyhow::anyhow!("no route")).unwrap_err().to_string(), "no route");
     }
 
     #[test]

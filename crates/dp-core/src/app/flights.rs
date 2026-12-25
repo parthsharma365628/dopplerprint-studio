@@ -16,10 +16,9 @@ use super::NeedsInput;
 use super::cache::{Cache, gb};
 use super::fetch::{Day, FetchOptions, dates_between, ensure_days, ensure_typedb, release};
 use super::http;
-use super::inputs::{resolve_area, terrain};
+use super::inputs::{past_start, resolve_area, terrain};
 use super::place::Area;
 use super::ui::Ui;
-use super::when::parse_start;
 use super::LocateRequest;
 use crate::adsb::heatmap::{self, Bbox};
 use crate::adsb::partial::{Layout, OverBudget, RangeRead, parallel, read_traces};
@@ -192,7 +191,7 @@ pub struct Nearby {
 /// Flights near `req.near` for `hours` from `req.start`, fetched if need be, as `locate` would load them.
 pub fn nearby(req: &LocateRequest, hours: f64, ui: &dyn Ui) -> Result<(Nearby, (f64, f64))> {
     let cache = Cache::resolve(req.cache.as_deref())?;
-    let start = parse_start(req.start.as_deref().unwrap_or_default())?.t;
+    let start = past_start(req.start.as_deref().unwrap_or_default())?.t;
     let area = resolve_area(req, &cache, ui)?;
     let window = (start, start + hours * 3600.0);
     let b = bbox(&area, 0.0);
