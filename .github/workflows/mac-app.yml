@@ -90,23 +90,6 @@ jobs:
           npm install --no-save --no-package-lock --prefix tools/windows playwright-core@1.56.1
           node tools/windows/node_modules/playwright-core/cli.js install webkit
       - run: tools/mac/smoke.sh out/Dopplerprint-Mac.zip crates/dp-serve/src/web/samples/one-pass.mp3 "$RUNNER_TEMP/shots"
-      - name: TEMPORARY what a downloaded copy shows
-        if: always()
-        continue-on-error: true
-        timeout-minutes: 3
-        run: |
-          (mkdir -p ~/q2; ditto -x -k out/Dopplerprint-Mac.zip ~/q2; cd ~/q2; chmod -R u+w .; xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" Dopplerprint.app
-          xattr -w com.apple.quarantine "00c3;$(printf %x $(date +%s));Safari;$(uuidgen)" Dopplerprint.app
-          open Dopplerprint.app & sleep 8; screencapture -x "$RUNNER_TEMP/shots/q3.png"
-          osascript -e 'tell application "System Events" to tell (first process whose bundle identifier is "io.github.parthsharma365628.dopplerprint-studio") to click button "No Downloads" of window 1' & sleep 10
-          echo "APPROVED COPY: $(curl -s -m 3 http://127.0.0.1:8737/api/info | head -c 200)"; pgrep -fl opplerprint
-          screencapture -x "$RUNNER_TEMP/shots/q4.png"; pkill -f q2/Dopplerprint.app; pkill dopplerprint) || true
-          spctl --status; mkdir -p ~/q "$RUNNER_TEMP/shots"; ditto -x -k out/Dopplerprint-Mac.zip ~/q
-          spctl -a -vv ~/q/Dopplerprint.app || true
-          chmod -R u+w ~/q; xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" ~/q/Dopplerprint.app
-          open ~/q/Dopplerprint.app & sleep 12; screencapture -x "$RUNNER_TEMP/shots/q1.png"
-          open "x-apple.systempreferences:com.apple.preference.security?Security" & sleep 10; screencapture -x "$RUNNER_TEMP/shots/q2.png"
-          for f in "$RUNNER_TEMP"/shots/*.png; do sips -s format jpeg -s formatOptions 45 --resampleWidth 1000 "$f" --out "$f.jpg" >/dev/null; echo "SHOT $(basename "$f") $(base64 -i "$f.jpg" | tr -d '\n')"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
