@@ -34,8 +34,8 @@ wait_for 20 gone || fail "Quit in the question did not quit"
 down || fail "a server was started without an answer"
 
 start "No Downloads"
-sleep 8; screencapture -x "$shots/browser.png" || true  # the page in the person's own browser
-ps -axo command | grep -q "[-]-allow-download false" || fail "No Downloads was not honoured"
+sleep 20; screencapture -x "$shots/browser.png" || true  # the page in the person's own browser
+pgrep -f "dopplerprint serve .*--allow-download false" >/dev/null || fail "No Downloads was not honoured"
 job '{}'
 jq '{state, outcome}' <<<"$job"
 [ "$(jq -r .state <<<"$job")" = done ] || fail "the recording was not analysed"
@@ -72,7 +72,7 @@ echo "All start checks passed."
 
 # A search near a place, with the flights downloaded, then again from the cache. The example's time and place are known.
 start "Allow Downloads"
-ps -axo command | grep -q "[-]-allow-download true" || fail "Allow Downloads was not honoured"
+pgrep -f "dopplerprint serve .*--allow-download true" >/dev/null || fail "Allow Downloads was not honoured"
 for round in downloading "from the cache"; do
   began=$SECONDS
   job '{"start":"2026-09-08T13:23:20Z","tolerance_s":30,"near":"40.43,-83.18","radius_km":10}'
