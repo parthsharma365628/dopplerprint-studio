@@ -24,10 +24,12 @@ pub(super) fn leading_trim(path: &Path, reader: &mut dyn FormatReader, params: &
     0
 }
 
-/// Pre-skip from an RFC 7845 OpusHead (Ogg and Matroska CodecPrivate both carry it).
+/// Pre-skip from an RFC 7845 OpusHead (Ogg and Matroska CodecPrivate both carry it), version 1. The reader also passes on
+/// what MP4 has instead, under the same name, as version 0: there the numbers are the other way round.
 fn opus_pre_skip(head: Option<&[u8]>) -> Option<u64> {
     let h = head?;
-    (h.len() >= 12 && &h[..8] == b"OpusHead").then(|| u16::from_le_bytes([h[10], h[11]]) as u64)
+    let of = if h.get(8) == Some(&0) { u16::from_be_bytes } else { u16::from_le_bytes };
+    (h.len() >= 12 && &h[..8] == b"OpusHead").then(|| u64::from(of([h[10], h[11]])))
 }
 
 /// iTunes gapless tag: " 00000000 PPPPPPPP EEEEEEEE LLLLLLLLLLLLLLLL ..." with hex priming P.
@@ -60,7 +62,7 @@ fn read_box(f: &mut File, end: u64) -> Option<([u8; 4], u64, u64)> {
 }
 
 /// Child boxes of `[start, end)` as (type, body start, end).
-fn children(f: &mut File, start: u64, end: u64) -> Vec<([u8; 4], u64, u64)> {
+pub(super) fn children(f: &mut File, start: u64, end: u64) -> Vec<([u8; 4], u64, u64)> {
     let mut out = Vec::new();
     let mut at = start;
     while f.seek(SeekFrom::Start(at)).is_ok() {
@@ -100,11 +102,11 @@ fn mp4_edit_start(path: &Path, sr: u32) -> Option<u64> {
             continue;
         }
         let mdhd = find(&mdia, b"mdhd").and_then(|(s, e)| body(&mut f, s, e))?;
-        let ts_off = if mdhd[0] == 1 { 20 } else { 12 };
+        let ts_off = if *mdhd.first()? == 1 { 20 } else { 12 };
         let scale = u32::from_be_bytes(mdhd.get(ts_off..ts_off + 4)?.try_into().ok()?) as u64;
         let (es, ee) = find(&trak, b"edts")?;
         let elst = find(&children(&mut f, es, ee), b"elst").and_then(|(s, e)| body(&mut f, s, e))?;
-        let (v1, n) = (elst[0] == 1, u32::from_be_bytes(elst.get(4..8)?.try_into().ok()?) as usize);
+        let (v1, n) = (*elst.first()? == 1, u32::from_be_bytes(elst.get(4..8)?.try_into().ok()?) as usize);
         let entry = if v1 { 20 } else { 12 };
         for i in 0..n {
             let o = 8 + i * entry;
@@ -120,4 +122,14 @@ fn mp4_edit_start(path: &Path, sr: u32) -> Option<u64> {
         return None;
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_pre_skip_of_opus_is_read_both_ways_round() {
+        let skip = |version: u8, n: [u8; 2]| super::opus_pre_skip(Some(&[&b"OpusHead"[..], &[version, 1], &n, &[0; 7]].concat()));
+        assert_eq!((skip(1, [0x38, 1]), skip(0, [1, 0x38])), (Some(312), Some(312)));
+        assert_eq!(super::opus_pre_skip(Some(b"OpusHead\x01")), None);
+    }
 }
