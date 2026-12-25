@@ -23,6 +23,7 @@
 | Use only part of it | On Locate: drag the two edges on the picture of the sound. The browser cuts the recording and moves the start time along, then uploads only that part. See "Cutting a recording" below |
 | Engine only | Plays just the engine's traced note and its overtones, with other sounds filtered out |
 | Other searches | On a result: every search of the same recording, with a warning when their answers are over 1 km apart |
+| Before you share | On a result: whether the recording gives its place away, and what to do about it if it should stay private |
 | Save | The view as a picture, or the flyover as a film with its sound, both with the map credits |
 | Settings | Metric or US units, day or night colours, keyboard shortcuts. Kept in the browser |
 | Examples | Three bundled results that work with no data and no internet |
@@ -42,11 +43,20 @@ older field in the last column.
 | `rejected` | `{lat, lon, score}` of the turned-down best candidate | `location` of an `inconclusive` result |
 | `reasons` | `[{code, message}]`, why there is no answer | `message` |
 | `checks` | `[{name: "chance", passed, value, threshold, message}]` | `decoy.scores` against the best score |
-| `flights` | `{provider, source: "area" or "day", dates, downloaded}`, where the flights came from; `downloaded` is in bytes | Unknown |
+| `flights` | `{provider, source: "area" or "day", dates, downloaded, no_track}`, where the flights came from; `downloaded` is in bytes, `no_track` counts aircraft nearby that the archive has no track of | Unknown |
+| `flight_logs` | Names of aircraft added with `--flight-log` or "Your own flight log"; absent without any | None |
+| `engine` | `standard` or `geodoppler`, the search that ran. Scores of the two can't be compared, and `geodoppler` has no `posterior` | `standard` |
 
 `alternatives` are other spots, never the best one.
 
 `passes_from` says who chose the curves: `engine`, `tuned` (settings were changed) or `edited` (picked or drawn by hand).
+
+## Comparing answers
+
+"Get a second opinion" on a result does two things. It searches the recording again with the other engine, and it compares
+the answer with one from another program or a known spot (`compare.js`): coordinates, JSON or GeoJSON, read in the page and
+sent nowhere. The verdict is agree, disagree or can't tell, from whether each spot lies in the other's region. Other
+programs' confidence is never shown, because it isn't comparable, and an import that is not an answer gets no place on the map.
 
 ## The 3D view
 
@@ -87,6 +97,8 @@ chance check, so the site shows the count beside the result and in the editor.
 | `POST /api/jobs/{id}/rerun` | A new job on the same audio | Change details and run again |
 | `POST /api/jobs/{id}/trace` | Every step from sound to curves, under `{settings}` (null for the usual ones) | See and fix the curves |
 | `POST /api/jobs/{id}/fit` | The curve that `{settings, points: [[s, Hz]], snap}` gives | Moving or drawing a curve |
+| `POST /api/overhead` | Propeller planes and helicopters about to pass `{near}`: `{area, planes: [{name, type_code, engine, in_s, distance_m, altitude_m}]}`. Asks adsb.lol, which learns the place to about 10 km ([how often it comes true](research/live_passes_2026-12-25.md)) | "Is a plane coming?" |
+| `POST /api/logs` | Keeps a flight log of the user's own and says what it holds: `{id, name, holds: {aircraft, from, to, positions}}`, or 422 with what is wrong. Body is the file, `X-Filename` its name. The form then carries `logs: [{id, name}]`. One that no recording uses is deleted after a day | "Your own flight log" |
 | `DELETE /api/jobs/{id}` | Removes the recording and results. While it is being analysed: stops the search and keeps the recording (202) | Delete, Stop this search |
 | `GET /api/jobs/{id}/audio` | The uploaded file | Player |
 | `GET /api/jobs/{id}/files/{json,geojson,gpkg,html,spectrogram}` | Result files | Result, map, downloads |
@@ -96,7 +108,8 @@ Errors are `{"error": "<sentence>"}` with a 4xx or 5xx status.
 ## What leaves the computer
 
 The recording doesn't. The browser loads map backgrounds from OpenFreeMap, USGS (aerial photos) and AWS (terrain), so
-those services can see which area is on screen. The engine fetches flight logs, place names, terrain and weather. If the
+those services can see which area is on screen. The engine fetches flight logs, place names, terrain and weather. "Is a plane coming?" tells adsb.lol the place to
+about 10 km every 15 seconds while it is on. If the
 map backgrounds can't be reached, the site falls back to a bundled chart of the example area. The allowed hosts are in
 `APP_CSP` in `crates/dp-serve/src/assets.rs`.
 

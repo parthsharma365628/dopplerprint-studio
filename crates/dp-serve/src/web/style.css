@@ -65,6 +65,10 @@ nav a[aria-current] { background: var(--panel); color: var(--ink); }
 .file { color: var(--muted); overflow-wrap: anywhere; }
 .coords { white-space: nowrap; }
 .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.logs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.logs li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.logs button { flex: none; }
+.logs:empty { display: none; }
 .hint, .quiet { color: var(--muted); font-size: 14px; }
 .error, .hint.error { color: var(--magenta); font-weight: 500; }
 .error:empty { display: none; }
@@ -134,7 +138,7 @@ body.wide main { grid-template-columns: 0 minmax(0, 1fr); } body.wide #side { vi
 #card { position: absolute; top: 116px; left: 17px; width: 310px; max-width: calc(100% - 34px); max-height: calc(100% - 134px); overflow: auto; background: var(--panel); border: 1px solid var(--ink); border-radius: 4px; padding: 14px 16px 16px; font-size: 15px; }
 .check { display: flex; gap: 10px; min-height: 30px; }
 #tour { padding: 14px 16px; background: var(--wash); border-left: 4px solid var(--blue); } #tour h2 { margin-top: 0; }
-#rec-row { margin: 12px 0; } #rec-row small { display: block; margin-top: 4px; font-size: 14px; color: var(--muted); } #rec-row .row { margin: 0; } #rec-level { flex: 1; min-width: 80px; height: 14px; }
+#rec-row, #coming-row { margin: 12px 0; } #coming-row .logs { margin: 8px 0; } #rec-row small, #coming-row small { display: block; margin-top: 4px; font-size: 14px; color: var(--muted); } #rec-row .row, #coming-row .row { margin: 0; } #rec-level { flex: 1; min-width: 80px; height: 14px; }
 .check small { display: block; font-size: 14px; color: var(--muted); }
 .readout { font-weight: 500; }
 #card { z-index: 2; } #card > *, #panel > *, #panel section > *, #panel form > * { flex: none; }
@@ -150,6 +154,7 @@ body.wide main { grid-template-columns: 0 minmax(0, 1fr); } body.wide #side { vi
 .p-ring { fill: none; stroke: var(--magenta); stroke-width: 3; } .p-dot { fill: var(--magenta); stroke: var(--halo); stroke-width: 2; } .p-tick { stroke: var(--magenta); stroke-width: 3; }
 .p-alt { fill: var(--halo); stroke: var(--magenta); stroke-width: 3; }
 .p-job { fill: var(--magenta); stroke: var(--halo); stroke-width: 2.5; } .pin-job { --s: 24px; cursor: pointer; } .pin-job span { display: none; } .pin-job:is(:hover, .on, :focus-visible) { --s: 32px; z-index: 5; } .pin-job:is(:hover, .on, :focus-visible) span { display: block; }
+.p-other { fill: var(--halo); stroke: var(--ink); stroke-width: 3; } .pin-other { --s: 22px; z-index: 4; }
 .p-guess { fill: var(--halo); stroke: var(--muted); stroke-width: 2; stroke-dasharray: 4 3; } .pin-guess text { fill: var(--muted); font: 600 16px Barlow, sans-serif; }
 .p-truth { fill: var(--ink); stroke: var(--halo); stroke-width: 2; }
 .p-test { fill: var(--blue); stroke: var(--halo); stroke-width: 1.5; } .p-hole { fill: var(--halo); }

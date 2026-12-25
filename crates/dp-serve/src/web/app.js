@@ -13,6 +13,7 @@ import { Hud } from "./hud.js";
 import { Profile } from "./profile.js";
 import { library, spotOf } from "./library.js";
 import { still as picture, film, canFilm } from "./picture.js";
+import { comparison } from "./compare.js";
 import { cut } from "./trim.js";
 import { spots } from "./record.js";
 import { later } from "./when.js";
@@ -149,13 +150,13 @@ async function show(data) {
   player.tone = toneOf(events); player.emit("state");
   chart(); dock();
 }
-/** The engine's lowest note over time, from the fitted curves: that of the nearest curve in time. */
+/** The engine's lowest note over time, from the curves matched to a flight: that of the nearest in time, and of two at once the one whose plane is nearer its closest point. */
 function toneOf(events) {
-  const c = events.map((e) => e.curve && { fit: e.curve.fit, k: e.curve.harmonic || 1 }).filter((x) => x?.fit?.length > 1);
+  const c = events.map((e) => e.matched && e.curve && { mid: (e.curve.fit?.[0]?.[0] + e.curve.fit?.at(-1)?.[0]) / 2, fit: e.curve.fit, k: e.curve.harmonic || 1 }).filter((x) => x?.fit?.length > 1);
   if (!c.length) return null;
   const away = ({ fit }, t) => Math.max(0, fit[0][0] - t, t - fit.at(-1)[0]);
   return (t) => {
-    const { fit, k } = c.reduce((a, b) => (away(b, t) < away(a, t) ? b : a)), i = fit.findIndex((p) => p[0] >= t);
+    const { fit, k } = c.reduce((a, b) => ((away(b, t) - away(a, t) || Math.abs(b.mid - t) - Math.abs(a.mid - t)) < 0 ? b : a)), i = fit.findIndex((p) => p[0] >= t);
     if (i <= 0) return fit[i < 0 ? fit.length - 1 : 0][1] / k;
     const [a, b] = [fit[i - 1], fit[i]]; return (a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0] || 1)) / k;
   };
@@ -230,6 +231,11 @@ const actions = (job) => ({
   go: (p) => map.map.easeTo({ center: p, zoom: Math.max(14, map.map.getZoom()) }),
   considered,
   again: () => { location.hash = `again-${job.id}`; },
+  engine: (name) => { swap = name; location.hash = `again-${job.id}`; },
+  compare: () => comparison({ at: cur.mic, rings: regions().flatMap((f) => (f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates)) }, (other, name) => {
+    if (other?.at && cur.mic && !map.map.getBounds().contains(other.at)) { cur.framed = false; map.fit([cur.mic, other.at], phone.matches ? 40 : { top: 110, bottom: 60, left: 60, right: 270 }); }
+    map.pin("other", "other", other?.at || null, { label: name }); map.put("other", (other?.rings || []).map((r) => ({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: r } })));
+  }, cur.compared ??= {}),
   remove: () => confirmRemove(job),
 });
 
@@ -281,13 +287,14 @@ async function example(id, mine, lead) {
   await ready;
 }
 
+let swap = null;         // engine to choose once the form is filled in again
 function newForm(mine, job) {
   empty(); timeline.load({}); player.load(null, 0);
   map.set({ showCoverage: true, picking: false });
   panel(form.el, !engine && h("p", { className: "note" }, "This page has no engine behind it, so it can show your recording but not locate it. Build it from the project's repository, run ", h("code", {}, "dopplerprint serve --open"), " and use the page that opens."));
   form.mounted();
   if (!job && form.reuse && !form.file) form.forget();
-  if (job) { form.fill(job); api.audioBlob(job.audio_url).then((b) => mine === route && preview(b, mine)).catch(() => {}); }
+  if (job) { form.fill(job); if (swap) form.use(swap); swap = null; api.audioBlob(job.audio_url).then((b) => mine === route && preview(b, mine)).catch(() => {}); }
   else if (form.file) preview(form.file, mine);
   else if (!form.reuse) form.need([]);
   form.area();
@@ -395,7 +402,7 @@ async function finish(job, mine) {
   repaint = () => panel(data.missing.length > 0 && h("p", { className: "note", role: "status" }, `Some of this result couldn't be read: ${data.missing.join(", ")}. Run it again to rebuild ${data.missing.length > 1 ? "them" : "it"}.`), resultPanel(cur, actions(job)));
   repaint();
   const more = (all) => { const o = mine === route && others(job, all, distance); if (o) $("panel").lastElementChild.previousElementSibling.before(o); };
-  api.jobs().then(({ jobs: all }) => { const first = repaint; more(all); repaint = () => { first(); more(all); }; }).catch(() => {});
+  allJobs(job).then((all) => { if (mine !== route) return; const first = repaint; more(all); repaint = () => { first(); more(all); }; }).catch((e) => console.warn("other searches:", e.message));
   await ready;
 }
 
@@ -427,10 +434,16 @@ async function curves(id, mine) {
 let tracedJob = null;
 tracer.addEventListener("seek", (e) => player.seek(e.detail));
 tracer.addEventListener("search", async ({ detail }) => {
-  const { start, tolerance_s, near, radius_km } = tracedJob.form;
-  try { location.hash = `job-${(await api.rerun(tracedJob.id, { start, tolerance_s, near, radius_km, ...detail })).id}`; }
+  try { location.hash = `job-${(await api.rerun(tracedJob.id, { ...tracedJob.form, settings: null, passes: null, ...detail })).id}`; }
   catch (e) { toast(e.message); }
 });
+
+/** The recordings made after `job`'s sound was first uploaded: every search of it is among them. */
+async function allJobs(job) {
+  const first = job.source || job.id; let { jobs } = await api.jobs();
+  while (jobs.length && jobs.at(-1).id > first) { const next = (await api.jobs(jobs.at(-1).id)).jobs; if (!next.length) break; jobs = [...jobs, ...next]; }
+  return jobs;
+}
 
 async function recordings(mine) {
   empty(); timeline.load({}); player.load(null, 0); map.set({ showCoverage: false, picking: false });
@@ -442,12 +455,14 @@ async function recordings(mine) {
     return;
   }
   let pins = [], settle = 0, first = true;
+  const kept = {};
   const draw = () => panel(h("h1", {}, "My recordings"), library(jobs, {
     more: async () => {
-      const words = $("find")?.value, next = await api.jobs(jobs.at(-1).id).catch((e) => toast(e.message));
+      const next = await api.jobs(jobs.at(-1).id).catch((e) => toast(e.message));
       if (!next || mine !== route) return;
-      jobs = [...jobs, ...next.jobs]; total = next.jobs.length ? next.total : jobs.length; draw();
-      if (words) { $("find").value = words; $("find").dispatchEvent(new Event("input")); }
+      jobs = [...jobs, ...next.jobs]; total = next.jobs.length ? next.total : jobs.length;
+      const top = $("panel").scrollTop, at = document.activeElement?.id; draw();
+      $("panel").scrollTop = top; ($(at === "find" ? at : "older") || $("panel")).focus({ preventScroll: true });
     },
     remove: confirmRemove,
     show: (list) => {
@@ -459,7 +474,7 @@ async function recordings(mine) {
       clearTimeout(settle); settle = setTimeout(() => { if (mine !== route) return; if (at.length) map.fit(at.map(([, p]) => p), phone.matches ? 50 : 110, 13); else map.fit([[-124, 25], [-67, 49]], 30, 6); }, first ? 0 : 500); first = false;
     },
     point: (j) => { for (const [id, m] of map.pins) m.getElement().classList.toggle("on", !!j && id === `job-${j.id}`); },
-  }, total));
+  }, total, kept));
   draw();
 }
 

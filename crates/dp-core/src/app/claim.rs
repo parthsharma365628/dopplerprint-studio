@@ -47,6 +47,7 @@ pub fn judge(rep: &Report, region: Option<&Inside>, place: Area) -> Claim {
         Some(0.0) => (Fit::Consistent, "The aircraft heard fit the logged flights at the claimed place and time. This does not prove the claim: it only means nothing here speaks against it.".into()),
         Some(d) if d >= FAR_KM => (Fit::DoesNotFit, format!("The aircraft heard fit a place {d:.0} km outside the claimed area instead.")),
         Some(d) => (Fit::CantTell, format!("The best fit is {d:.1} km outside the claimed area, which is too close to call.")),
+        None if rep.status == Status::Found => (Fit::CantTell, "There is no measured 90% area to compare the claim with. The standard engine gives one.".into()),
         None => (Fit::CantTell, "No trusted match was found, and that alone says nothing about the claim: planes can be missing from the flight log, or too faint to hear.".into()),
     };
     Claim { fit, place, distance_km, message }

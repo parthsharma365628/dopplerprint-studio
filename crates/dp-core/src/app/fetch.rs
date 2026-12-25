@@ -11,6 +11,7 @@ use crate::adsb::{IngestOptions, ingest_day};
 
 /// docs/DATA.md: a ~3.5 GB day becomes a ~1.5 GB store.
 const STORE_PER_RAW: f64 = 0.45;
+const TAR_END: u64 = 1024;
 const TYPES_URL: &str = "https://raw.githubusercontent.com/wiedehopf/tar1090-db/master/db/icao_aircraft_types.js";
 const REGISTRY_URL: &str = "https://raw.githubusercontent.com/wiedehopf/tar1090-db/csv/aircraft.csv.gz";
 
@@ -52,17 +53,39 @@ pub fn release_tag(date: &str, server: &str) -> String {
 
 /// The archive of `date`, from the first server that has it.
 pub(super) fn release(date: &str) -> Result<Day> {
-    for server in SERVERS {
+    let of = |server: &str| -> Result<Option<Day>> {
         let tag = release_tag(date, server);
         let parts = parts_by_name(date, &tag)?;
-        if !parts.is_empty() {
-            return Ok(Day { date: date.into(), tag, parts });
+        if !parts.is_empty() && whole(&parts)? {
+            return Ok(Some(Day { date: date.into(), tag, parts }));
         }
-        if let Some(d) = listed(date, tag)? {
-            return Ok(d);
+        // Other names, or a part among them that wasn't found.
+        match listed(date, tag)? {
+            Some(d) if !whole(&d.parts)? => bail!("the adsb.lol archive {} is not complete", d.tag),
+            d => Ok(d),
+        }
+    };
+    first_good(&SERVERS, of)?.with_context(|| format!("adsb.lol has no archive for {date} (yet); days are published a day or two later"))
+}
+
+/// What the first of `from` to have something has. A failure counts only when none has.
+fn first_good<T>(from: &[&str], of: impl Fn(&str) -> Result<Option<T>>) -> Result<Option<T>> {
+    let mut failed = None;
+    for s in from {
+        match of(s) {
+            Ok(Some(d)) => return Ok(Some(d)),
+            Ok(None) => {}
+            Err(e) => failed = failed.or(Some(e)),
         }
     }
-    bail!("adsb.lol has no archive for {date} (yet); days are published a day or two later")
+    failed.map_or(Ok(None), Err)
+}
+
+/// Whether `parts` are all there are: a tar ends in two empty blocks, and one cut into parts only does so at the end.
+fn whole(parts: &[Asset]) -> Result<bool> {
+    let Some(last) = parts.last().filter(|p| p.size >= TAR_END) else { return Ok(false) };
+    let end = http::range(&last.url, last.size - TAR_END, TAR_END as usize).with_context(|| format!("reading the end of {}", last.name))?;
+    Ok(end.iter().all(|&b| b == 0))
 }
 
 /// Parts under their usual names. Needs no GitHub API call, which are limited to 60 an hour per network.
@@ -71,7 +94,7 @@ fn parts_by_name(date: &str, tag: &str) -> Result<Vec<Asset>> {
     for c in 'a'..='z' {
         let name = format!("{tag}.tar.a{c}");
         let url = format!("https://github.com/adsblol/globe_history_{}/releases/download/{tag}/{name}", &date[..4]);
-        let Some((_, size)) = http::resolve(&url)? else { break };
+        let Some(http::Found { size, .. }) = http::resolve(&url)? else { break };
         parts.push(Asset { name, size, url });
     }
     Ok(parts)
@@ -102,11 +125,11 @@ fn listed(date: &str, tag: String) -> Result<Option<Day>> {
     Ok(Some(Day { date: date.into(), tag, parts }))
 }
 
-/// Download and ingest every date in `dates` that the cache doesn't hold yet.
-pub fn ensure_days(cache: &Cache, dates: &[String], o: &FetchOptions, ui: &dyn Ui) -> Result<()> {
+/// Download and ingest every date in `dates` that the cache doesn't hold yet. Returns the bytes downloaded.
+pub fn ensure_days(cache: &Cache, dates: &[String], o: &FetchOptions, ui: &dyn Ui) -> Result<u64> {
     let missing: Vec<&String> = dates.iter().filter(|d| !cache.has_day(d)).collect();
     if missing.is_empty() {
-        return Ok(());
+        return Ok(0);
     }
     let list = missing.iter().map(|d| d.as_str()).collect::<Vec<_>>().join(" and ");
     if o.offline {
@@ -147,7 +170,7 @@ pub fn ensure_days(cache: &Cache, dates: &[String], o: &FetchOptions, ui: &dyn U
     for d in &days {
         fetch_day(cache, d, o.keep_raw, ui)?;
     }
-    Ok(())
+    Ok(total)
 }
 
 fn fetch_day(cache: &Cache, d: &Day, keep_raw: bool, ui: &dyn Ui) -> Result<()> {
@@ -201,6 +224,18 @@ mod tests {
         let t = 1_778_778_120.0;
         assert_eq!(dates_between(t - 900.0, t + 3600.0), ["2026-05-14"]);
         assert_eq!(dates_between(t, t + 86_400.0), ["2026-05-14", "2026-05-15"]);
+    }
+
+    #[test]
+    fn a_broken_server_is_passed_over_and_reported_only_when_no_other_has_the_day() {
+        let of = |s: &str| match s {
+            "broken" => bail!("not complete"),
+            "none" => Ok(None),
+            s => Ok(Some(s.to_string())),
+        };
+        assert_eq!(first_good(&["broken", "good"], of).unwrap().as_deref(), Some("good"));
+        assert!(first_good(&["none"], of).unwrap().is_none());
+        assert_eq!(first_good(&["broken", "none"], of).unwrap_err().to_string(), "not complete");
     }
 
     #[test]

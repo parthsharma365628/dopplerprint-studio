@@ -60,7 +60,8 @@ impl RawTrace {
 pub fn parse_trace(bytes: &[u8]) -> anyhow::Result<RawTrace> {
     if bytes.starts_with(&[0x1f, 0x8b]) {
         let mut buf = Vec::with_capacity(bytes.len() * 6);
-        flate2::read::MultiGzDecoder::new(bytes).read_to_end(&mut buf)?;
+        // A real one unpacks to a few MB. Cut short, a bigger one fails to parse.
+        flate2::read::MultiGzDecoder::new(bytes).take(500_000_000).read_to_end(&mut buf)?;
         Ok(serde_json::from_slice(&buf)?)
     } else {
         Ok(serde_json::from_slice(bytes)?)

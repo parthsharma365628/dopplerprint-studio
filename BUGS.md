@@ -740,6 +740,125 @@ soften the claim (see BUG-20261225-24).
   under 0.5 km², and that the true spot lies in a cell of the 90% region. Proof: `locates_a_turning_flight` in
   `tests/app_locate.rs`.
 
+### BUG-20261225-42 (P2, PR #7) — Relief mending still erases legitimate ~0 m ground (residual BUG-20261225-12)
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at PR #7 head f2b7626
+- Where: crates/dp-serve/src/web/relief.js (mend())
+- Trigger: tile with a wild pixel, >90% non-zero, 1st percentile of non-zero land >120 m (e.g. 92% plateau at
+  1000 m + 8% sea/lake at 0 m + one ±32767 pixel).
+- Wrong result: every |v|<6 pixel marked bad, sea/lake filled to plateau height. Island/canyon checks do not
+  cover this branch.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `54d2982`. Zeros are taken out only as a patch that lies within 48
+  points of a fault, and only when zeros fill under 3% of the tile. In the two faulty public tiles looked at
+  (12/1101/1544 and 13/2203/3089) the largest such patch has 70 points of 65,536. Proof: the web check "broken
+  ground" keeps an 8% lake beside a 1,000 m plateau, with the wild point away from it and inside it. Left: a real
+  lake at sea level under 3% of a tile and beside a fault would still be filled.
+
+### BUG-20261225-43 (P2, PR #7) — Terrain landing retries can exhaust (residual BUG-20261225-11)
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at PR #7 head f2b7626
+- Where: crates/dp-serve/src/web/map.js (land(tries))
+- Trigger: keep map moving / origin off-screen >~20 s while tiles load, then stop.
+- Wrong result: retries end at tries=0, no further seek() fires once tiles are loaded, landed stays false,
+  heights stay sea-level-labelled with scene base 0 until navigation.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `54d2982`. The height is looked up again whenever the map comes to
+  rest without one. Proof: the web check "BUG-20261225-43" clears the retries, moves the map, and the ground is
+  found.
+
+### BUG-20261225-44 (P3, PR #7) — Trim cannot help oversize files
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at PR #7 head f2b7626
+- Where: crates/dp-serve/src/web/form.js (choose(), DECODE_MAX)
+- Wrong result: file over maxUpload is rejected with "Trim it…" but never stored/previewed, so the trim UI is
+  never offered; >80 MB gets spec=null → form.offer(false). The instructed action is impossible on the page.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `54d2982`. The page can't cut a file it can't decode, so the
+  message now says to cut it in an audio editor first. The upload limit is 1 GB by default, far above the 80 MB that
+  a page can decode. Wording only, no test.
+
+### BUG-20261225-45 (P3, PR #7) — Compare-searches warning missing when current search is not found
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at PR #7 head f2b7626
+- Where: crates/dp-serve/src/web/result.js (others())
+- Wrong result: disagreement (far) only computed against a found current spot; on a can't-tell search whose
+  two siblings found spots >1 km apart, both show "Located" with no warning/distances. Only newest 200 jobs
+  fetched, so older siblings silently absent despite docs saying "every search".
+- Update 2026-12-25 04:05 IST (Claude): fixed in `54d2982`. All searches are compared with each other, whatever this
+  one found, and older pages of the list are loaded until every search of the recording is in. Proof: the web check
+  "BUG-20261225-45 to 47", with 200 newer recordings in front.
+
+### BUG-20261225-46 (P3, PR #7) — Repaint race after navigation
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at PR #7 head f2b7626
+- Where: crates/dp-serve/src/web/app.js (finish())
+- Wrong result: api.jobs().then(...) unconditionally reassigns repaint over the captured previous closure
+  even after navigation; changing units afterwards can throw or repaint the old result over the current view.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `54d2982`. A late list is dropped once another page is open. Proof:
+  the same check, which then changes the units on the Locate page.
+
+### BUG-20261225-47 (P3, PR #7) — Engine-only tone uses unmatched/overlapping events
+- Status: RESOLVED
+- Found: 2026-12-25 02:55 IST, at PR #7 head f2b7626
+- Where: crates/dp-serve/src/web/app.js (toneOf(events))
+- Wrong result: every event curve used, including unmatched; overlapping passes all have away()==0 so first
+  in geojson order wins. Can't-tell results still offer "Engine only" filtering to an unmatched curve.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `54d2982`. Only curves matched to a flight are followed, so "can't
+  tell" doesn't offer it. Of two passes at once, the one nearer its middle is followed. Proof: the same check for
+  "can't tell"; two overlapping passes have no test.
+
+### BUG-20261225-50 (P2, PR #11) — Any lag, even a self-lag, bypasses two-microphone clock check
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/src/array/solve.rs (locate())
+- Trigger: two curves, clocks seconds apart, clocks_checked: false, plus Lag { a: 0, b: 0, t: 0.0, lag_s: 0.0 }.
+- Wrong result: refusal gate only tests rec.lags.is_empty(); a self-lag (modelled lag zero, no clock information)
+  or any single non-overlapping/insufficient lag bypasses ClocksUnchecked, so unchecked-clock two-mic answers
+  (the documented nearly-all-wrong case) can be returned.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `a45ff55`. An arrival time must name two different microphones, and
+  it takes 10 of them over at least 27 s that both curves cover to count as a clock check. Proof:
+  `a_few_arrival_times_do_not_vouch_for_the_clocks` with 0, 1 and 5 real arrival times and clocks 5 s apart.
+
+### BUG-20261225-51 (P3, PR #11) — Public array inputs can panic instead of CantTell
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/src/array/model.rs (mic(), lag()), array/solve.rs (roughness())
+- Trigger: more curves than mic positions; lag a/b out of range; curve t longer than f_hz.
+- Wrong result: index panic instead of Outcome::CantTell; locate() validates only >=2 curves with >=20 points.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `a45ff55`. `Recording::fits_together` is checked first and gives
+  `CantTell(BadInput)`. Proof: `input_that_does_not_belong_together_is_refused`.
+
+### BUG-20261225-52 (P2, PR #11) — Covariance from stale Jacobian
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/src/array/lm.rs (minimise()), consumed by array/solve.rs (flight())
+- Wrong result: Fit.normal documented as JtJ at the solution but is JtJ at the pre-step point when the final
+  accepted step moves x (clearest: iterations=1); no recomputation after loop. Region/height/speed/heading SDs
+  can use stale geometry; impact unquantified, reported coverage mostly conservative.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `a45ff55`. The Jacobian is taken again at the solution. Proof:
+  `the_normal_matrix_belongs_to_the_solution`, after 1 and after 40 steps. All tables in the research note were
+  measured again with it.
+
+### BUG-20261225-53 (P3, PR #11) — Example "Wrong" metric does not match research-note definition
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/examples/plane_from_mics.rs (one(), summary)
+- Wrong result: counts Wrong from nearest alternative only (>500 m and outside its region); documented definition
+  requires every returned flight >500 m off with truth outside its region. A farther alternative whose region
+  contains truth still counts Wrong — Wrong column can overcount vs stated definition.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `a45ff55`. The example now counts a pass as wrong only when every
+  returned flight is over 500 m off and leaves the truth out, as the note says.
+
+### BUG-20261225-54 (P3, PR #11) — Two-aircraft control is weaker than claimed
+- Status: RESOLVED
+- Found: 2026-12-25 03:40 IST, at main 778c587
+- Where: crates/dp-core/src/array/simulate.rs (record())
+- Wrong result: mic j records only paths[j.min(len-1)]; with 2 paths/3 mics, mic0 hears aircraft 1 only, mics
+  1-2 aircraft 2 only — no mic hears a mixture, tracker never chooses between simultaneous tones. Research wording
+  "each heard by a different microphone" is inaccurate for 3 mics.
+- Update 2026-12-25 04:05 IST (Claude): fixed in `a45ff55`. Right. The row is now called "one microphone hears
+  another aircraft" and the note is corrected. A new control lets every microphone hear both aircraft and follow the
+  nearer one from moment to moment; its numbers are in the note. Two tones mixed in one recording and traced by the
+  real tracker are still untested.
+
 ## Needs verification (new, 2026-12-25 01:35 IST, not counted as bugs)
 
 ### VERIFY-20261225-01 — False tone joins / greedy stealing
@@ -785,6 +904,90 @@ No new code commits beyond that merge at this check. Old-entry re-verification
 (BUG-20261225-23) still owed.
 
 ---
+
+## Found by the data source thread, 2026-12-25
+
+### BUG-20261225-25 (P2) — Two searches fetching flights at once can break each other
+
+- Status: `RESOLVED` in `1254dff`
+- Where: `crates/dp-core/src/app/flights.rs`, `write_whole` and `fetch_area`
+- Evidence: with two `locate` runs on one cache, downloading flights near two places on the same day, one ended with
+  "No such file or directory (os error 2)". Both wrote `spans.json.part`, and the first rename took the file away from
+  the second. Processing a day also replaces its folder, which a search reading it at that moment would miss.
+- Fix: a lock file in the area cache. Searches read together; one that adds flights waits for them, says so, and then
+  looks again at what is still missing. Temporary names carry the process id.
+- Proof: `a_change_to_the_area_store_waits_for_searches_reading_it` in `flights.rs`; the two real recordings that failed
+  were run again at the same time into an empty cache.
+
+The next seven are from the reviewer's live copy (found 2026-12-25 02:55 IST at `329d6fa`), whose evidence stands there.
+
+### BUG-20261225-35 (P2, PR #9) — Area download cap not enforced; unbounded decompression
+
+- Status: `RESOLVED` in `4cad5c2`
+- Evidence: `--max-cache-gb` was checked against an estimate only, and damaged headers or gzip data could claim any
+  size.
+- Fix: Traces stop before they pass what the limit leaves, and the search asks for a higher limit or a smaller area.
+  Snapshots over 200 MB, traces over 50 MB, and files that unpack too far are refused before they are read.
+- Proof: `finds_traces_whichever_part_comes_first` (budget one byte short),
+  `an_impossible_size_is_refused_before_reading`, `a_file_that_unpacks_too_far_is_refused`
+
+### BUG-20261225-36 (P2, PR #9) — Incomplete area fetch permanently marked covered
+
+- Status: `RESOLVED` in `579e5b1`
+- Evidence: Up to 10% of tracks could be absent, counted against aircraft fetched earlier, and later searches never
+  heard of it.
+- Fix: An archive never changes, so fetching again would not help. The absent aircraft are now kept with the fetch,
+  and every result that relies on it says how many can't be found (`flights.no_track`). The 10% counts only the
+  aircraft just asked for.
+- Proof: `aircraft_without_a_track_are_remembered`
+
+### BUG-20261225-37 (P3, PR #9) — Truncated archive accepted; auto fallback too narrow
+
+- Status: `RESOLVED` in `cb06a56`
+- Evidence: The first missing part ended the list and any beginning was taken as whole. `auto` fell back for one kind
+  of damage only.
+- Fix: The last part must end as a tar does, else the listing and then the other server are tried. `auto` offers the
+  whole day whenever the archive itself is damaged, but not when the connection failed.
+- Proof: `a_broken_server_is_passed_over_and_reported_only_when_no_other_has_the_day`,
+  `only_a_damaged_archive_calls_for_the_whole_day`; the ends of three real parts were read (17 May, 20 December 2026)
+
+### BUG-20261225-38 (P3, PR #9) — Cache integrity/keying can serve stale or empty data
+
+- Status: `RESOLVED` in `302adcd`
+- Evidence: `spans.json` was believed even with the store or traces gone, damaged traces were never fetched again, and
+  the layout was kept by date and size only.
+- Fix: A fetch is dropped when the store is gone or traces are missing, a trace must be readable to count, and names,
+  sizes and ETags of the parts identify an archive. Another version starts the day over.
+- Proof: `a_pool_with_files_missing_is_not_trusted`; a real trace was deleted from a real cache and the next search
+  repaired it
+
+### BUG-20261225-39 (P3, PR #9) — Network work before download confirmation / cache check
+
+- Status: `RESOLVED` in `8e4cdeb`
+- Evidence: All tar headers of every missing day were read before the question.
+- Fix: The limit is checked before any request. The question then needs only the few that find the archive; its
+  headers are read after the yes. The size named is an estimate, and the limit of 35 is what holds.
+- Proof: `the_cache_limit_is_checked_before_anything_is_asked_of_the_archive`
+
+### BUG-20261225-40 (P3, PR #9) — Borrowed height offsets from thin bins; is_empty inconsistency
+
+- Status: `RESOLVED` for `is_empty`, `DISPUTED` for the borrowing in `4f39964`
+- Evidence: `is_empty()` was true for a grid that could still be borrowed from. Nothing called it.
+- Fix: `is_empty()` is gone and `len()` is `full_bins()`. Borrowing stays, because it was measured: against aircraft
+  that report their height, on 20 December 2026, the error is 11 m median and 29 m at p90 when borrowed, single
+  aircraft included, against 46 and 122 m with no correction (docs/DATA.md).
+- Proof: `tests/adsb_neighbour.rs`
+
+### BUG-20261225-41 (P3, PR #9) — HTTP range robustness and download-size claim drift
+
+- Status: `RESOLVED` in `fef909e`
+- Evidence: As listed by the reviewer; all confirmed.
+- Fix: The start of each part received is checked, `Retry-After` is waited for (at most 60 s), an empty request asks
+  nothing, and the reply to a size question is capped. A snapshot cut mid-record is refused. A moment is covered only
+  when a fetch holds it. `downloaded` counts flight data received, also for whole days. `flights` uses cached ground
+  heights and says "above sea level". README gives about 1 GB for a whole day near one place.
+- Proof: `range_answers_are_checked`, `a_wrong_part_is_refused` (a real local server),
+  `picks_low_airborne_aircraft_in_the_box_and_span`, `a_pool_covers_only_what_was_fetched`
 
 ## Reviewer findings copied from the live mirror, 2026-12-25 03:55 IST
 
@@ -852,3 +1055,163 @@ The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight dat
   heard point.
 - Update 2026-12-25 04:05 IST (Claude, engine): fixed in `43e8b6f`. The closest approach is looked for only between the first and last heard points.
   Proof: `app::flown::tests::the_closest_point_was_heard`.
+
+### BUG-20261225-59 (P3, PR #13) — Microphone leak on recorder setup failure
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at main 82b1c50
+- Where: crates/dp-serve/src/web/record.js (record())
+- Wrong result: after getUserMedia succeeds, new MediaRecorder()/new AudioContext() throwing leaves
+  mic tracks live (only stopped in never-returned stop()); catch says "No microphone was found" while
+  mic indicator stays on until page close.
+- Update 2026-12-25 05:45 IST (Claude): fixed in `8fe19da`. Any failure after the microphone is opened stops its
+  tracks and the sound graph, and the message no longer says that no microphone was found when one was. Proof: the web
+  check "BUG-20261225-59", with `MediaRecorder` and `AudioContext` each made to throw.
+
+### BUG-20261225-60 (P3, PR #13) — One relief-tile error permanently blocks landing at 0 m
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at main 82b1c50
+- Where: crates/dp-serve/src/web/map.js
+- Wrong result: torn set on any relief error, cleared only in paths() (new place), never on later tile
+  success/idle; transient failure + true elevation 0 means heights stay sea-level-labelled, scene base 0,
+  for that place indefinitely (residual BUG-20261225-11).
+- Update 2026-12-25 05:45 IST (Claude): fixed in `8fe19da`. Each failed tile is remembered, asked for again up to
+  seven times at growing intervals, and forgotten once it arrives. Proof: the web check "BUG-20261225-60" answers
+  every tile with an error once and then with ground at 0 m; it fails with the old code. If the tiles never arrive,
+  the heights stay labelled as above sea level.
+- Update 2026-12-25 06:05 IST (Claude): the check failed once in a full run. A failed tile that left the view while the map
+  was moving still counted. Fixed in `a1e6c0c`: only failed tiles in view count. The check passed 6 of 6 times, 3 of them on a
+  loaded computer.
+
+### BUG-20261225-61 (P3, PR #13) — "Load older ones" resets library filter
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at main 82b1c50
+- Where: crates/dp-serve/src/web/app.js (more())
+- Wrong result: redraws via fresh library() (kind="all"), restoring only search text; Located/Not
+  located filter silently resets to All, focus/scroll lost.
+- Update 2026-12-25 05:45 IST (Claude): fixed in `8fe19da`. The filter, the words, the scroll position and the focus
+  are kept. Proof: the web check "BUG-20261225-61".
+
+### BUG-20261225-62 (P3, PR #15) — size_text boundary still self-contradictory
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at main 82b1c50
+- Where: crates/dp-core/src/app/ui.rs (size_text)
+- Wrong result: probe of patched logic: 999,499 B "1000 kB", 999,500 B "1 MB" (residual BUG-49).
+- Update 2026-12-25 05:45 IST (Claude): fixed in `81112e4`. Anything over 999,000 bytes is given in MB, in the engine
+  and in the page's own sizes. Proof: `app::ui::tests` with 999,000 and 999,499 bytes.
+
+### BUG-20261225-63 (P3, PR #13) — before pagination parsing
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at main 82b1c50
+- Where: crates/dp-serve/src/http.rs (before())
+- Wrong result: value not URL-decoded; ?before= (empty) yields empty page with full total instead of
+  first page/error. Ids are URL-safe, so only external API callers hit this.
+- Update 2026-12-25 05:45 IST (Claude): fixed in `87e99ac`. The value is percent-decoded, and an empty one gives the
+  first page. Proof: `older_recordings_come_in_pages`.
+
+### BUG-20261225-64 (P2, PR #14) — Geodoppler gives up after first lead pair
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (locate())
+- Wrong result: breaks on any non-empty ranked, however low the score; a spurious/jet brightest pass can
+  pair geometrically and score near zero, pairs without it never tried — abstention instead of correct pair.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `8a210ea`. A lead pair that doesn't fit (under 85 % of the straight pass's brightness) no longer ends the search: any one of the three brightest passes can be left out. Measured before and after in docs/research/geodoppler_engine_2026-12-25.md.
+  Proof: `a_misfit_of_the_brightest_passes_is_not_the_last_word`.
+
+### BUG-20261225-65 (P2, PR #14) — explain_rest inflates explanations
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (explain_rest())
+- Wrong result: any remaining pass "explained" by best flight with raw brightness z>0 (maximised over
+  25 pitches x 7 scales x 9 shifts, near-guaranteed noise), no speed/slant fits() check, used never
+  updated so same track explains multiple passes; inflates score, can trigger weak-fit doubt.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `8a210ea`. The other passes need a flight that fits in speed and distance and reaches the same 85 %; one approach explains one pass, while a flight that comes by twice may explain two. Measured before and after in docs/research/geodoppler_engine_2026-12-25.md.
+  Proof: `geodoppler_explains_only_what_fits` in app_locate.rs.
+
+### BUG-20261225-66 (P2, PR #14) — Flight-log antimeridian velocity
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/adsb/flightlog.rs (track())
+- Wrong result: raw b.lon - a.lon; 179.9 -> -179.9 at dt=10 s gives ~-4.0e6 m/s (probe-verified).
+  Positions correct ECEF, velocities absurd for Pacific/NZ/Alaska logs.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `c03ad1e`. Longitude differences go the short way round.
+  Proof: `speed_is_right_across_the_180th_meridian`.
+
+### BUG-20261225-67 (P2, PR #14) — Multi-aircraft CSV silently merged
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/adsb/flightlog.rs (table())
+- Wrong result: one-aircraft check only if ICAO column exists and parseable; two aircraft without it are
+  time-sorted into one zigzag track. Conversely blank ICAO rows after a valid one error as multi-aircraft.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `c03ad1e`. Without an address the registration or callsign is compared, and positions that keep jumping are refused; empty address cells are skipped.
+  Proof: `two_aircraft_in_one_table_are_refused`.
+- Update 2026-12-25 05:25 IST (Claude, flight data): from the reviewer's list of things to verify, "KML multi-track mispairing" was real: one time
+  outside a track made the whole file read as empty. Times and places are now paired within each track.
+  Proof: `kml_times_outside_a_track_are_left_alone`.
+
+### BUG-20261225-68 (P2, PR #14) — CSV altitude unit/datum misreads
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/adsb/flightlog.rs (table())
+- Wrong result: any Position column forces feet, so generic Position+metres CSV scaled x0.3048 with no
+  prompt; geo_altitude accepted but not in ellipsoid list, geoid not subtracted (up to ~+/-100 m).
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `c03ad1e`. Only Flightradar24's own export (Callsign, Position, Direction) is taken as feet; other tables must name the unit. geo_altitude and alt_geom with a unit are above the ellipsoid.
+  Proof: `heights_need_a_unit_and_a_datum`.
+
+### BUG-20261225-69 (P3, PR #14) — Geodoppler clock can leave start prior
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (score())
+- Wrong result: first-pass shift +/-6 s applied after prior check; clock can be ~6 s+ outside [lo,hi],
+  never re-checked.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `8a210ea`. The first pass is moved only as far as the start time given allows.
+  Proof: `geodoppler_explains_only_what_fits`, which checks every candidate's clock.
+
+### BUG-20261225-70 (P3, PR #14) — Pool::has() reparses pool
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/app/flights.rs (Pool::has())
+- Wrong result: every nearby ID's trace fully read/JSON-parsed (gzip up to 500 MB cap) just to decide
+  fetch-or-not; thousands of pooled aircraft re-parsed on each area fetch.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `2d6e383`. Only the first and last bytes are read. Files are written whole or not at all, so this finds the damaged ones.
+  Proof: `a_pool_with_files_missing_is_not_trusted`.
+- Update 2026-12-25 05:50 IST (Claude, flight data): the fix in `2d6e383` was itself wrong and was on main from 05:21 IST. It looked for `{` and `}`, but
+  the archive's traces are gzip, so every stored one counted as damaged and was downloaded again when the area or time grew. Answers were not
+  affected. The check now knows gzip by its start and by the unpacked size at its end.
+  Proof: `a_pool_with_files_missing_is_not_trusted` with gzip, whole and cut short, and `real_traces_are_recognised` on 1,600 downloaded traces.
+
+### BUG-20261225-71 (P3, PR #14) — Reader lock requires write access
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/app/flights.rs (hold(), tracks())
+- Wrong result: readers create area dir + open lock append; read-only cache with valid store now fails to
+  load. Readers also wait silently behind a writer, no UI message.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `2d6e383`. A cache that can't be written is read without the lock when there is none to open; a reader that has to wait says so.
+  Proof: `a_cache_that_cannot_be_written_can_still_be_read`.
+
+### BUG-20261225-72 (P3, PR #14) — Geodoppler confidence edge cases
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/app/engine.rs
+- Wrong result: no alternatives gives "medium" even if best score <=0; margin m >= 0.15(best-m) trivially
+  true for negative best.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `8a210ea`. A best score of zero or less is "low". No alternatives with a real score stays "medium".
+  Proof: `geodoppler_is_never_sure_of_a_spot_without_brightness`.
+
+### BUG-20261225-73 (P3, PR #14) — Log registration overwrite / silent no-op
+
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at PR #14 head 6de76b9
+- Where: crates/dp-core/src/app/run.rs, adsb/flightlog.rs (merge())
+- Wrong result: log name overwrites public registration for same ICAO even if log outside window and added
+  nothing; report lists log with no warning it contributed no tracks.
+- Update 2026-12-25 05:12 IST (Claude, flight data): fixed in `2d6e383`. A log names an aircraft only when it was in the air at the time; otherwise the result and the terminal say it was not used. Two logs of one aircraft at different times are both kept now.
+  Proof: `replaces_the_public_copy_of_the_same_flight`.
