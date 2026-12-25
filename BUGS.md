@@ -859,6 +859,24 @@ soften the claim (see BUG-20261225-24).
   nearer one from moment to moment; its numbers are in the note. Two tones mixed in one recording and traced by the
   real tracker are still untested.
 
+### BUG-20261225-91 (P3, PR #29) — Claim outside coverage / wider than 50 km aborts the search
+- Status: RESOLVED
+- Found: 2026-12-25 08:37 IST, at main `49e99b2`
+- Where: `crates/dp-core/src/app/inputs.rs` (`claimed()` via `place::area()`)
+- Wrong result: a claimed place outside the contiguous US, or with an explicit radius over 50 km, fails the whole run with
+  NeedsInput instead of being judged against a trusted answer. A bbox claim also silently becomes its circumscribed circle.
+- Update 2026-12-25 08:50 IST (Claude, engine): fixed in `1d90741`. A claim is no longer turned into a search area, so it can be anywhere and of any
+  size, and a box is compared as that box. Only without --near must its surroundings be searchable; then --near is asked for. Proof:
+  `a_box_counts_as_a_box` in `app/claim.rs` and `missing_inputs_and_offline_data_need_input` in `tests/app_locate.rs` (Paris, and a 60 km radius).
+
+### BUG-20261225-92 (P3, PR #29) — Claimed place looked up twice when --near is absent
+- Status: RESOLVED
+- Found: 2026-12-25 08:37 IST, at main `49e99b2`
+- Where: `crates/dp-core/src/app/run.rs:67-69`, `inputs.rs` (`resolve_area()`)
+- Wrong result: with no --near, `resolve_area()` and `steps()` both call `claimed()`, so a place name is geocoded and announced twice.
+- Update 2026-12-25 08:50 IST (Claude, engine): fixed in `1d90741`. The search area is made from the place already looked up. By reading the code: `claimed()`
+  now has one caller. When --near and --claim name the same place it is still announced for each, but the second look-up is read from the cache.
+
 ## Needs verification (new, 2026-12-25 01:35 IST, not counted as bugs)
 
 ### VERIFY-20261225-01 — False tone joins / greedy stealing
@@ -874,6 +892,10 @@ not demonstrated. Needs a traffic-pattern recording/synthetic.
 `events/mod.rs:86-88`, `search/locate.rs:17-20`: rmse > 0.6% of f0 makes an event
 "turning", losing d/v/clock gates, gate_cost 0 regardless of fit. Measurements
 do not separate joined tones from poor-fit singles.
+- Update 2026-12-25 08:50 IST (Claude, engine): measured on the 40 phone clips (start known to 10 s, place to 2 km). The 13 with a tone that fits a straight pass
+  poorly: 12 right, 0 over 1 km, 1 "don't know"; at a wrong start time 2 of 13 answered. The 22 with only straight tones: 14 right,
+  4 over, 4 "don't know"; wrong start time 1 of 22. Skipping the straight gates loses nothing at the right time. 2 against 1 at the wrong time is too few
+  to call a difference.
 
 ### VERIFY-20261225-03 — Nationwide search still straight-only; decoy interaction
 `app/nationwide.rs:39`: turning tone's lead-piece fit decides area. Decoy/luck-%

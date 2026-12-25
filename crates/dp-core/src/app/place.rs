@@ -139,8 +139,8 @@ fn check_latlon(lat: f64, lon: f64) -> Result<(), NeedsInput> {
     Err(NeedsInput(format!("--near {lat},{lon} is not a valid position{hint}.")))
 }
 
-/// Turn a parsed `Near` (place names already geocoded to a point) into the search area.
-pub fn area(near: &Near, label: Option<&str>, radius_override_km: Option<f64>) -> Result<Area, NeedsInput> {
+/// A parsed `Near` (place names already geocoded to a point) as a circle anywhere, of any size. To search it, see `area`.
+pub fn circle(near: &Near, label: Option<&str>, radius_override_km: Option<f64>) -> Result<Area, NeedsInput> {
     let (lat, lon, r) = match *near {
         Near::Point { lat, lon, radius_km } => (lat, lon, radius_override_km.or(radius_km).unwrap_or(DEFAULT_RADIUS_KM)),
         Near::BBox([w, s, e, n]) => {
@@ -148,17 +148,22 @@ pub fn area(near: &Near, label: Option<&str>, radius_override_km: Option<f64>) -
             let half_diag_km = crate::eval::distance_m(s, w, n, e) / 2000.0;
             (lat, lon, radius_override_km.unwrap_or(half_diag_km))
         }
-        Near::Place(_) => unreachable!("place names are geocoded before area()"),
+        Near::Place(_) => unreachable!("place names are geocoded first"),
     };
-    let label = label.map_or_else(|| format!("{lat:.4}, {lon:.4}"), str::to_string);
+    if r.is_nan() || r <= 0.0 {
+        return Err(NeedsInput(format!("The search radius has to be more than 0 km, not {r}.")));
+    }
+    Ok(Area { lat, lon, radius_km: r, label: label.map_or_else(|| format!("{lat:.4}, {lon:.4}"), str::to_string) })
+}
+
+/// `circle`, if it can be searched.
+pub fn area(near: &Near, label: Option<&str>, radius_override_km: Option<f64>) -> Result<Area, NeedsInput> {
+    let Area { lat, lon, radius_km: r, label } = circle(near, label, radius_override_km)?;
     let (w, s, e, n) = COVERAGE;
     if !(s..=n).contains(&lat) || !(w..=e).contains(&lon) {
         return Err(NeedsInput(format!(
             "{label} is outside the area dopplerprint covers so far (the contiguous US)."
         )));
-    }
-    if r.is_nan() || r <= 0.0 {
-        return Err(NeedsInput(format!("The search radius has to be more than 0 km, not {r}.")));
     }
     if r > MAX_RADIUS_KM {
         return Err(NeedsInput(format!(
