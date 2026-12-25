@@ -47,7 +47,7 @@ pub fn render(r: &Report) -> String {
             Fit::DoesNotFit => "doesn't fit",
             Fit::CantTell => "can't tell",
         };
-        let _ = writeln!(s, "Claim:       {word} with {}. {}", c.place.label, c.message);
+        let _ = writeln!(s, "Claim:       {word} with {}. {}", c.claimed.place.label, c.message);
     }
     if r.location.as_ref().is_some_and(|l| l.hypothesis_cap_hit) {
         s.push_str("Warning:     so many flights fit here that only the most likely pairings were scored; the true\n             pairing may have been skipped.\n");
