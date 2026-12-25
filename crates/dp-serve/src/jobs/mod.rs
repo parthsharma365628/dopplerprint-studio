@@ -2,7 +2,7 @@ mod store;
 mod worker;
 
 pub use store::{Job, JobForm, State, Store, now};
-pub use worker::spawn_worker;
+pub use worker::{request, spawn_worker};
 
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};

@@ -374,3 +374,9 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   80 false claims 1 was consistent (N67WL_R59, right place, wrong hour, a chance match) and 79 "can't tell". The acceptance test asked for
   "never consistent"; one in 80 is what the chance check allows. Asking the best spot to be within 5 km as well would remove it, but also 3 of the 23 true ones,
   so it was left out.
+- 2026-12-25 12:35 IST (Claude, many days thread), new entry FEAT-20261225-11, asked for by the owner: `ACCEPTED` and built. Search up to 31 days, or
+  any time of day, when the date isn't known; show what it downloads and takes first; give each plane that fits closely its own tab with values
+  and map. The chance check covers the whole search. Measured on one clip and up to 3 days of real logs; **a GPU, a week and a
+  month are not tested** (`docs/research/many_days_2026-12-25.md`, with steps for testing on a GPU). Proof: `app::days::tests`,
+  `app::many::tests`, `app::possible::tests`, `finds_the_day_when_only_the_time_of_day_is_known`,
+  `a_whole_day_gives_possible_matches_and_no_answer`, and the web checks "An unknown date" and "Possible matches".

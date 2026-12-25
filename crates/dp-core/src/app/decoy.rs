@@ -9,10 +9,10 @@ use super::when::StartPrior;
 
 /// Minimum first shift (s); it also clears the whole start window plus the recording.
 const MIN_SHIFT_S: f64 = 900.0;
-const EXTRA_SHIFT_S: f64 = 600.0;
+pub(super) const EXTRA_SHIFT_S: f64 = 600.0;
 /// Further shifts are this far apart (s), or the start window's width if that is more, so that no two search
 /// the same clock hypothesis.
-const MIN_STEP_S: f64 = 300.0;
+pub(super) const MIN_STEP_S: f64 = 300.0;
 /// Decoys compared for a regional answer: the fewest that can reach `MAX_P_CHANCE`, so one better decoy fails it.
 pub const REGIONAL: usize = 9;
 /// Shifts to try for them, since some may be skipped.

@@ -153,6 +153,64 @@ const CHECKS = {
     assert.match(await p.innerText("#flights-hint"), /whole country/);
   },
 
+  async "An unknown date: what the search takes is shown first, more disk space has to be allowed, and all of it is sent"(b, base) {
+    let sent; const asked = [], j = job("inconclusive", { files: {} });
+    const p = await open(b, base, { "POST /api/jobs": (q) => { sent = JSON.parse(decodeURIComponent(q.headers()["x-locate"])); return { status: 202, json: j }; }, [`GET /api/jobs/${ID}`]: j,
+      "POST /api/estimate": (q) => { const f = q.postDataJSON(); asked.push(f); const any = f.tolerance_s === 43200, n = (f.days || 1) * (any ? 24 : 1); return { days: f.days || 1, windows: n, checkable: !any, download_gb: 0.4 * f.days, disk_gb: f.days, used_gb: 2, limit_gb: 20, search_s: [60 * n, any ? 60 * n : 600 * n], device: "cpu" }; } });
+    await go(p, base, "new");
+    await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    await p.fill("#start", "2026-10-30T09:24"); await p.selectOption("#tz", { index: 0 });
+    await sleep(600); assert.equal(asked.length, 0, "an ordinary search asks nothing"); assert.ok(!(await p.isVisible("#scope")));
+    await p.selectOption("#days", "7");
+    await p.waitForFunction(() => /downloads about/.test(document.querySelector("#scope-text").textContent));
+    assert.match(await p.textContent("#scope-text"), /7 searches over 7 days.*2\.8 GB.*7\.0 GB of disk space.*7 minutes.*70 minutes/);
+    assert.match(await p.textContent("#start-hint"), /around 09:24 on each day from 2026-10-30 to 2026-11-05.*clocks change/);
+    assert.match(await p.textContent("#scope-luck"), /covers every day at once/); assert.ok(!(await p.isVisible("#disk")));
+    const n = asked.length; await p.locator("#near").pressSequentially("Marion"); await sleep(600); assert.equal(asked.length, n, "a half-typed place is not looked up"); await p.locator("#near").blur();
+    await p.selectOption("#days", "31"); await p.selectOption("#tol", "43200");
+    await p.waitForFunction(() => /744 searches/.test(document.querySelector("#scope-text").textContent));
+    assert.match(await p.textContent("#scope-luck"), /only list possible matches/); assert.match(await p.textContent("#start-hint"), /every hour on each day/);
+    if (process.env.SHOTS) { await p.locator("#scope").scrollIntoViewIfNeeded(); await p.screenshot({ path: `${process.env.SHOTS}/scope.png` }); }
+    await p.click("#submit"); assert.match(await p.textContent("#form-error"), /more disk space/); assert.equal(sent, undefined);
+    await p.check("#disk"); await p.click("#submit"); await p.waitForSelector('h1:has-text("Can\'t tell")');
+    assert.deepEqual([sent.days, sent.max_gb, sent.tolerance_s, sent.start, sent.near], [31, 34, 43200, "2026-10-30T12:00:00-04:00", "Marion"]);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "An unknown date comes back when searching again, and a search turned down for lack of space can be allowed more"(b, base) {
+    const form = { ...job("found").form, days: 5, tolerance_s: 43200, start: "2026-09-08T12:00:00-04:00" }, est = { days: 5, windows: 120, checkable: false, download_gb: 3, disk_gb: 4, used_gb: 19, limit_gb: 20, search_s: [600, 600], device: "cuda (NVIDIA A100)" };
+    let j = job("inconclusive", { form }); const p = await open(b, base, { [`GET /api/jobs/${ID}`]: () => j, "POST /api/estimate": () => est });
+    await go(p, base, `again-${ID}`); await p.waitForSelector("#disk-row:not([hidden])");
+    assert.deepEqual([await p.inputValue("#days"), await p.inputValue("#tol")], ["5", "43200"]); assert.match(await p.textContent("#scope-text"), /graphics card.*haven't been tested/);
+    j = job("needs_input", { form: { ...form, days: undefined, tolerance_s: 60 }, outcome: { status: "needs_input", message: "Downloading needs up to 2 GB of cache; allow more disk space.", needs: [], summary: {} } });
+    await p.goto("about:blank"); await go(p, base, `job-${ID}`); await p.waitForSelector("#disk-row:not([hidden])"); assert.equal(await p.inputValue("#days"), "1"); assert.deepEqual(p.problems, []);
+  },
+
+  async "Possible matches have a tab each, with their own values and map, and none looks like an answer"(b, base) {
+    const d = sample("one-pass"), far = moved(d, 0.05), at = d.result.location, plane = d.result.aircraft[0], clock = d.result.clock;
+    const p1 = { rank: 1, lat: at.lat, lon: at.lon, score: 142, score_gap: 0, clock, aircraft: [plane] }, p2 = { rank: 2, lat: at.lat, lon: at.lon + 0.05, score: 139, score_gap: 3, clock: { ...clock, start_utc: "2026-09-10 13:20:00 UTC" }, aircraft: [{ ...plane, registration: "N222ZZ" }] };
+    const one = (x, p) => ({ ...x.result, status: "inconclusive", location: null, posterior: null, confidence: null, alternatives: [], rejected: { lat: p.lat, lon: p.lon, score: p.score }, clock: p.clock, aircraft: p.aircraft });
+    const extra = Object.fromEntries([[d, p1], [far, p2]].flatMap(([x, p]) => [[`GET /api/jobs/${ID}/files/possible-${p.rank}.json`, one(x, p)], [`GET /api/jobs/${ID}/files/possible-${p.rank}.geojson`, x.geojson]]));
+    const days = { days: 7, from_utc: "2026-09-04 13:00:00 UTC", to_utc: "2026-09-10 14:00:00 UTC", windows: 7, empty: 1, skipped: ["2026-09-09"], checkable: true };
+    const page = async (status, r) => { const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job(status), ...files({ ...d, result: { ...d.result, days, possible: [p1, p2], ...r } }), ...extra }); await go(p, base, `job-${ID}`); await p.waitForSelector("#possible-tabs"); return p; };
+    const mic = (p) => p.evaluate(() => globalThis.dopplerprint.map.pins.get("guess")?.getLngLat().lng);
+
+    let p = await page("inconclusive", { status: "inconclusive", location: null, posterior: null, confidence: null, rejected: { lat: at.lat, lon: at.lon, score: 142 }, reasons: [{ code: "other_time", message: "a flight at another time fits as well" }] });
+    assert.match(await p.textContent("h1"), /Can't tell/); assert.deepEqual(await p.$$eval("#possible-tabs strong", (e) => e.map((x) => x.textContent)), [plane.registration, "N222ZZ"]);
+    assert.match(await p.textContent("#possible"), /not confirmed/); assert.match(await p.textContent("#days"), /7 searches.*missing for 2026-09-09/s);
+    await p.waitForSelector(".pin-guess"); assert.ok(Math.abs(await mic(p) - at.lon) < 1e-6);
+    await p.focus("#possible-tab-1"); await p.keyboard.press("ArrowRight"); await p.waitForFunction(() => /If it was N222ZZ/.test(document.querySelector("#possible").textContent));
+    assert.match(await p.textContent("#possible"), /2026-09-10 13:20:00 UTC.*3\.0 below the best/s); assert.ok(Math.abs(await mic(p) - at.lon - 0.05) < 1e-6);
+    assert.equal(await p.evaluate(() => document.activeElement.id), "possible-tab-2"); assert.equal(await p.$(".pin-best"), null); assert.doesNotMatch(await p.textContent("#panel"), /Recorded near|Confidence:/);
+    assert.deepEqual(p.problems, []); if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/possible.png` }); await p.close();
+
+    p = await page("found", {});
+    assert.match(await p.textContent("h1"), /Recorded near/); assert.deepEqual(await p.$$eval("#possible-tabs strong", (e) => e.map((x) => x.textContent)), ["Answer", "N222ZZ"]); await p.waitForSelector(".pin-best");
+    await p.click("#possible-tab-2"); await p.waitForSelector(".pin-guess"); assert.equal(await p.$(".pin-best"), null); assert.equal(await p.$("h1"), null);
+    await p.click('button:has-text("Back to the answer")'); await p.waitForSelector(".pin-best"); assert.match(await p.textContent("h1"), /Recorded near/); assert.equal(await p.$(".pin-guess"), null);
+    assert.deepEqual(p.problems, []);
+  },
+
   async "the engine choice explains itself, needs a place for the second engine, and is sent"(b, base) {
     const again = job("needs_input", { form: { start: null, tolerance_s: null, near: "40.4246, -83.2120", radius_km: null, engine: "geodoppler" }, files: {} });
     const p = await open(b, base, { [`GET /api/jobs/${ID}`]: again });

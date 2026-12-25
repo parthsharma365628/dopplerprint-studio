@@ -38,6 +38,11 @@ fn device() -> Result<&'static Device, String> {
     DEVICE.get_or_init(open).as_ref().map_err(Clone::clone)
 }
 
+/// The GPU's name, if one can be used.
+pub fn device_name() -> Result<&'static str, String> {
+    device().map(|d| d.name.as_str())
+}
+
 fn open() -> Result<Device, String> {
     // cudarc's dynamic loader panics on first use when libcuda is absent, so probe first.
     if !unsafe { cudarc::driver::sys::is_culib_present() } {

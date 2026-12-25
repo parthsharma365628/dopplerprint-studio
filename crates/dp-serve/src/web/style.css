@@ -125,6 +125,8 @@ dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
 .seg button { flex: none; } .seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; } .seg button:last-child { border-radius: 0 4px 4px 0; } .seg button:only-child { border-radius: 4px; }
 .seg button:hover:not(:disabled) { background: var(--wash); } .seg button[aria-pressed=true], .seg button[aria-pressed=true]:hover { background: var(--ink); color: var(--panel); } .seg button:disabled { opacity: 1; color: var(--muted); } .seg button:disabled[aria-pressed=true] { color: var(--panel); }
 .seg button:focus-visible { z-index: 1; }
+#possible dd .plain { min-height: 0; padding: 0; } #possible-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; } #possible-tabs button { display: grid; text-align: left; justify-content: start; background: var(--panel); color: var(--ink); border-color: var(--ink); padding: 6px 12px; } #possible-tabs span { font-size: 14px; } #possible-tabs button:hover { background: var(--wash); } #possible-tabs [aria-selected=true], #possible-tabs [aria-selected=true]:hover { background: var(--ink); color: var(--panel); }
+#scope > * + * { margin-top: 10px; }
 #tools { position: absolute; top: 14px; left: 14px; right: 14px; display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; pointer-events: none; padding: 3px; z-index: 1; } #tools > * { flex: none; pointer-events: auto; } #wide { background: var(--panel); border-color: var(--ink); color: var(--ink); } #wide:hover { background: var(--wash); }
 body.wide main { grid-template-columns: 0 minmax(0, 1fr); } body.wide #side { visibility: hidden; border: 0; overflow: hidden; }
 #film-on { color: var(--magenta); font-weight: 600; }

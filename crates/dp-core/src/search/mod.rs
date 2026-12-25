@@ -25,7 +25,7 @@ pub mod surface;
 mod sweep;
 pub mod wander;
 
-pub use backend::{Backend, Scorer};
+pub use backend::{Backend, Scorer, device};
 pub use catalog::{Catalog, MemCatalog};
 pub use hypothesis::{AssocParams, EventSpec};
 pub use locate::{locate, locate_watched};

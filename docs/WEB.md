@@ -9,6 +9,8 @@
 |---|---|
 | Show me with examples | A three-step first look at the bundled examples: one found, one that can't settle the side, one where the right answer is “can't tell” |
 | Locate a recording | Choose a file, time and place. The sound is drawn and playable before it is uploaded |
+| How sure is the date? | On Locate: searches up to 31 days from the date given, and "Any time of day" under "Give or take" searches every hour. What that downloads, the disk space and a rough time are shown before the search starts, and going over the disk limit has to be allowed |
+| Possible planes | On a result: when several flights fit about equally well, a tab for each with its own values and map, marked "Possible, not confirmed". An answer keeps the first tab |
 | Result | The location, confidence, other possible areas, aircraft heard, and the chance check |
 | Map | Likelihood heatmap, 90% region, flights, and the flyover replayed with its sound waves at real speed |
 | 3D | The same flyover at true height over real terrain: the plane banking and climbing, sound spreading as spheres, and four cameras (free, behind the plane, from the microphone, circling the spot) |
@@ -44,6 +46,9 @@ older field in the last column.
 | `reasons` | `[{code, message}]`, why there is no answer | `message` |
 | `checks` | `[{name: "chance", passed, value, threshold, message}]` | `decoy.scores` against the best score |
 | `flights` | `{provider, source: "area" or "day", dates, downloaded, no_track}`, where the flights came from; `downloaded` is in bytes, `no_track` counts aircraft nearby that the archive has no track of | Unknown |
+| `possible` | `[{rank, lat, lon, score, score_gap, clock, aircraft}]`, flights that fit about as well as the best one, best first. When the result is `found`, the first is the answer itself. Never an answer otherwise. Each has a report and map of its own in `possible-<rank>/` | None |
+| `days` | `{days, from_utc, to_utc, windows, empty, skipped, checkable}` of a search over several days or a whole day: searches made, those without a flight nearby, dates without flight data, and whether other times were left for the chance check | One start time was searched |
+| `device`, `timing` | `cpu` or `cuda (<name>)`, and `{plan_s, score_s}` | Unknown |
 | `flight_logs` | Names of aircraft added with `--flight-log` or "Your own flight log"; absent without any | None |
 | `claim` | `{fit: "consistent", "does_not_fit" or "cant_tell", place, bbox, distance_km, message}`, whether the recording fits "Check where someone says it was made" ([what it means](USAGE.md#claim)). `place` is a circle; `bbox` (west, south, east, north) is there only when a box was claimed, and then it is what counts. The page shows anything but `cant_tell` only with status `found` | No place was claimed |
 | `engine` | `standard` or `geodoppler`, the search that ran. Scores of the two can't be compared, and `geodoppler` has no `posterior` | `standard` |
@@ -99,10 +104,12 @@ chance check, so the site shows the count beside the result and in the editor.
 | `POST /api/jobs/{id}/trace` | Every step from sound to curves, under `{settings}` (null for the usual ones) | See and fix the curves |
 | `POST /api/jobs/{id}/fit` | The curve that `{settings, points: [[s, Hz]], snap}` gives | Moving or drawing a curve |
 | `POST /api/overhead` | Propeller planes and helicopters about to pass `{near, ground_m, source}` (height of the ground, 0 when unknown; adsb.lol, or adsb.fi when the person picks it): `{area, planes: [{name, type_code, engine, in_s, distance_m, altitude_m}]}`. The source learns the place to about 10 km ([how often it comes true](research/live_passes_2026-12-25.md)) | "Is a plane coming?" |
+| `POST /api/estimate` | What a search would take, for the same form as `POST /api/jobs`: `{days, windows, checkable, download_gb, disk_gb, used_gb, limit_gb, search_s: [without, with the chance check], device}`. Looks up a place name like the search does | How sure is the date? |
 | `POST /api/logs` | Keeps a flight log of the user's own and says what it holds: `{id, name, holds: {aircraft, from, to, positions}}`, or 422 with what is wrong. Body is the file, `X-Filename` its name. The form then carries `logs: [{id, name}]`. One that no recording uses is deleted after a day | "Your own flight log" |
 | `DELETE /api/jobs/{id}` | Removes the recording and results. While it is being analysed: stops the search and keeps the recording (202) | Delete, Stop this search |
 | `GET /api/jobs/{id}/audio` | The uploaded file | Player |
 | `GET /api/jobs/{id}/files/{json,geojson,gpkg,html,spectrogram}` | Result files | Result, map, downloads |
+| `GET /api/jobs/{id}/files/possible-{rank}.{json,geojson}` | The values and map of one possible match | Possible planes |
 
 Errors are `{"error": "<sentence>"}` with a 4xx or 5xx status.
 

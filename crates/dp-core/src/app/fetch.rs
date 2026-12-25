@@ -46,6 +46,11 @@ impl Day {
 /// adsb.lol collects with two separate servers; `staging` stands in on days `prod` was not published.
 const SERVERS: [&str; 2] = ["prod", "staging"];
 
+/// adsb.lol published nothing usable for a day, so no other try will help for now.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct NoArchive(String);
+
 /// adsb.lol release tag for a UTC date (`YYYY-MM-DD`).
 pub fn release_tag(date: &str, server: &str) -> String {
     format!("v{}-planes-readsb-{server}-0", date.replace('-', "."))
@@ -62,11 +67,11 @@ pub(super) fn release(date: &str) -> Result<Day> {
         // Other names, or a part among them that wasn't found.
         let day = listed(date, tag).or_else(|e| if parts.is_empty() { not_there(date, e) } else { Err(e) });
         match day? {
-            Some(d) if !whole(&d.parts)? => bail!("the adsb.lol archive {} is not complete", d.tag),
+            Some(d) if !whole(&d.parts)? => Err(NoArchive(format!("the adsb.lol archive {} is not complete", d.tag)).into()),
             d => Ok(d),
         }
     };
-    first_good(&SERVERS, of)?.with_context(|| format!("adsb.lol has no archive for {date} (yet); days are published a day or two later"))
+    first_good(&SERVERS, of)?.ok_or_else(|| NoArchive(format!("adsb.lol has no archive for {date} (yet); days are published a day or two later")).into())
 }
 
 /// GitHub limits how often its list is asked for. With none of the usual files there, the day is most likely not out yet.
@@ -74,7 +79,7 @@ fn not_there(date: &str, e: anyhow::Error) -> Result<Option<Day>> {
     if !e.is::<http::Refused>() {
         return Err(e);
     }
-    Err(e.context(format!("adsb.lol seems to have no archive for {date} yet (days are published a day or two later), and GitHub wouldn't confirm it")))
+    Err(e.context(NoArchive(format!("adsb.lol seems to have no archive for {date} yet (days are published a day or two later), and GitHub wouldn't confirm it"))))
 }
 
 /// What the first of `from` to have something has. A failure counts only when none has.

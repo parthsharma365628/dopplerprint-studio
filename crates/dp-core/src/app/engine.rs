@@ -50,6 +50,14 @@ impl Engine {
         }
     }
 
+    /// A flight at another time must score this much less than an answer worth `best`.
+    pub fn rival_margin(self, best: f64) -> f64 {
+        match self {
+            Self::Standard => crate::search::global::AMBIGUITY_MARGIN,
+            Self::Geodoppler => MARGIN * best.abs(),
+        }
+    }
+
     pub fn confidence(self, margin: Option<f64>, best: f64, passes: usize, decoy: Option<&DecoyCheck>) -> Confidence {
         let level = match self {
             Self::Standard => match margin {

@@ -141,6 +141,43 @@ fn backend_errors_and_inconclusive_are_reported() {
 }
 
 #[test]
+fn what_a_search_takes_can_be_asked_before_it_starts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let ask = |form: Value| {
+        let r = request(&h, "POST", "/api/estimate", &[("Content-Type", "application/json")], form.to_string().as_bytes());
+        (r.status, r.json())
+    };
+    let (code, e) = ask(json!({ "start": "2026-05-01T14:00:00-07:00", "near": "Livermore, CA", "days": 7 }));
+    assert_eq!((code, e["days"].as_u64(), e["windows"].as_u64()), (200, Some(7), Some(7)));
+    assert_eq!(ask(json!({ "days": 7 })).0, 400);
+    assert_eq!(ask(json!({ "start": "2026-05-01T14:00:00-07:00", "days": 32 })).0, 400);
+    assert_eq!(request(&h, "POST", "/api/estimate", &[], b"{}").status, 415);
+    assert_eq!(job_dirs(tmp.path()), 0);
+}
+
+#[test]
+fn possible_matches_have_their_own_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let form = json!({ "start": "2026-05-01T14:00:00-07:00", "near": "Livermore, CA", "days": 7, "max_gb": 40 });
+    let id = upload(&h, "a.wav", form, WAV).json()["id"].as_str().unwrap().to_string();
+    let job = wait_done(&h, &id);
+    assert_eq!((job["form"]["days"].as_u64(), job["form"]["max_gb"].as_f64()), (Some(7), Some(40.0)));
+    let get = |kind: &str| request(&h, "GET", &format!("/api/jobs/{id}/files/{kind}"), &[], b"");
+    assert_eq!(get("possible-1.json").status, 404);
+    let dir = tmp.path().join(&id).join("results/possible-1");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("result.json"), "{\"status\":\"inconclusive\"}").unwrap();
+    std::fs::write(dir.join("result.geojson"), "{}").unwrap();
+    assert_eq!(get("possible-1.json").json()["status"], "inconclusive");
+    assert_eq!(get("possible-1.geojson").status, 200);
+    for bad in ["possible-2.json", "possible-1.html", "possible-.json", "possible-..%2F1.json", "possible-1"] {
+        assert_eq!(get(bad).status, 404, "{bad}");
+    }
+}
+
+#[test]
 fn asking_for_planes_needs_json_and_a_place() {
     let tmp = tempfile::tempdir().unwrap();
     let h = serve(tmp.path());

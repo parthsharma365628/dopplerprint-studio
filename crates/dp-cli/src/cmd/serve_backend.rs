@@ -21,6 +21,28 @@ pub struct AppBackend {
 }
 
 impl AppBackend {
+    fn request(&self, req: &LocateRequest) -> anyhow::Result<app::LocateRequest> {
+        Ok(app::LocateRequest {
+            audio: req.audio.clone(),
+            start: req.start.clone(),
+            start_tolerance: req.tolerance_s.map(|t| format!("{t:.0}s")),
+            near: req.near.clone(),
+            radius_km: req.options.radius_km,
+            claim: req.options.claim.clone(),
+            flights: req.options.flights.as_deref().map(str::parse).transpose().map_err(anyhow::Error::msg)?.unwrap_or_default(),
+            engine: req.options.engine.as_deref().map(str::parse).transpose().map_err(anyhow::Error::msg)?.unwrap_or_default(),
+            flight_logs: req.options.flight_logs.clone(),
+            cache: self.cache.clone(),
+            out: Some(req.out_dir.clone()),
+            config: self.config.clone(),
+            days: req.options.days.unwrap_or(1),
+            max_cache_gb: req.options.max_gb.unwrap_or(0.0).max(self.max_cache_gb),
+            tuning: parse(&req.options.settings.clone().unwrap_or_default(), "settings")?,
+            passes: parse(&req.options.passes.clone().unwrap_or_default(), "passes")?,
+            ..app::LocateRequest::default()
+        })
+    }
+
     /// The recording as heard under `settings`; the last one is kept, since each edit asks again.
     fn heard(&self, audio: &Path, settings: &Value) -> anyhow::Result<Arc<Heard>> {
         let tuning: Tuning = parse(settings, "settings")?.unwrap_or_default();
@@ -57,6 +79,11 @@ impl LocateBackend for AppBackend {
         Ok(serde_json::to_value(app::live::overhead(&req, ground_m, source.parse()?, &app::QuietUi)?)?)
     }
 
+    fn estimate(&self, req: &LocateRequest) -> anyhow::Result<Value> {
+        let quiet = app::estimate(&self.request(req)?, &app::QuietUi);
+        Ok(serde_json::to_value(quiet.map_err(|e| anyhow::anyhow!("{}", plain(&format!("{e:#}"))))?)?)
+    }
+
     fn read_log(&self, path: &Path) -> anyhow::Result<Value> {
         let l = app::own_log(path, 0)?;
         let (a, b) = l.tracks.iter().fold((f64::MAX, f64::MIN), |s, t| (s.0.min(t.t_start()), s.1.max(t.t_end())));
@@ -65,24 +92,7 @@ impl LocateBackend for AppBackend {
     }
 
     fn locate(&self, req: LocateRequest, page: &Link<'_>) -> anyhow::Result<LocateOutcome> {
-        let app_req = app::LocateRequest {
-            audio: req.audio.clone(),
-            start: req.start.clone(),
-            start_tolerance: req.tolerance_s.map(|t| format!("{t:.0}s")),
-            near: req.near.clone(),
-            radius_km: req.options.radius_km,
-            claim: req.options.claim.clone(),
-            flights: req.options.flights.as_deref().map(str::parse).transpose().map_err(anyhow::Error::msg)?.unwrap_or_default(),
-            engine: req.options.engine.as_deref().map(str::parse).transpose().map_err(anyhow::Error::msg)?.unwrap_or_default(),
-            flight_logs: req.options.flight_logs.clone(),
-            cache: self.cache.clone(),
-            out: Some(req.out_dir.clone()),
-            config: self.config.clone(),
-            max_cache_gb: self.max_cache_gb,
-            tuning: parse(&req.options.settings.clone().unwrap_or_default(), "settings")?,
-            passes: parse(&req.options.passes.clone().unwrap_or_default(), "passes")?,
-            ..app::LocateRequest::default()
-        };
+        let app_req = self.request(&req)?;
         let ui = PageUi { page, allow_download: self.allow_download, refused: Cell::new(false), fraction: Cell::new(None), pct: Cell::new(u64::MAX), sent: Cell::new(None) };
         let rep = app::locate(&app_req, &ui)?;
         let needs = app::missing_fields(&app_req, &rep);
@@ -138,7 +148,7 @@ fn message(rep: &Report, req: &LocateRequest, needs: &[&str], download_refused: 
 
 /// App messages are written for the terminal; name the page's fields instead of the CLI flags.
 fn plain(msg: &str) -> String {
-    let s = msg.replace("--start", "the start time").replace("--near", "the place").replace("--claim", "the claimed place");
+    let s = msg.replace("--start", "the start time").replace("--near", "the place").replace("--claim", "the claimed place").replace("raise --max-cache-gb", "allow more disk space under \"When did it start?\"").replace("--days", "the number of days");
     let mut c = s.chars();
     c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }

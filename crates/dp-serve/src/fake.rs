@@ -25,6 +25,12 @@ const STAGES: [(&str, &str); 4] = [
 ];
 
 impl LocateBackend for FakeBackend {
+    fn estimate(&self, req: &LocateRequest) -> anyhow::Result<serde_json::Value> {
+        let days = req.options.days.unwrap_or(1);
+        Ok(serde_json::json!({ "days": days, "windows": days, "checkable": true, "download_gb": 0.4 * f64::from(days), "disk_gb": 0.1 * f64::from(days),
+            "used_gb": 1.0, "limit_gb": 20.0, "search_s": [60 * days, 600 * days], "device": "cpu" }))
+    }
+
     fn locate(&self, req: LocateRequest, page: &Link<'_>) -> anyhow::Result<LocateOutcome> {
         if req.start.is_none() {
             let mut o = LocateOutcome::bare(

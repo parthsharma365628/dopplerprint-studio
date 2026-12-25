@@ -8,6 +8,28 @@ use super::posterior::Posterior;
 use super::report::{Alternative, Code, Matched, Report, Status};
 use super::when::fmt_duration;
 
+/// What a search would take.
+pub fn estimate(e: &super::Estimate) -> String {
+    let hours = |s: f64| if s < 5400.0 { format!("{:.0} min", (s / 60.0).ceil()) } else { format!("{:.1} h", s / 3600.0) };
+    let checks = if e.checkable {
+        format!("{} with the chance check", hours(e.search_s.1))
+    } else {
+        "no other times are left for the chance check, so it can only list possible matches".into()
+    };
+    format!(
+        "Searches:    {} over {} day{}\nDownload:    about {:.1} GB, up to {:.1} GB of disk space ({:.1} GB in use, limit {:.0} GB)\nTime:        very roughly {} on this processor; {checks}\nRuns on:     {}",
+        e.windows,
+        e.days,
+        plural(e.days as usize, "s"),
+        e.download_gb,
+        e.disk_gb,
+        e.used_gb,
+        e.limit_gb,
+        hours(e.search_s.0),
+        e.device
+    )
+}
+
 pub fn render(r: &Report) -> String {
     let mut s = String::new();
     let name = std::path::Path::new(&r.audio).file_name().map_or(r.audio.clone(), |n| n.to_string_lossy().into_owned());
@@ -65,6 +87,13 @@ pub fn render(r: &Report) -> String {
             let _ = writeln!(s, "             also {}, {:.1} lower", describe(a), a.score_gap);
         }
     }
+    if !r.possible.is_empty() {
+        s.push_str(if r.status == Status::Found { "Also close (possible, not confirmed):\n" } else { "Possible matches (none confirmed):\n" });
+        for p in r.possible.iter().skip(usize::from(r.status == Status::Found)) {
+            let who: Vec<String> = p.aircraft.iter().map(|a| a.registration.clone().unwrap_or_else(|| a.icao24.clone())).collect();
+            let _ = writeln!(s, "  {}. {:.5}, {:.5}  {}  recording started {}  score {:.1}", p.rank, p.lat, p.lon, who.join(" + "), p.clock.start_utc, p.score);
+        }
+    }
     if !r.aircraft.is_empty() {
         s.push_str("Aircraft:\n");
         for m in &r.aircraft {
@@ -80,6 +109,12 @@ pub fn render(r: &Report) -> String {
     }
     if let Some(a) = &r.area {
         let _ = writeln!(s, "Searched:    {} km around {}", (a.radius_km * 10.0).round() / 10.0, a.label);
+    }
+    if let Some(d) = &r.days {
+        let _ = writeln!(s, "Days:        {} searches from {} to {}, {} of them without a flight nearby", d.windows, d.from_utc, d.to_utc, d.empty);
+        if !d.skipped.is_empty() {
+            let _ = writeln!(s, "             no flight data for {}, so the recording may be from then", d.skipped.join(", "));
+        }
     }
     if r.engine == Engine::Geodoppler {
         s.push_str("Engine:      geodoppler method\n");

@@ -1,11 +1,12 @@
 // "Locate a recording": file, time, place. The same form answers a needs-details result.
 import { h, $ } from "./dom.js";
-import { fillZones, toIso, fromIso, utcText } from "./when.js";
+import { fillZones, fromIso, utcText } from "./when.js";
 import { covered } from "./map.js";
 import { metresText } from "./explain.js";
 import { recorder } from "./record.js";
 import { sendLog } from "./api.js";
 import { coming } from "./coming.js";
+import { Scope, ANY_TIME } from "./scope.js";
 
 const size = (b) => (b >= 999.95e6 ? `${(b / 1e9).toFixed(1)} GB` : b > 999e3 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
 const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
@@ -33,6 +34,7 @@ export class LocateForm extends EventTarget {
     Object.assign(this, { file: null, reuse: null, fresh: true, maxUpload: Infinity, logs: [] });
     const opt = (rows, sel) => rows.map(([v, t]) => new Option(t, v, v === sel, v === sel));
     const change = () => { this.hints(); this.area(); };
+    this.scope = new Scope(() => this.values(), change);
     this.el = h("form", { noValidate: true, onsubmit: (e) => { e.preventDefault(); this.submit(); } },
       h("h1", {}, "Locate a recording"),
       h("p", {}, "You need a clip with a propeller plane or helicopter passing by, and a rough idea of when and where it was made. Coverage is the 48 connected US states for now."),
@@ -49,18 +51,19 @@ export class LocateForm extends EventTarget {
       h("fieldset", { id: "f-start" }, h("legend", {}, "When did it start?"),
         h("label", {}, "Date and time", h("input", { id: "start", type: "datetime-local", step: 1, oninput: change })),
         h("label", {}, "Time zone where it was recorded", h("select", { id: "tz", onchange: change })),
-        h("label", {}, "Give or take", h("select", { id: "tol", onchange: change }, opt([["10", "10 seconds"], ["30", "30 seconds"], ["60", "1 minute"], ["120", "2 minutes"], ["300", "5 minutes"], ["900", "15 minutes"], ["3600", "1 hour"], ["10800", "3 hours"]], "120"))),
+        this.scope.date,
+        h("label", {}, "Give or take", h("select", { id: "tol", onchange: change }, opt([["10", "10 seconds"], ["30", "30 seconds"], ["60", "1 minute"], ["120", "2 minutes"], ["300", "5 minutes"], ["900", "15 minutes"], ["3600", "1 hour"], ["10800", "3 hours"], [String(ANY_TIME), "Any time of day"]], "120"))),
         h("p", { id: "saved-time", hidden: true }),
-        h("p", { className: "hint", id: "start-hint" })),
+        h("p", { className: "hint", id: "start-hint" }), this.scope.el),
       h("fieldset", { id: "f-near" }, h("legend", {}, "Roughly where?"),
-        h("label", {}, "Place or coordinates", h("input", { id: "near", autocomplete: "off", placeholder: "Livermore, CA, or 37.69, -121.81", oninput: change })),
+        h("label", {}, "Place or coordinates", h("input", { id: "near", autocomplete: "off", placeholder: "Livermore, CA, or 37.69, -121.81", oninput: change, onblur: change })),
         h("p", { className: "row" },
           h("button", { type: "button", id: "pick", onclick: () => this.dispatchEvent(new Event("pickarea")) }, "Click it on the map"),
           h("button", { type: "button", id: "here", onclick: () => this.here() }, "Use my location")),
         h("label", {}, "Search within", h("select", { id: "radius", onchange: change }, opt([["2", "2 km"], ["5", "5 km"], ["", "10 km, the usual choice"], ["25", "25 km"], ["50", "50 km"]], ""))),
         h("p", { className: "hint", id: "near-hint" })),
       h("details", { id: "f-claim" }, h("summary", {}, "Check where someone says it was made"),
-        h("label", {}, "Claimed place or coordinates", h("input", { id: "claim", autocomplete: "off", placeholder: "Livermore, CA, or 37.69, -121.81", oninput: change })),
+        h("label", {}, "Claimed place or coordinates", h("input", { id: "claim", autocomplete: "off", placeholder: "Livermore, CA, or 37.69, -121.81", oninput: change, onblur: change })),
         h("p", { className: "hint", id: "claim-hint" })),
       h("details", { id: "f-more" }, h("summary", {}, "Advanced"),
         h("label", {}, "Flight data", h("select", { id: "flights", onchange: change }, opt([["", "Automatic, the usual choice"], ["area", "Only flights near the place"], ["day", "Every flight that day"]], ""))),
@@ -87,22 +90,24 @@ export class LocateForm extends EventTarget {
   }
 
   values() {
-    const num = (v) => (v === "" ? null : Number(v)), near = $("near").value.trim() || null, claim = $("claim").value.trim() || null;
-    return { start: toIso($("start").value, $("tz").value), tolerance_s: num($("tol").value), near, ...(claim ? { claim } : {}), radius_km: num($("radius").value), flights: ((near || claim) && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
+    const num = (v) => (v === "" ? null : Number(v)), tol = num($("tol").value), near = $("near").value.trim() || null, claim = $("claim").value.trim() || null;
+    return { start: this.scope.start($("start").value, $("tz").value, tol), tolerance_s: tol, ...this.scope.fields(), near, ...(claim ? { claim } : {}), radius_km: num($("radius").value), flights: ((near || claim) && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
   }
   center() { const m = COORDS.exec($("near").value); return m ? [+m[2], +m[1]] : null; }
   setCenter([lng, lat]) { $("near").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; this.hints(); this.area(); }
   area() { this.dispatchEvent(new CustomEvent("area", { detail: searched(this.values()) || { center: null, km: 10 } })); }
 
   hints() {
-    const v = this.values(), c = this.center(), some = v.near || v.claim, said = placed(v.claim);
-    $("start-hint").textContent = this.cut && !v.start ? "Needed when you use only part of the recording: the time saved in the file doesn't go with the part." : v.start ? `That is ${utcText(v.start)}. Check the time zone: an hour out is the most common reason for no answer.`
-      : "Leave empty to use the time saved in the file, if it has one. A rough time is fine with a wider “give or take”.";
+    const v = this.values(), c = this.center(), some = v.near || v.claim, said = placed(v.claim), wide = this.scope.days > 1 || v.tolerance_s === ANY_TIME;
+    $("start-hint").textContent = this.cut && !v.start ? "Needed when you use only part of the recording: the time saved in the file doesn't go with the part." : v.start && this.scope.text($("start").value, $("tz").value, v.tolerance_s) || (v.start ? `That is ${utcText(v.start)}. Check the time zone: an hour out is the most common reason for no answer.`
+      : "Leave empty to use the time saved in the file, if it has one. A rough time is fine with a wider “give or take”.");
+    if (!v.start && this.scope.days > 1) $("start-hint").textContent = "Fill in the first date it could have been, and a rough time of day.";
     const out = c && !covered(c);
     $("near-hint").textContent = out ? "That point is outside the covered area, so there is no flight match to be made there."
       : v.near ? "The true spot must be inside this distance. Smaller is faster and less likely to match by luck."
         : said && !covered(said.at) ? "The claimed place is outside the covered area, so fill in where to search instead."
         : v.claim ? `Leave empty to search the ${metresText(1000 * (searched(v)?.km || v.radius_km || 10))} around the claimed place.`
+        : wide ? "Leave empty to search the whole country, day by day. That takes hours and tens of GB, so give a rough place if you can."
         : "Leave empty to search the whole country. That takes 15 to 20 minutes and needs two separate aircraft in the clip.";
     const pick = some ? $("flights").value : "day";
     $("flights-hint").textContent = !some ? "A search of the whole country needs every flight that day, about 3.5 GB the first time."
@@ -120,6 +125,7 @@ export class LocateForm extends EventTarget {
     $("log-hint").textContent = this.badLog || (lost ? "Your own flight log needs a place to search near. Fill in “Roughly where?”."
       : "For a flight the public data misses. GPX, KML, a CSV from a tracking site, or a readsb trace, with times and heights. It stays on this computer.");
     $("log-hint").classList.toggle("error", !!this.badLog || lost);
+    this.scope.refresh();
   }
 
   async addLogs(files) {
@@ -218,6 +224,7 @@ export class LocateForm extends EventTarget {
     if (f.start) fromIso(f.start, $("start"), $("tz"));
     const add = (id, v, t) => { const s = $(id); if (v != null && ![...s.options].some((o) => o.value === String(v))) s.append(new Option(t, v)); s.value = v ?? ""; };
     add("tol", f.tolerance_s ?? 120, `${f.tolerance_s} seconds`);
+    this.scope.fill(f, job.outcome?.message);
     add("radius", f.radius_km, metresText(f.radius_km * 1000));
     $("flights").value = f.flights === "auto" ? "" : f.flights || "";
     $("method").value = f.engine === "standard" ? "" : f.engine || "";
@@ -241,6 +248,8 @@ export class LocateForm extends EventTarget {
     this.error("");
     if (!this.file && !this.reuse) { this.error("Choose a recording first."); $("file").focus(); return; }
     if (this.cut && !this.values().start) { this.error("Give the start time of the whole recording to use only part of it."); $("start").focus(); return; }
+    if (!this.values().start && this.scope.days > 1) { this.error("Give the first date it could have been."); $("start").focus(); return; }
+    if (this.scope.blocked()) { this.error(this.scope.blocked()); $("disk").focus(); return; }
     const c = this.center();
     if (c && !covered(c)) { this.error("Pick a place inside the 48 connected US states."); $("near").focus(); return; }
     this.dispatchEvent(new CustomEvent("locate", { detail: { file: this.file, reuse: this.reuse, cut: this.cut, spot: this.file && this.spot, form: this.values() } }));

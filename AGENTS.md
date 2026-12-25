@@ -15,6 +15,7 @@ for the code rules and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the desi
 | `crates/dp-core/src/events/turning.rs`, `search/path.rs`, `search/wander.rs` | Turning flights: joining one tone, matching it to a logged path, letting the engine note drift ([research note](docs/research/turning_flights_2026-12-24.md)) |
 | `crates/dp-core/src/search/geodoppler/`, `app/engine.rs` | The second engine, and what differs in judging it. Change both engines' numbers only with a measurement ([research note](docs/research/geodoppler_engine_2026-12-25.md)) |
 | `crates/dp-core/src/track/smooth.rs` | Takes the jitter out of logged paths before anything uses them ([research note](docs/research/logged_paths_2026-12-25.md)) |
+| `crates/dp-core/src/app/days.rs`, `many.rs`, `possible.rs` | Searches over many days, what they take, and close matches with a map each. Not tested on a GPU ([research note](docs/research/many_days_2026-12-25.md)) |
 | `crates/dp-core/src/app/claim.rs` | Does the recording fit a claimed place? (`--claim`) |
 | `crates/dp-core/src/app/flights.rs`, `adsb/partial.rs`, `adsb/heatmap.rs` | Getting flights: from the cache, one area by byte range, or a whole day ([docs/DATA.md](docs/DATA.md)) |
 | `crates/dp-core/src/array` | Finding the plane from 2–3 microphones without flight data. Simulated passes only; not used by the app ([research note](docs/research/plane_from_microphones_2026-12-25.md)) |

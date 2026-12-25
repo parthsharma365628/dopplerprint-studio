@@ -16,6 +16,30 @@ pub enum Backend {
     Cuda,
 }
 
+impl std::str::FromStr for Backend {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "auto" => Ok(Self::Auto),
+            "cpu" => Ok(Self::Cpu),
+            "cuda" => Ok(Self::Cuda),
+            _ => Err(format!("\"{s}\" is not auto, cpu or cuda")),
+        }
+    }
+}
+
+/// Where a sweep would run: "cpu" or "cuda (<device name>)".
+pub fn device(backend: Backend) -> String {
+    #[cfg(feature = "cuda")]
+    if backend != Backend::Cpu
+        && let Ok(name) = super::gpu::device_name()
+    {
+        return format!("cuda ({name})");
+    }
+    let _ = backend;
+    "cpu".into()
+}
+
 pub struct Scorer<'a> {
     plane: &'a ScoringPlane,
     #[cfg(feature = "cuda")]

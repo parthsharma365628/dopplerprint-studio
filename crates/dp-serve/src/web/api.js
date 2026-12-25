@@ -25,6 +25,8 @@ const post = (path, body) => call(path, { method: "POST", headers: { "Content-Ty
 export const rerun = (id, form) => post(`${job(id)}/rerun`, form);
 /** Propeller planes about to pass a place: {area, planes: [{name, type_code, engine, in_s, distance_m, altitude_m}]}. */
 export const overhead = (near, ground_m, source) => post("/api/overhead", { near, ground_m, source });
+/** What a search would take: {days, windows, checkable, download_gb, disk_gb, used_gb, limit_gb, search_s: [without, with the chance check], device}. */
+export const estimate = (form) => post("/api/estimate", form);
 /** Keeps a flight log for searches: {id, name, holds: {aircraft, from, to, positions}}. */
 export const sendLog = (file) => call("/api/logs", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
 /** How passes are found in a recording, step by step. */
@@ -59,6 +61,12 @@ export async function loadResult(j) {
   const get = (kind, what) => (j.files[kind] ? call(j.files[kind]).catch((e) => { console.warn(`${kind}:`, e.message); missing.push(what); return null; }) : null);
   const [result, geojson, spectrogram] = await Promise.all([get("json", "full details"), get("geojson", "map layers"), get("spectrogram", "picture of the sound")]);
   return { result: result?.status ? result : fromSummary(j.outcome), geojson, spectrogram, missing };
+}
+
+/** One possible match of a finished job, with its own values and map: {result, geojson}. */
+export async function loadPossible(j, rank) {
+  const [result, geojson] = await Promise.all(["json", "geojson"].map((ext) => call(`${job(j.id)}/files/possible-${rank}.${ext}`)));
+  return { result, geojson };
 }
 
 /** Backends that write no report (`serve --demo`) still give an outcome summary. */
