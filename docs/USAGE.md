@@ -141,9 +141,10 @@ Coordinates are taken as exact to 250 m and a place name to 5 km; write `lat,lon
 `--near`, the ground around the claimed place is searched: 10 km, or the claim's own radius up to 50 km. With `--near` the claimed
 place can be anywhere, outside the US too, and up to 600 km in radius. A box (`west,south,east,north`) counts as that box. In the JSON this is `claim`.
 
-On 40 phone clips with the start time known to 60 s: 20 of 40 true claims came out consistent and the other 20 "can't tell"; none was called
-false. Of 78 false ones (the wrong hour, or a place 15 to 40 km away) none came out consistent and 2 "doesn't fit"; the rest were "can't tell".
-So "consistent" is worth something, and "can't tell" is the usual answer to a false claim. (Measured before logged paths were smoothed.)
+On 40 phone clips with the start time known to 60 s: 23 of 40 true claims came out consistent and 17 "can't tell"; none was called
+false. Of 80 false ones, 79 came out "can't tell" and 1 consistent: a recording claimed at the right place but the wrong hour, where another flight fitted by
+chance. "Doesn't fit" was never said to the false claims in this run, so expect "can't tell" for most of them. A best spot can lie up to 9 km from
+a claim that is consistent, when the area that fits has several parts.
 
 Files go to `./dopplerprint-results/<name>/` (`--out` to change):
 
