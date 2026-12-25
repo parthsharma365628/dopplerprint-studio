@@ -114,6 +114,6 @@ jobs:
           name: Dopplerprint-Mac
       - run: |
           gh release view mac-app >/dev/null 2>&1 || gh release create mac-app --prerelease --target "$SHA" \
-            --title "Dopplerprint for Mac" --notes "Building..."
+            --title "DopplerPin for Mac" --notes "Building..."
           gh release upload mac-app Dopplerprint-Mac.zip --clobber
-          gh release edit mac-app --notes "For Apple silicon and Intel, macOS 13 or newer. Unzip, then open Dopplerprint. The first time, macOS stops it because it has no Apple certificate: [how to open it](https://github.com/$GH_REPO#on-a-mac). Built from $SHA."
+          gh release edit mac-app --title "DopplerPin for Mac" --notes "For Apple silicon and Intel, macOS 13 or newer. Unzip, then open Dopplerprint. The first time, macOS stops it because it has no Apple certificate: [how to open it](https://github.com/$GH_REPO#on-a-mac). Built from $SHA."

@@ -7,7 +7,7 @@ export class ApiError extends Error {
 async function call(path, options = {}) {
   let r;
   try { r = await fetch(path, { cache: "no-store", ...options }); }
-  catch { throw new ApiError("Can't reach the engine. Check that dopplerprint serve is still running.", 0); }
+  catch { throw new ApiError("Can't reach the engine. Check that DopplerPin is still running.", 0); }
   const body = await r.json().catch(() => null);
   if (!r.ok) throw new ApiError(body?.error || `The engine answered with an error (HTTP ${r.status}).`, r.status);
   if (body === null) throw new ApiError("The engine sent an answer this page can't read.", r.status);
@@ -53,7 +53,7 @@ export function upload(file, form, onProgress) {
       if (x.status === 202) resolve(body);
       else reject(new ApiError(body.error || `The upload failed (HTTP ${x.status}).`, x.status));
     };
-    x.onerror = () => reject(new ApiError("The upload was interrupted. Check that dopplerprint serve is still running.", 0));
+    x.onerror = () => reject(new ApiError("The upload was interrupted. Check that DopplerPin is still running.", 0));
     x.send(file);
   });
 }

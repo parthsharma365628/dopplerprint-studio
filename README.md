@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/img/readme/banner.png" alt="Dopplerprint Studio: where was this recorded? The planes you can hear in it give the place away." width="100%">
+  <img src="docs/img/readme/banner.png" alt="DopplerPin: where was this recorded? The planes you can hear in it give the place away." width="100%">
 </p>
 
 <p align="center">
@@ -26,7 +26,7 @@
   &nbsp;·&nbsp; <a href="#docs">Docs</a>
 </p>
 
-Dopplerprint Studio finds where a recording was made from the aircraft heard in it. A propeller plane's pitch falls as it
+DopplerPin finds where a recording was made from the aircraft heard in it. A propeller plane's pitch falls as it
 flies past, and how it falls depends on where the microphone was. Public flight logs say where the plane was. The app
 matches the two, shows the spot on a map, and says "can't tell" when the match could be luck.
 
@@ -49,6 +49,9 @@ matches the two, shows the spot on a map, and says "can't tell" when the match c
 
 To stop, close the black window on Windows, or quit Dopplerprint from the Dock on a Mac. Your recordings stay on your computer.
 [What leaves it](docs/WEB.md#what-leaves-the-computer) is listed in the docs.
+
+DopplerPin used to be called Dopplerprint Studio. The downloads, the app file, its data folder and the `dopplerprint` command keep the old
+name, so nothing you already have stops working.
 
 <p align="center"><img src="docs/img/readme/locate.jpg" alt="The Locate a recording form with a file chosen, its sound drawn below, and a circle on the map around the rough place" width="85%"></p>
 
@@ -254,6 +257,6 @@ it to find or track people. **Before you share** on a result says whether a reco
   recordings, under CC BY 4.0.
 - Other data credits are in the [upstream README](docs/UPSTREAM_README.md#credits-and-data).
 
-Dopplerprint Studio is made by [@parthsharma365628](https://github.com/parthsharma365628). Claude Code wrote much of its code and docs.
+DopplerPin is made by [@parthsharma365628](https://github.com/parthsharma365628). Claude Code wrote much of its code and docs.
 
 [MIT licence](LICENSE).

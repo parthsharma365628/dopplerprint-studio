@@ -444,7 +444,7 @@ pub(super) fn no_passes(audio: &Audio) -> String {
     if secs < SHORT_S {
         return format!("the recording is {long} s long; a flyby usually needs {SHORT_S:.0} s or more to hear the pitch drop.");
     }
-    "no aircraft pass found in the audio; dopplerprint needs at least one propeller or helicopter tone that drops in pitch as it goes by.".into()
+    "no aircraft pass found in the audio; locating needs at least one propeller or helicopter tone that drops in pitch as it goes by.".into()
 }
 
 fn stop(rep: &mut Report, code: Code, msg: &str) -> Result<()> {
