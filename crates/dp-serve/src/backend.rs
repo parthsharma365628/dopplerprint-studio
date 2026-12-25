@@ -28,6 +28,12 @@ pub struct LocateOptions {
     /// What to download when it is missing: "auto", "area" or "day".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flights: Option<String>,
+    /// How many days to search, from `start` on; one when not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<u32>,
+    /// Disk space the person agreed to use for flight data (GB), when it is more than the app's own limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_gb: Option<f64>,
     /// Search method: "standard" or "geodoppler".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
@@ -174,6 +180,12 @@ pub trait LocateBackend: Send + Sync + 'static {
     /// Planes about to pass `near`, on ground `ground_m` above sea level, from `source` (adsb.lol or adsb.fi): `{source, area, planes: [{name, type_code, engine, in_s, distance_m, altitude_m}]}`.
     fn overhead(&self, _near: &str, _ground_m: f64, _source: &str) -> anyhow::Result<serde_json::Value> {
         anyhow::bail!("This engine can't look for planes.")
+    }
+
+    /// What a search would take, before it is started: `{days, windows, checkable, download_gb, disk_gb, used_gb, limit_gb,
+    /// search_s: [without, with the chance check], device}`. The request has no recording.
+    fn estimate(&self, _req: &LocateRequest) -> anyhow::Result<serde_json::Value> {
+        anyhow::bail!("This engine can't say what a search would take.")
     }
 
     /// What a flight log of the user's own holds: `{aircraft, from, to, positions}`, times in UNIX s.

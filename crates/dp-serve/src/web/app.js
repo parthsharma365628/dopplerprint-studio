@@ -120,7 +120,7 @@ async function show(data) {
   previews++;
   const { result: r, geojson } = data, feats = geojson?.features || [];
   map.clear(); test = null; measured = []; pass = -1; closeTool();
-  const at = answer(r), best = feats.find((f) => f.properties.kind === "candidate" && f.properties.rank === 1);
+  const maybe = data.possible && guess(r), at = maybe ? [maybe.lon, maybe.lat] : answer(r), best = feats.find((f) => f.properties.kind === "candidate" && f.properties.rank === 1);
   const ids = new Set((best?.properties.flight_ids || []).filter(Boolean));
   const tracks = feats.filter((f) => f.properties.kind === "track");
   const hit = (f) => !!at && ids.has(f.properties.id);
@@ -138,7 +138,8 @@ async function show(data) {
   if (data.truth) map.pin("truth", "truth", [data.truth.lon, data.truth.lat], { label: "True microphone" });
   (at ? r.posterior?.modes?.slice(1) || [] : []).filter((m) => m.probability > 0.03).forEach((m, i) =>
     map.pin(`alt${i}`, "alt", [m.lon, m.lat], { label: m.mirror ? "Mirror spot" : "Also possible" }));
-  if (at) map.pin("best", "best", at);
+  if (maybe) (r.alternatives || []).slice(0, 1).forEach((m, i) => map.pin(`alt${i}`, "alt", [m.lon, m.lat], { label: "Same flight, other spot" }));
+  if (at) map.pin(maybe ? "guess" : "best", maybe ? "guess" : "best", at, maybe ? { label: "Possible, not confirmed" } : undefined);
   $("legend").hidden = !at;
   frame();
   let spec = null;
@@ -398,11 +399,29 @@ async function finish(job, mine) {
   }
   const [data, blob] = await Promise.all([api.loadResult(job), api.audioBlob(job.audio_url).catch(() => null)]);
   if (mine !== route) return;
-  const ready = show({ ...data, truth: spots.get(job.id), blob, job, id: job.id, title: job.file_name });
-  repaint = () => panel(data.missing.length > 0 && h("p", { className: "note", role: "status" }, `Some of this result couldn't be read: ${data.missing.join(", ")}. Run it again to rebuild ${data.missing.length > 1 ? "them" : "it"}.`), resultPanel(cur, actions(job)));
+  const whole = { ...data, truth: spots.get(job.id), blob, job, id: job.id, title: job.file_name };
+  // Without an answer the first possible match is on show, else the answer.
+  let chosen = null;
+  const open = async (rank) => { const d = await api.loadPossible(job, rank); return { ...whole, ...d, possible: rank }; };
+  const choose = async (rank, focus) => {
+    let next = whole;
+    try { if (rank) next = await open(rank); } catch (e) { toast(e.message); return; }
+    if (mine !== route) return;
+    chosen = rank ? { rank, report: next.result } : null; player.pause();
+    const drawn = show(next); repaint(); if (focus) $(`possible-tab-${rank}`)?.focus();
+    await drawn;
+  };
+  let first = whole;
+  if (data.result?.status !== "found" && data.result?.possible?.length) {
+    try { first = await open(data.result.possible[0].rank); chosen = { rank: first.possible, report: first.result }; } catch (e) { console.warn("possible match:", e.message); }
+    if (mine !== route) return;
+  }
+  const ready = show(first);
+  const main = data.result;
+  repaint = () => panel(data.missing.length > 0 && h("p", { className: "note", role: "status" }, `Some of this result couldn't be read: ${data.missing.join(", ")}. Run it again to rebuild ${data.missing.length > 1 ? "them" : "it"}.`), resultPanel(cur.possible ? { ...cur, result: main } : cur, { ...actions(job), possible: choose }, chosen));
   repaint();
-  const more = (all) => { const o = mine === route && others(job, all, distance); if (o) $("panel").lastElementChild.previousElementSibling.before(o); };
-  allJobs(job).then((all) => { if (mine !== route) return; const first = repaint; more(all); repaint = () => { first(); more(all); }; }).catch((e) => console.warn("other searches:", e.message));
+  const more = (all) => { const o = mine === route && !(chosen && answer(main)) && others(job, all, distance); if (o) $("panel").lastElementChild.previousElementSibling.before(o); };
+  allJobs(job).then((all) => { if (mine !== route) return; const plain = repaint; more(all); repaint = () => { plain(); more(all); }; }).catch((e) => console.warn("other searches:", e.message));
   await ready;
 }
 
@@ -513,7 +532,7 @@ const TOOLS = {
       timeline.extra = rows.length ? rows.flatMap((r) => [...r[0].curve]) : null;
       timeline.draw(); chart();
       const mean = (k) => rows.reduce((a, r) => a + r[k].miss, 0) / rows.length;
-      out.textContent = rows.length ? `${metresText(distance(p, cur.mic))} from the answer. The pitch here would miss the recording by ${mean(0).toFixed(1)} Hz on average. At the answer it misses by ${mean(1).toFixed(1)} Hz.` : "No matched pass reaches this spot.";
+      out.textContent = rows.length ? `${metresText(distance(p, cur.mic))} from the ${cur.possible ? "possible spot" : "answer"}. The pitch here would miss the recording by ${mean(0).toFixed(1)} Hz on average. At ${cur.possible ? "that spot" : "the answer"} it misses by ${mean(1).toFixed(1)} Hz.` : "No matched pass reaches this spot.";
       if (!player.playing) flyNow();
     };
     const e = cur.mic, start = [e[0] + 0.006, e[1] + 0.004];
@@ -529,7 +548,7 @@ const TOOLS = {
     this.click = (p) => {
       measured = measured.length ? [measured[0], p] : [p];
       const d = map.measure(measured);
-      out.textContent = d === null ? "Now click the second point." : `${metresText(d)}${cur?.mic && measured[0] === cur.mic ? " from the answer" : ""}.`;
+      out.textContent = d === null ? "Now click the second point." : `${metresText(d)}${cur?.mic && measured[0] === cur.mic ? ` from the ${cur.possible ? "possible spot" : "answer"}` : ""}.`;
     };
     map.measure(measured);
     card(h("h2", {}, "Measure"), h("p", {}, "Know where it was really recorded? Click there to see how far off the answer is."), out,
@@ -559,7 +578,7 @@ async function stopFilm() {
 player.addEventListener("state", () => { if (!filming) return; if (player.playing) filming.resume(); else if (player.t >= player.dur) stopFilm(); else filming.pause(); });
 /** What a saved picture says under the map. */
 const words = () => ({
-  title: cur?.mic ? `Recorded near ${coordText(cur.mic[1], cur.mic[0])}` : cur?.result ? "Can't tell where this was recorded" : "Dopplerprint",
+  title: cur?.possible ? `Possible, not confirmed: ${coordText(cur.mic[1], cur.mic[0])}` : cur?.mic ? `Recorded near ${coordText(cur.mic[1], cur.mic[0])}` : cur?.result ? "Can't tell where this was recorded" : "Dopplerprint",
   line: [cur?.title, cur?.result?.confidence && `confidence ${cur.result.confidence.level}`, cur?.result?.clock?.start_utc].filter(Boolean).join(", "), note: $("callout").textContent,
 });
 $("wide").onclick = () => {

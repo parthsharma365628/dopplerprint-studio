@@ -7,12 +7,14 @@
 //! - `GET  /api/jobs/{id}` → Job (job.json plus `files: {html,geojson,json → url}` and `ahead`)
 //! - `POST /api/jobs/{id}/rerun` JobForm JSON → 202 Job, a new job on the same audio
 //! - `GET  /api/jobs/{id}/files/{html|geojson|json|gpkg|spectrogram}`
+//! - `GET  /api/jobs/{id}/files/possible-{rank}.{json|geojson}` → the values and map of one possible match
+//! - `POST /api/estimate` JobForm JSON → what that search would download and how long it might take
 //! - `POST /api/jobs/{id}/trace` `{settings}` → how passes are found, step by step, under those settings
 //! - `POST /api/jobs/{id}/fit` `{settings, points, snap}` → the pass a hand-drawn curve gives
 //! - `GET  /api/jobs/{id}/audio` → the uploaded recording
 //! - `DELETE /api/jobs/{id}` → 200, removes the recording and its results; while it is being analysed → 202, stops that and keeps it
 
-use crate::jobs::{Job, JobForm, Queue, State, Store, now};
+use crate::jobs::{Job, JobForm, Queue, State, Store, now, request};
 use crate::assets;
 use crate::backend::LocateBackend;
 use crate::upload::{UploadError, display_name, percent_decode, save_audio};
@@ -66,6 +68,7 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
         (Method::Post, ["api", "jobs"]) => create(ctx, req),
         (Method::Post, ["api", "logs"]) => flight_log(ctx, req),
         (Method::Post, ["api", "overhead"]) => overhead(ctx, req),
+        (Method::Post, ["api", "estimate"]) => estimate(ctx, req),
         (Method::Get, ["api", "jobs", id]) => match ctx.store.load(id) {
             Some(job) => ok(view(ctx, &job)),
             None => not_found(),
@@ -112,6 +115,24 @@ fn create(ctx: &Ctx, req: &mut Request) -> Resp {
         }
     };
     enqueue(ctx, Job { source: id.clone(), attempt: 1, id, created: 0, updated: 0, file_name, audio, bytes, form, state: State::Queued, events: vec![], outcome: None })
+}
+
+/// What a search would take. A POST with JSON for the same reason as `overhead`: it can look up a place name.
+fn estimate(ctx: &Ctx, req: &mut Request) -> Resp {
+    let form = match json_body(req) {
+        Ok(b) => parse_form(&b),
+        Err(r) => return r,
+    };
+    let form = match form {
+        Ok(f) if f.start.is_none() => return error(400, "Say when the recording could have started."),
+        Ok(f) => f,
+        Err(e) => return error(400, &e),
+    };
+    match catch_unwind(AssertUnwindSafe(|| ctx.backend.estimate(&request(&ctx.store, &form)))) {
+        Ok(Ok(v)) => ok(v),
+        Ok(Err(e)) => error(422, &format!("{e:#}")),
+        Err(_) => error(500, "Working out what the search needs failed unexpectedly."),
+    }
 }
 
 /// Planes about to pass a place. A POST with JSON, so that no other site can make this one ask.
@@ -253,7 +274,7 @@ fn file(ctx: &Ctx, id: &str, kind: &str) -> Resp {
     let Ok(f) = std::fs::File::open(&path) else { return not_found() };
     let ctype = match kind {
         "html" => "text/html; charset=utf-8",
-        "geojson" => "application/geo+json",
+        k if k.ends_with("geojson") => "application/geo+json",
         "gpkg" => "application/geopackage+sqlite3",
         _ => "application/json",
     };
@@ -284,6 +305,12 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
     }
     if f.flights.as_deref().is_some_and(|s| !["auto", "area", "day"].contains(&s)) {
         return Err("Flight data must be \"auto\", \"area\" or \"day\".".into());
+    }
+    if f.days.is_some_and(|d| !(1..=31).contains(&d)) {
+        return Err("A search can cover 1 to 31 days.".into());
+    }
+    if f.max_gb.is_some_and(|g| !(0.0..=100_000.0).contains(&g)) {
+        return Err("The disk space allowed must be a number of GB.".into());
     }
     if f.engine.as_deref().is_some_and(|s| !["standard", "geodoppler"].contains(&s)) {
         return Err("The engine must be \"standard\" or \"geodoppler\".".into());

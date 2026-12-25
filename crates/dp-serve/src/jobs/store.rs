@@ -19,6 +19,11 @@ pub struct JobForm {
     /// "auto", "area" or "day"; see `LocateOptions::flights`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flights: Option<String>,
+    /// See `LocateOptions::days` and `LocateOptions::max_gb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_gb: Option<f64>,
     /// "standard" or "geodoppler"; see `LocateOptions::engine`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
@@ -227,6 +232,12 @@ impl Store {
             _ => None,
         };
         let sibling;
+        // A possible match has its own values and map in a folder beside the result: `possible-<rank>.json` or `.geojson`.
+        if let Some((rank, ext)) = kind.strip_prefix("possible-").and_then(|k| k.split_once('.')) {
+            let rank: u8 = rank.parse().ok()?;
+            let name = ["json", "geojson"].contains(&ext).then(|| format!("possible-{rank}/result.{ext}"))?;
+            return self.inside(job, &o.json.as_ref()?.with_file_name(name));
+        }
         let rel = match (rel, kind) {
             (Some(r), _) => r,
             // The pipeline writes these next to result.geojson.
@@ -234,6 +245,11 @@ impl Store {
             (None, "spectrogram") => { sibling = o.geojson.as_ref()?.with_file_name("spectrogram.json"); &sibling }
             _ => return None,
         };
+        self.inside(job, rel)
+    }
+
+    /// `rel` in the job's folder, if it exists and stays in there.
+    fn inside(&self, job: &Job, rel: &Path) -> Option<PathBuf> {
         let dir = self.dir(&job.id).canonicalize().ok()?;
         let path = dir.join(rel).canonicalize().ok()?;
         path.starts_with(&dir).then_some(path)

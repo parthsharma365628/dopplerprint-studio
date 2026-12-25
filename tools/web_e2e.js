@@ -32,6 +32,9 @@ const [, , U, WAV, SHOTS] = process.argv;
   await p.selectOption("#radius", "5");
   await p.fill("#start", "2026-09-08T09:23:30");
   await p.selectOption("#tol", "60");
+  await p.selectOption("#days", "3");
+  await p.waitForFunction(() => /3 searches over 3 days/.test(document.querySelector("#scope-text").textContent));
+  await p.selectOption("#days", "1");
   await p.click("text=Check where someone says it was made");
   await p.fill("#claim", "40.4126, -83.2010");
   await p.click("#coming");
@@ -110,7 +113,7 @@ const [, , U, WAV, SHOTS] = process.argv;
   await p.waitForTimeout(800);
   assert.equal((await p.$$(".jobs li")).length, before - 1);
 
-  const want = ["DELETE /api/jobs/{id}", "GET /api/info", "GET /api/jobs", "GET /api/jobs/{id}", "GET /api/jobs/{id}/audio",
+  const want = ["DELETE /api/jobs/{id}", "GET /api/info", "GET /api/jobs", "GET /api/jobs/{id}", "GET /api/jobs/{id}/audio", "POST /api/estimate",
     ...["geojson", "gpkg", "html", "json", "spectrogram"].map((k) => `GET /api/jobs/{id}/files/${k}`), "POST /api/jobs", "POST /api/jobs/{id}/fit", "POST /api/jobs/{id}/rerun", "POST /api/jobs/{id}/trace", "POST /api/logs", "POST /api/overhead"];
   assert.deepEqual([...hits].sort(), want.sort());
   assert.deepEqual(errors, []);

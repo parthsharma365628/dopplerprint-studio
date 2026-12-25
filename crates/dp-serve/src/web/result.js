@@ -2,6 +2,7 @@
 import { h, copy, save } from "./dom.js";
 import { clock } from "./timeline.js";
 import { truthText } from "./record.js";
+import { tabsOf, tabBar, values, searched } from "./possible.js";
 import { STATUS, TIPS, failedTip, ENGINE, confidenceText, metresText, areaText, coordText, sentence, secondsText } from "./explain.js";
 
 const osm = (lat, lon) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=15/${lat}/${lon}`;
@@ -111,7 +112,7 @@ function details(r) {
     row("Engine", r.engine && (r.engine === "geodoppler" ? "Geodoppler method" : "Standard")),
     row("Flight data", r.flights && `${r.flights.provider}, ${r.flights.source === "area" ? "only flights near the place" : "every flight that day"}${r.flights.no_track ? `. ${r.flights.no_track} aircraft that may have been near have no track in it, so they can't be found` : ""}`),
     row("Your flight logs", r.flight_logs?.length ? r.flight_logs.join(", ") : null),
-    row("Ground height", sentence(r.terrain)), row("Air", sentence(r.air)), row("Time taken", r.runtime_s ? secondsText(r.runtime_s) : null)));
+    row("Ground height", sentence(r.terrain)), row("Air", sentence(r.air)), row("Scored on", r.device && (/^cuda/.test(r.device) ? r.device.replace(/^cuda/, "NVIDIA graphics card") : "Processor")), row("Time taken", r.runtime_s ? secondsText(r.runtime_s) : null)));
 }
 
 /** The other searches made of the same recording, newest first. `apart(a, b)` is the distance in metres between two [lng, lat]. */
@@ -140,9 +141,14 @@ const FROM = {
   edited: "These curves were picked or drawn by hand, so the answer is only as good as they are.",
 };
 
-export function resultPanel(cur, on) {
+/** `chosen` is a possible match on show, `{rank, report}`, when the search has any. */
+export function resultPanel(cur, on, chosen) {
   const { result: r, job, title, truth } = cur, at = answer(r), out = [];
+  const tabs = tabsOf(r), bar = tabs.length > 0 && tabBar(tabs, chosen?.rank || 0, on.possible);
+  const match = chosen?.rank && r.possible.find((p) => p.rank === chosen.rank), shown = match && values(chosen.report, match, tabs.length > 1, on);
   out.push(h("p", { className: "file" }, title));
+  if (at && match) return [...out, bar, shown, searched(r.days), h("p", {}, h("button", { type: "button", onclick: () => on.possible(0) }, "Back to the answer"))];
+  if (at && bar) out.push(bar);
   if (at) {
     const [first, second] = r.posterior?.modes || [], even = second?.probability >= 0.3 && second;
     const area = first?.region_km2, all = r.posterior?.area_km2, off = r.clock?.offset_from_given_s;
@@ -156,7 +162,8 @@ export function resultPanel(cur, on) {
         cur.distance && h("p", { className: "truth" }, truthText(truth, cur.distance(at), true))),
       spots(r, on), aircraft(r, on),
       h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)),
-      off != null && Math.abs(off) > 1 && h("section", {}, h("h2", {}, "Clock"), h("p", {}, `The recording fits best if it started ${secondsText(off)} ${off < 0 ? "earlier" : "later"} than the time given.`)));
+      r.days && h("section", {}, h("h2", {}, "When"), h("p", {}, `It fits best if the recording started ${r.clock?.start_utc}.`)), searched(r.days),
+      !r.days && off != null && Math.abs(off) > 1 && h("section", {}, h("h2", {}, "Clock"), h("p", {}, `The recording fits best if it started ${secondsText(off)} ${off < 0 ? "earlier" : "later"} than the time given.`)));
   } else {
     const reasons = r?.reasons?.length ? r.reasons : [{ code: "", message: r?.message || job?.outcome?.message }];
     const failed = job?.outcome?.status === "error";
@@ -164,8 +171,11 @@ export function resultPanel(cur, on) {
       reasons.map((x) => h("p", {}, sentence(x.message))),
       !failed && h("p", {}, "That is a real result: the evidence isn't strong enough, so no location is given."),
       !failed && claimed(r, on),
-      h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, (failed ? [failedTip(reasons[0].message)] : [...new Set(codes(r).map((c) => TIPS[c]).filter(Boolean))]).map((t) => h("li", {}, t)))));
-    if (r && !failed) out.push(considered(r, on));
+      !failed && match && [h("section", {}, h("h2", {}, tabs.length > 1 ? "Planes that could fit" : "A plane that could fit"), bar), shown],
+      !failed && searched(r?.days),
+      h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, (failed ? [failedTip(reasons[0].message)] : [...new Set(codes(r).map((c) => TIPS[c === "unchecked" && r.days?.checkable === false ? "any_time" : c]).filter(Boolean))]).map((t) => h("li", {}, t)))));
+    if (r && !failed && !match) out.push(considered(r, on));
+    else if (match && r.decoy) out.push(h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)));
     if (truth) out.push(h("p", { className: "truth" }, truthText(truth)));
   }
   if (r && (r.events_found > 0 || r.events_found === 0) && job?.outcome?.status !== "error") out.push(h("section", {}, h("h2", {}, "The curves behind this"),

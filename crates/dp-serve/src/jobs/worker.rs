@@ -1,6 +1,6 @@
 //! The one worker thread: runs queued jobs through the backend, one at a time.
 
-use super::{Job, Queue, State, Store, now};
+use super::{Job, JobForm, Queue, State, Store, now};
 use crate::backend::{LocateBackend, LocateOptions, LocateOutcome, LocateRequest, Link, Progress};
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -23,23 +23,41 @@ pub fn spawn_worker(store: Arc<Store>, queue: Arc<Queue>, backend: Arc<dyn Locat
         .expect("spawning worker thread");
 }
 
+/// What a form asks for, still without a recording.
+pub fn request(store: &Store, f: &JobForm) -> LocateRequest {
+    LocateRequest {
+        start: f.start.clone(),
+        tolerance_s: f.tolerance_s,
+        near: f.near.clone(),
+        options: LocateOptions {
+            radius_km: f.radius_km,
+            claim: f.claim.clone(),
+            flights: f.flights.clone(),
+            days: f.days,
+            max_gb: f.max_gb,
+            engine: f.engine.clone(),
+            settings: f.settings.clone(),
+            passes: f.passes.clone(),
+            flight_logs: f.logs.iter().filter_map(|l| store.log(l)).collect(),
+        },
+        ..LocateRequest::default()
+    }
+}
+
 fn run_job(store: &Store, queue: &Queue, backend: &dyn LocateBackend, mut job: Job) -> anyhow::Result<()> {
     let dir = store.dir(&job.id);
     job.state = State::Running;
     job.updated = now();
     store.save(&job)?;
 
-    let req = LocateRequest {
-        audio: dir.join(&job.audio),
-        out_dir: dir.join("results"),
-        start: job.form.start.clone(),
-        tolerance_s: job.form.tolerance_s,
-        near: job.form.near.clone(),
-        options: LocateOptions { radius_km: job.form.radius_km, claim: job.form.claim.clone(), flights: job.form.flights.clone(), engine: job.form.engine.clone(), settings: job.form.settings.clone(), passes: job.form.passes.clone(), flight_logs: job.form.logs.iter().filter_map(|l| store.log(l)).collect() },
-    };
+    let req = LocateRequest { audio: dir.join(&job.audio), out_dir: dir.join("results"), ..request(store, &job.form) };
     let cell = RefCell::new(job);
     let on_progress = |p: Progress| {
         let mut j = cell.borrow_mut();
+        // A long search reports every percent; only the newest of a stage says anything.
+        if j.events.last().is_some_and(|l| l.stage == p.stage) && !["note", "long"].contains(&p.stage.as_str()) {
+            j.events.pop();
+        }
         j.events.push(p);
         j.updated = now();
         if let Err(e) = store.save(&j) {
