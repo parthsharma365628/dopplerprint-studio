@@ -1281,3 +1281,81 @@ The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight dat
 - Update 2026-12-25 07:00 IST (Claude, flight data): the halves are joined when they are at most 60 s apart and the second starts where the first was
   heading. Proof: `a_flight_cut_at_midnight_is_whole_again`. Three real flights over Livermore on 12 May 2026 with simulated sound, both
   engines: before 2 of 6 found, now 5 of 6, all within 0.1 km. Given a start time 41 minutes off, none of the 6 is answered.
+
+### BUG-20261225-75 (P2, PR #18) — Geodoppler lead search can still stop before a fitting pair (residual BUG-20261225-64)
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (first_fit(), locate())
+- Wrong result: fit is judged only on ranked.first() — a lower-ranked candidate from the
+  same lead search that fits both passes >=85% is discarded with the lead. And once any
+  non-empty misfit is found, tried >= LEADS breaks the loop: probe-verified, empty
+  [0,1]/[0,2] then misfit [1,2] stops before a fitting [1,3] is tried. Best-misfit
+  fallback also compares top scores across different lead pairs.
+
+### BUG-20261225-76 (P3, PR #18) — Sweep shift can still leave the start prior by up to half a hop (residual BUG-20261225-69)
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (sweep(), HOP_S = 0.5)
+- Wrong result: when the allowed play interval contains no whole hop (e.g. (0.1, 0.2) s),
+hops falls back to 0..=0, a shift outside the interval; the candidate clock can sit
+  up to ~0.5 s outside [lo, hi]. The added test allows only 0.01 s but uses a 2 s prior
+  that contains a hop, so it cannot catch this.
+
+### BUG-20261225-77 (P3, PR #17) — Live-pass geometry/datum/staleness edges (FEAT-20261225-02)
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-core/src/app/live.rs (closest(), coming())
+- Wrong result: raw m.lon - lon (probe: place 179.9, plane -179.9 gives x ~ -40,000 km,
+  so antimeridian passes are never named); alt_geom (ellipsoid feet) is preferred and
+  reported as altitude above sea level with no geoid subtraction (up to ~+/-100 m, also
+  moves the 2,500 m cutoff); missing seen_pos is treated as age 0, so a stale position
+  with no age is named as current; a hovering helicopter (speed 0) is dropped once
+seen_pos > 0 because in_s = -age.
+
+### BUG-20261225-78 (P3, PR #17) — "Is a plane coming?" stale place and one-error stop (FEAT-20261225-02)
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-serve/src/web/coming.js (coming())
+- Wrong result: the place is read once when looking starts; editing "Roughly where?"
+  while looking keeps asking adsb.lol about the old place with no note. One transient
+  fetch error stops looking entirely instead of retrying on the next 15 s tick. A plane
+  is removed from the list at its closest approach, mid-pass, while recording should
+  continue. Restarting within the same millisecond as stopping can accept the previous
+  request's reply (mine === since).
+
+### BUG-20261225-79 (P3, PR #18) — Mixed-aircraft detection misses slow alternation, refuses fast singles (residual BUG-20261225-67)
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-core/src/adsb/flightlog.rs (mixed(), table())
+- Wrong result: probe-verified, two unnamed aircraft 11 km apart alternating every 30 s
+  produce zero jumps (367 m/s < 450) and merge into one zigzag track; conversely a single
+  fast aircraft sustained over 450 m/s, or a log with >10% bad fixes, is refused whole.
+  Identity transitions are asymmetric: a callsign change is refused before an ICAO is
+  seen but ignored after, and the first name sticks.
+
+### BUG-20261225-80 (P3, PR #18) — Trace ends-only check trusts corrupt middles; read-only cache reads unlocked (residual BUG-20261225-70/71)
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-core/src/app/flights.rs (Pool::has(), hold())
+- Wrong result: has() checks only first byte { and last bytes } — a trace corrupt
+  in the middle (or {}) counts as whole and is never refetched, undoing part of
+  BUG-20261225-38. On a read-only cache with no lock file, hold() returns None and
+  the reader proceeds unlocked while a writer elsewhere can still create the lock and
+  change the store under it.
+
+### BUG-20261225-81 (P3, PR #18) — Overlapping own logs drop the first segment (residual BUG-20261225-73)
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-core/src/adsb/flightlog.rs (merge())
+- Wrong result: merging a second log of the same ICAO whose times overlap the first
+  log's tracks retains against the already-merged tracks too, so the first log's segment
+  is dropped entirely even when the two are complementary parts of one flight. Same-ICAO
+  public tracks overlapping the log window are dropped wherever they are, so a
+  wrong-timezone log still removes the correct public copy.
