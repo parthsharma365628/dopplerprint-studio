@@ -35,12 +35,12 @@ const [, , U, WAV, SHOTS] = process.argv;
   await p.selectOption("#days", "3");
   await p.waitForFunction(() => /3 searches over 3 days/.test(document.querySelector("#scope-text").textContent));
   await p.selectOption("#days", "1");
-  await p.click("text=Check where someone says it was made");
+  await p.click("#f-claim summary");
   await p.fill("#claim", "40.4126, -83.2010");
   await p.click("#coming");
   await p.waitForFunction(() => /downloads turned off/.test(document.querySelector("#coming-note").textContent));
   // A log of some other flight that hour, far enough away not to matter.
-  await p.click("text=Advanced");
+  await p.click("#f-more summary");
   const log = ["time,latitude,longitude,altitude_m,registration", ...Array.from({ length: 60 }, (_, i) => `2026-09-08T13:${23 + Math.floor(i / 6)}:${String((i % 6) * 10).padStart(2, "0")}Z,${40.3 + i * 0.005},-83.05,900,MINE`)].join("\n");
   await p.setInputFiles("#log", { name: "mine.csv", mimeType: "text/csv", buffer: Buffer.from(log) });
   await p.waitForSelector("#logs li");

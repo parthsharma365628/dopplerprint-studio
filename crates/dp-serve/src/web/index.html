@@ -13,19 +13,22 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
+<header>
+  <a class="brand" href="#home">Dopplerprint</a>
+  <nav aria-label="Main">
+    <a href="#home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Home</a>
+    <a href="#new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c-4-5-6-8-6-11a6 6 0 0112 0c0 3-2 6-6 11zM12 8v4M10 10h4"/></svg>Locate</a>
+    <a href="#recordings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>My recordings</a>
+    <a href="#samples"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM10 9l5 3-5 3z"/></svg>Samples</a>
+    <a href="#guide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/></svg>Guide</a>
+  </nav>
+  <p id="engine" role="status"></p>
+  <button type="button" id="settings" aria-haspopup="dialog" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
+</header>
+<div id="strip" hidden></div>
 <main>
   <div id="side">
-    <header>
-      <a class="brand" href="#home">Dopplerprint</a>
-      <p id="engine" role="status"></p>
-      <button type="button" id="settings" aria-haspopup="dialog" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
-      <nav aria-label="Main">
-        <a href="#new">Locate a recording</a>
-        <a href="#recordings">My recordings</a>
-        <a href="#how">How it works</a>
-      </nav>
-    </header>
-    <aside id="panel" tabindex="-1" aria-label="Details"><p class="quiet">Loading the map and an example.</p></aside>
+    <aside id="panel" tabindex="-1" aria-label="Details"><p class="quiet">Loading the map.</p></aside>
   </div>
   <section id="stage" aria-label="Map">
     <div id="map"></div>
@@ -54,6 +57,7 @@
     <div id="tip" hidden></div>
     <section id="hud" hidden aria-label="The plane right now"></section>
     <section id="trace" hidden aria-label="Curve editor"></section>
+    <p id="showing" hidden><span>Sample playing at four times its speed</span><a href="#example-two-passes">Open this sample</a><button type="button" class="plain" id="hold">Pause</button></p>
     <div id="legend" hidden><span>Less likely</span><i></i><span>Most likely</span></div>
   </section>
   <section id="dock" aria-label="Recording">
@@ -76,7 +80,7 @@
       <input type="range" id="scrub" min="0" max="1" step="0.1" value="0" aria-label="Position in the recording">
     </div>
   </section>
-  <section id="how" hidden aria-label="How it works"></section>
+  <section id="page" hidden tabindex="-1" aria-label="Page"></section>
 </main>
 <div id="toast" role="status" hidden></div>
 </body>

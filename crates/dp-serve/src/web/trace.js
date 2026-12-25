@@ -185,14 +185,13 @@ export class TraceView extends EventTarget {
     this.panel.replaceChildren(...[
       h("p", { className: "file" }, this.title), h("h1", {}, "How the curves were found"),
       h("p", {}, "The location comes from the shape of these curves. Step through how they were found, and fix any that are wrong."),
-      h("p", {}, h("a", { href: this.back }, "Back to the result")),
       this.steps, h("p", {}, this.playSteps),
       h("section", {}, h("h2", {}, "Curves for the search"), this.listBox),
       this.ask && h("section", {},
         n > 1 && h("p", { className: "note" }, `This recording has been searched ${n} times. Each new try is another chance to match by luck, so trust an answer found after many tries less than one found first time.`),
         this.search = h("button", { type: "button", className: "primary", onclick: () => this.dispatchEvent(new CustomEvent("search", { detail: this.request() })) }, "Search again with these curves"),
         this.why = h("p", { className: "hint", role: "status" })),
-      !this.ask && h("p", { className: "note" }, "This is an example, so its curves can be looked at but not changed. Curves in your own recordings can be moved, redrawn or left out, and searched again."),
+      !this.ask && h("p", { className: "note" }, "This is a sample, so its curves can be looked at but not changed. Curves in your own recordings can be moved, redrawn or left out, and searched again."),
       this.dials].filter(Boolean));
     this.list(); this.mark();
   }

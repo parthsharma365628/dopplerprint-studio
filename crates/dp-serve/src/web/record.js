@@ -80,5 +80,5 @@ export const spots = {
 /** What a known true spot says about the answer. */
 export const truthText = (truth, distance, found) => (truth.mine
   ? found ? `You were ${metresText(distance)} from here, at the diamond on the map. That spot is kept in this browser only and was not used in the search.` : "You were at the diamond on the map. That spot is kept in this browser only and was not used in the search."
-  : found ? `This is an example with a known answer: the microphone was ${metresText(distance)} from here, at the diamond on the map.`
-    : "This is an example with a known answer: the microphone was at the diamond on the map, but the time given was half an hour out. Saying nothing is the right result.");
+  : found ? `This is a sample with a known answer: the microphone was ${metresText(distance)} from here, at the diamond on the map.`
+    : "This is a sample with a known answer: the microphone was at the diamond on the map, but the time given was half an hour out. Saying nothing is the right result.");

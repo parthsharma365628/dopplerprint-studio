@@ -39,7 +39,7 @@ matches the two, shows the spot on a map, and says "can't tell" when the match c
 1. Download **[Dopplerprint-Windows.zip](https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/Dopplerprint-Windows.zip)**
    (about 14 MB) and unzip it. Nothing else needs installing. On Mac or Linux, [build it](#build-it-yourself) instead.
 2. Double-click **Start Dopplerprint.bat**. Type **Y** to allow flight log downloads, or **N** to only look around. Your browser opens.
-3. Pick **Show me with examples**. The three examples need no recording and no downloads.
+3. Pick **See samples**. The three samples need no recording and no downloads.
 4. To use your own recording, choose **Locate a recording**, drop in the file, and give the start time and a rough place.
    Then press **Locate**.
 

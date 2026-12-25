@@ -145,7 +145,7 @@ const CHECKS = {
     const p = await open(b, base, { [`GET /api/jobs/${ID}`]: again });
     await go(p, base, `again-${ID}`);
     await p.waitForFunction(() => document.querySelector("#flights")?.value === "day");
-    await p.click("text=Advanced");
+    await p.click("#f-more summary");
     assert.match(await p.innerText("#flights-hint"), /3\.5 GB once/);
     await p.selectOption("#flights", "area");
     assert.match(await p.innerText("#flights-hint"), /0\.1 to 0\.6 GB/);
@@ -216,7 +216,7 @@ const CHECKS = {
     const p = await open(b, base, { [`GET /api/jobs/${ID}`]: again });
     await go(p, base, `again-${ID}`);
     await p.waitForFunction(() => document.querySelector("#method")?.value === "geodoppler");
-    await p.click("text=Advanced");
+    await p.click("#f-more summary");
     assert.match(await p.innerText("#method-hint"), /no 90% area/);
     await p.fill("#near", "");
     assert.match(await p.innerText("#method-hint"), /needs a place/);
@@ -245,7 +245,7 @@ const CHECKS = {
     await p.waitForFunction(() => document.querySelector("#claim")?.value === "Marion, OH");
     assert.ok(await p.isVisible("#claim"), "a claim given before is in sight");
     assert.match(await p.innerText("#near-hint"), /around the claimed place/);
-    await p.click("text=Advanced"); await p.selectOption("#method", "geodoppler");
+    await p.click("#f-engine summary"); await p.selectOption("#method", "geodoppler");
     assert.match(await p.innerText("#claim-hint"), /Only the standard engine/);
     assert.match(await p.innerText("#method-hint"), /separate way/, "the claim is a place to search near");
     const [sent] = await Promise.all([p.waitForRequest((q) => q.method() === "POST" && /rerun/.test(q.url())), p.click("#submit")]);
@@ -341,13 +341,9 @@ const CHECKS = {
   async "BUG-07 playback starts normal on Locate, and Pause pauses"(b, base) {
     const p = await open(b, base);
     await go(p, base, "home");
-    await p.waitForSelector('#play[aria-label="Pause"]');
-    await p.click("#play");
-    assert.equal(await p.getAttribute("#play", "aria-label"), "Play");
-    await p.click("#play");
-    assert.deepEqual([await p.inputValue("#speed"), await p.getAttribute("#mute", "aria-pressed")], ["1", "false"], "playing it on purpose is normal speed with sound");
-    await p.evaluate(() => { location.hash = "how"; }); await p.evaluate(() => { location.hash = "home"; });
-    await p.waitForFunction(() => document.querySelector("#speed").value === "4");
+    await p.waitForSelector("#showing"); assert.match(await p.textContent("#showing"), /Sample playing/);
+    await p.click('#hold:has-text("Pause")'); assert.equal(await p.getAttribute("#play", "aria-label"), "Play");
+    await p.click('#hold:has-text("Play")'); assert.equal(await p.getAttribute("#mute", "aria-pressed"), "true", "the sample on the welcome page stays silent");
     await p.click('nav a:has-text("Locate")');
     await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 });
     await p.waitForFunction(() => /Lines that/.test(document.querySelector("#live").textContent));
@@ -686,10 +682,12 @@ const CHECKS = {
   async "The map shows the circle that will be searched, for every way of writing a place"(b, base) {
     const p = await open(b, base); await go(p, base, "new");
     const got = await p.evaluate(async () => { const { searched } = await import("./form.js"); return [{ near: "40, -83" }, { near: "40,-83,3" }, { near: "40,-83,3", radius_km: 5 }, { near: "-83.1,40,-82.9,40.2" }, { claim: "40,-83,3" }, { claim: "40,-83,20" }, { near: "Marion, OH", claim: "40,-83" }, { near: "40," }, {},
-      { claim: "40,-83,60" }, { claim: "-85,39,-81,42" }, { near: "40,-83,60" }, { near: "40,-83,-5" }, { claim: "40,-83,-5", radius_km: 5 }, { claim: "40,-83,700" }, { near: "140,-83" }, { near: "-82,40,-83,41" }, { near: "48.85,2.35" }, { near: "40,-83,60", radius_km: 25 }].map((f) => { const s = searched(f); return s && [...s.center.map((x) => +x.toFixed(2)), Math.round(s.km)]; }); });
+      { claim: "40,-83,60" }, { claim: "-85,39,-81,42" }, { near: "40,-83,60" }, { near: "40,-83,-5" }, { claim: "40,-83,-5", radius_km: 5 }, { claim: "40,-83,700" }, { near: "140,-83" }, { near: "-82,40,-83,41" }, { near: "48.85,2.35" }, { near: "40,-83,60", radius_km: 25 },
+      { near: "40.4 -83.2" }, { near: "40.4° N, 83.2° W" }, { claim: "40°24'N 83°12'0\"W" }, { near: "N 40 24.0 W 83 12.0" }, { claim: "83.2w 40.4n" }, { near: "0x28,-83" }, { near: "40,-83,0x5" }, { near: "40.4N -83.2E" }, { near: "Newark" }, { near: "40.4 N" }].map((f) => { const s = searched(f); return s && [...s.center.map((x) => +x.toFixed(2)), Math.round(s.km)]; }); });
     assert.deepEqual(got, [[-83, 40, 10], [-83, 40, 3], [-83, 40, 5], [-83, 40.1, 14], [-83, 40, 10], [-83, 40, 20], null, null, null,
-      [-83, 40, 50], [-83, 40.5, 50], null, null, null, null, null, null, null, [-83, 40, 25]], "no circle where the engine turns the place down");
-    await p.click("text=Check where someone says it was made");
+      [-83, 40, 50], [-83, 40.5, 50], null, null, null, null, null, null, null, [-83, 40, 25],
+      ...Array(5).fill([-83.2, 40.4, 10]), null, null, null, null, null], "no circle where the engine turns the place down");
+    await p.click("#f-claim summary");
     for (const [claim, hint] of [["40,-83,30", /the 30 km around/], ["Marion, OH", /the 10 km around/], ["48.85,2.35", /outside the covered area/]]) { await p.fill("#claim", claim); assert.match(await p.textContent("#near-hint"), hint); }
     assert.deepEqual(p.problems, []);
   },
@@ -765,9 +763,35 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "Every page has its tab and a way back, and samples say what they are"(b, base) {
+    const p = await open(b, base, { "GET /api/jobs": { jobs: [job("inconclusive")], total: 1 }, [`GET /api/jobs/${ID}`]: job("inconclusive", { files: {} }) });
+    const at = () => p.evaluate(() => ({ tab: document.querySelector("nav [aria-current]")?.textContent, back: document.querySelector("#strip:not([hidden]) .back")?.textContent, sample: document.querySelector("#strip").textContent.includes("Sample, not your recording") }));
+    await go(p, base, "home"); assert.deepEqual(await at(), { tab: "Home", back: undefined, sample: false });
+    assert.deepEqual(await p.$$eval(".way strong", (x) => x.map((e) => e.textContent)), ["Locate a recording", "See samples", "How to use it"]); assert.match(await p.textContent("#latest"), /walk\.wav/);
+    await p.click('.way:has-text("See samples")'); await p.waitForSelector(".samples"); assert.deepEqual(await at(), { tab: "Samples", back: "Back to home", sample: false });
+    assert.deepEqual(await p.$$eval(".samples img", async (x) => { await Promise.all(x.map((i) => i.decode())); return x.map((i) => i.naturalWidth); }), [640, 640, 640]);
+    await p.click('.samples a:has-text("One straight pass")'); await p.waitForSelector('h1:has-text("Recorded near")'); assert.deepEqual(await at(), { tab: "Samples", back: "Back to samples", sample: true });
+    await p.click("text=See how they were found"); await p.waitForSelector(".how-steps"); assert.deepEqual(await at(), { tab: "Samples", back: "Back to the result", sample: true });
+    await p.click(".back"); await p.waitForSelector('h1:has-text("Recorded near")'); await p.click(".back"); await p.waitForSelector(".samples"); await p.click(".back"); await p.waitForSelector(".ways");
+    await p.click('nav a:has-text("My recordings")'); await p.waitForSelector(".jobs"); await p.click(".jobs a"); await p.waitForSelector('h1:has-text("Can\'t tell")'); assert.deepEqual(await at(), { tab: "My recordings", back: "Back to my recordings", sample: false });
+    await p.click('nav a:has-text("Guide")'); await p.waitForSelector("#page .sheet"); assert.deepEqual(await at(), { tab: "Guide", back: "Back to home", sample: false }); assert.match(await p.textContent("#page"), /Make a recording.*Fill in the form.*Read the answer/s);
+    await p.keyboard.press("Escape"); await p.waitForSelector(".ways"); assert.deepEqual(p.problems, []);
+  },
+
+  async "On a phone the tabs stay in reach and the welcome page leads with its choices"(b, base) {
+    const p = await open(b, base, {}, { viewport: { width: 360, height: 700 } });
+    await go(p, base, "home"); const y = (s) => p.$eval(s, (e) => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; });
+    assert.ok((await y(".way:last-child"))[1] < (await y("nav"))[0], "all three choices are in sight");
+    for (const v of ["samples", "guide", "new", "recordings", "example-one-pass"]) {
+      await go(p, base, v); await sleep(300); await p.evaluate(() => scrollTo(0, 400)); await sleep(100);
+      assert.equal(Math.round((await y("nav"))[1]), 700, v); assert.ok((await y(".back"))[0] >= 0, `${v}: the way back stays`); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 360, `${v} fits`);
+    }
+    await go(p, base, "recordings"); await p.click('#panel a:has-text("See samples")'); await p.waitForSelector(".samples"); assert.deepEqual(p.problems, []);
+  },
+
   async "The guided look goes from a found example to one that can't be told"(b, base) {
     const p = await open(b, base);
-    await go(p, base, "home"); await p.click('a:has-text("Show me with examples")');
+    await go(p, base, "samples"); await p.click('a:has-text("Take the guided tour")');
     await p.waitForSelector("#tour"); await p.waitForSelector('h1:has-text("Recorded near")'); assert.match(await p.textContent("#tour"), /Step 1 of 3/);
     await p.click('#tour a:has-text("Next")'); await p.waitForSelector('#tour:has-text("Step 2 of 3")'); assert.match(await p.textContent("#panel"), /Recorded near/);
     await p.click('#tour a:has-text("Next")'); await p.waitForSelector('#tour:has-text("Step 3 of 3")'); assert.match(await p.textContent("#panel"), /Can't tell/); assert.doesNotMatch(await p.textContent("#panel"), /Recorded near/);

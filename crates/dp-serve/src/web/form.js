@@ -3,23 +3,14 @@ import { h, $ } from "./dom.js";
 import { fillZones, fromIso, utcText } from "./when.js";
 import { covered } from "./map.js";
 import { metresText } from "./explain.js";
+import { placed } from "./place.js";
 import { recorder } from "./record.js";
 import { sendLog } from "./api.js";
 import { coming } from "./coming.js";
 import { Scope, ANY_TIME } from "./scope.js";
 
 const size = (b) => (b >= 999.95e6 ? `${(b / 1e9).toFixed(1)} GB` : b > 999e3 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
-const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
 
-/** A place given in numbers as `{at: [lng, lat], km}`: lat,lon or lat,lon,radius or west,south,east,north. Null for a name or for numbers that make no place. */
-function placed(text) {
-  const n = (text || "").split(",").map((x) => (x.trim() ? Number(x) : NaN));
-  if (n.length < 2 || n.length > 4 || !n.every(Number.isFinite)) return null;
-  if (n.length < 4) return Math.abs(n[0]) <= 90 && Math.abs(n[1]) <= 180 ? { at: [n[1], n[0]], km: n[2] ?? null } : null;
-  const [w, s, e, north] = n, lat = (s + north) / 2;
-  if (w >= e || s >= north || Math.max(-w, e) > 180 || Math.max(-s, north) > 90) return null;
-  return { at: [(w + e) / 2, lat], km: Math.hypot((north - s) * 111, (e - w) * 111 * Math.cos(lat * Math.PI / 180)) / 2 };
-}
 /** The circle a search covers, `{center, km}`, by the engine's rules (`area` and `around` in dp-core). Null for a name, or when the engine will turn the place down. */
 export function searched({ near, claim, radius_km }) {
   const p = placed(near || claim);
@@ -38,7 +29,7 @@ export class LocateForm extends EventTarget {
     this.el = h("form", { noValidate: true, onsubmit: (e) => { e.preventDefault(); this.submit(); } },
       h("h1", {}, "Locate a recording"),
       h("p", {}, "You need a clip with a propeller plane or helicopter passing by, and a rough idea of when and where it was made. Coverage is the 48 connected US states for now."),
-      h("fieldset", { id: "f-file" }, h("legend", {}, "Recording"),
+      h("fieldset", { id: "f-file" }, h("legend", {}, "Your recording"),
         h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A")),
         h("input", { id: "file", type: "file", className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.m4a,.aac", onchange: (e) => this.choose(e.target.files[0]) }),
         recorder((r) => this.recorded(r)),
@@ -62,19 +53,21 @@ export class LocateForm extends EventTarget {
           h("button", { type: "button", id: "here", onclick: () => this.here() }, "Use my location")),
         h("label", {}, "Search within", h("select", { id: "radius", onchange: change }, opt([["2", "2 km"], ["5", "5 km"], ["", "10 km, the usual choice"], ["25", "25 km"], ["50", "50 km"]], ""))),
         h("p", { className: "hint", id: "near-hint" })),
-      h("details", { id: "f-claim" }, h("summary", {}, "Check where someone says it was made"),
+      h("div", { id: "more" }, h("h2", {}, "More options"),
+      h("details", { id: "f-claim" }, h("summary", {}, "Check a claimed place", h("small", {}, "Does it fit where someone says it was made?")),
         h("label", {}, "Claimed place or coordinates", h("input", { id: "claim", autocomplete: "off", placeholder: "Livermore, CA, or 37.69, -121.81", oninput: change, onblur: change })),
         h("p", { className: "hint", id: "claim-hint" })),
-      h("details", { id: "f-more" }, h("summary", {}, "Advanced"),
+      h("details", { id: "f-more" }, h("summary", {}, "Flight data", h("small", {}, "Where flights come from, or a log of your own")),
         h("label", {}, "Flight data", h("select", { id: "flights", onchange: change }, opt([["", "Automatic, the usual choice"], ["area", "Only flights near the place"], ["day", "Every flight that day"]], ""))),
         h("p", { className: "hint", id: "flights-hint" }),
-        h("label", {}, "Engine", h("select", { id: "method", onchange: change }, opt([["", "Standard, the usual choice"], ["geodoppler", "Geodoppler method"]], ""))),
-        h("p", { className: "hint", id: "method-hint" }),
         h("label", {}, "Your own flight log", h("input", { id: "log", type: "file", multiple: true, accept: ".gpx,.kml,.csv,.json,.gz", onchange: (e) => this.addLogs([...e.target.files]) })),
         h("ul", { id: "logs", className: "logs" }),
         h("p", { className: "hint", id: "log-hint", role: "status" })),
-      h("p", { id: "form-error", className: "error", role: "alert" }),
-      h("p", { className: "row" }, h("button", { id: "submit", className: "primary" }, "Locate"), h("progress", { id: "upload", max: 1, value: 0, hidden: true, "aria-label": "Upload" })),
+      h("details", { id: "f-engine" }, h("summary", {}, "Engine", h("small", {}, "Two ways to match sound to flights")),
+        h("label", {}, "Engine", h("select", { id: "method", onchange: change }, opt([["", "Standard, the usual choice"], ["geodoppler", "Geodoppler method"]], ""))),
+        h("p", { className: "hint", id: "method-hint" }))),
+      h("div", { id: "send" }, h("p", { id: "form-error", className: "error", role: "alert" }),
+      h("p", { className: "row" }, h("button", { id: "submit", className: "primary" }, "Locate"), h("progress", { id: "upload", max: 1, value: 0, hidden: true, "aria-label": "Upload" }))),
       h("p", { className: "hint" }, "The recording stays on this computer. It downloads the public flight data the search needs and keeps it. Only locate recordings that are yours or that you have permission to use."));
     this.ready = false;
   }
@@ -93,7 +86,7 @@ export class LocateForm extends EventTarget {
     const num = (v) => (v === "" ? null : Number(v)), tol = num($("tol").value), near = $("near").value.trim() || null, claim = $("claim").value.trim() || null;
     return { start: this.scope.start($("start").value, $("tz").value, tol), tolerance_s: tol, ...this.scope.fields(), near, ...(claim ? { claim } : {}), radius_km: num($("radius").value), flights: ((near || claim) && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
   }
-  center() { const m = COORDS.exec($("near").value); return m ? [+m[2], +m[1]] : null; }
+  center() { return placed($("near").value)?.at || null; }
   setCenter([lng, lat]) { $("near").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; this.hints(); this.area(); }
   area() { this.dispatchEvent(new CustomEvent("area", { detail: searched(this.values()) || { center: null, km: 10 } })); }
 
@@ -230,12 +223,13 @@ export class LocateForm extends EventTarget {
     $("method").value = f.engine === "standard" ? "" : f.engine || "";
     this.logs = f.logs || []; this.badLog = ""; this.listLogs();
     if (this.logs.length) $("f-more").open = true;
+    if ($("method").value) $("f-engine").open = true;
     $("near").value = f.near || ""; $("claim").value = f.claim || ""; $("f-claim").open = !!f.claim;
     this.need(job.outcome?.needs || []);
     this.hints(); this.area();
   }
   /** Sets the engine and shows where that is chosen. */
-  use(name) { $("method").value = name === "standard" ? "" : name; $("f-more").open = true; this.hints(); $("submit").focus(); }
+  use(name) { $("method").value = name === "standard" ? "" : name; $("f-engine").open = true; this.hints(); $("submit").focus(); }
   need(fields) {
     if (fields.includes("claim")) $("f-claim").open = true;
     for (const k of ["start", "near", "claim"]) $(`f-${k}`).classList.toggle("need", fields.includes(k));

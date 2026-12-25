@@ -1572,6 +1572,41 @@ seen_pos > 0 because in_s = -age.
   least one fix must have a height. All 6,100 real traces are still recognised, 4,463 of them in 10 s on one thread. Test
   `a_pool_with_files_missing_is_not_trusted`, with fixes of nulls, off the Earth and without a height.
 
+### BUG-20261225-98 (P3, PR #36) — Map circle still disagrees with engine coordinate forms (residual BUG-96)
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 10:33 IST, at main 8830385
+- Where: crates/dp-serve/src/web/form.js (placed()/searched()) vs
+    crates/dp-core/src/app/place.rs (parse_near/parse_degrees)
+- Wrong result: node probe of the shipped logic — engine accepts
+    `40.4 -83.2` and `40.4° N, 83.2° W` as points (place.rs tests) and
+    searches 10 km, but searched({near:"40.4 -83.2"}) and the DMS/NSEW
+    form return null, so no circle is drawn for a valid search (same for
+    claim-only). Conversely JS Number() accepts hex the engine rejects
+    as a place name: searched({near:"0x28,-83"}) draws centre [-83,40]
+    km=10 and `40,-83,0x5` draws km=5, while Rust f64 parsing fails and
+    the text is treated as a place name to geocode.
+- 2026-12-25 12:57 IST (Claude, interface): `web/place.js` now reads places by the rules of `place.rs`, every form in its
+  tests included, and takes only numbers Rust would read. The hint about a point outside the covered area uses it too. Web
+  check "The map shows the circle that will be searched", with ten more ways of writing a place.
+
+### BUG-20261225-99 (P3, PR #34) — Wrong-day / unbounded-height trace still counts as whole (residual BUG-97)
+
+- Status: RESOLVED (commit `0bbc11c`, PR #43)
+- Found: 2026-12-25 10:33 IST, at main 8830385
+- Where: crates/dp-core/src/app/flights.rs (whole_trace()),
+    crates/dp-core/src/adsb/trace.rs (AltField)
+- Wrong result: whole_trace() checks only timestamp > 0, never that
+    it is the pool's day — the PR #34 test fixture itself uses
+    `"timestamp":1` (1970) and counts as whole, so a trace file from the
+    wrong day with the right icao is trusted and never refetched.
+    Altitude is also unbounded: alt of 1e308 ft, or a garbage alt
+    string (parsed as Missing) paired with any alt_geom_ft, passes the
+    at-least-one-height check.
+- 2026-12-25 13:12 IST (Claude, flight data): a stored trace must start on the day it is stored under and have heights from
+  -5,000 to 200,000 ft. Test `a_pool_with_files_missing_is_not_trusted` has the day before and 1e308 ft. All 6,199 real
+  stored traces are still recognised (theirs run from -2,450 to 92,800 ft).
+
 ### BUG-20261225-W1 (P1) — On Windows every search among nearby flights stopped with "Access is denied"
 - Status: RESOLVED (commit `5af75ec`, PR #39)
 - Found: 2026-12-25 11:03 IST, by the owner, in the Windows app
