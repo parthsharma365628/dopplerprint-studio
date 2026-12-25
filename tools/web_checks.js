@@ -457,12 +457,13 @@ const CHECKS = {
         canyon: [tile((x, y) => wildAt(x, y, box(x, y, 10, 10, 10, 5) ? 700 : 2000)), 29],
         lake: [tile((x, y) => wildAt(x, y, y < 5 ? 0 : 1000)), 29],
         shore: [tile((x, y) => (x === 30 && y === 2 ? 32767 : y < 5 ? 0 : 1000)), 29],
+        river: [tile((x, y) => (x === 60 && y === 10 ? 32767 : y === 20 ? 0 : 1000)), 29],
         peak: [tile((x, y) => Math.max(0, 1080 - 154 * Math.hypot(x - 30, y - 30))), 115],
         butte: [tile((x, y) => (box(x, y, 30, 30, 3, 3) ? 1800 : 1500)), 115],
       };
       return { flat: [mend(flat, N, 29) > 0, ...range(flat)], cliff: [mend(cliff, N, 29), ...range(cliff)], ...Object.fromEntries(Object.entries(kept).map(([k, [d, px]]) => { mend(d, N, px); return [k, range(d)]; })) };
     });
-    assert.deepEqual(r, { flat: [true, 280, 280], cliff: [0, 300, 1200], island: [0, 800], canyon: [700, 2000], lake: [0, 1000], shore: [0, 1000], peak: [0, 1080], butte: [1500, 1800] });
+    assert.deepEqual(r, { flat: [true, 280, 280], cliff: [0, 300, 1200], island: [0, 800], canyon: [700, 2000], lake: [0, 1000], shore: [0, 1000], river: [0, 1000], peak: [0, 1080], butte: [1500, 1800] });
   },
 
   async "Save: a picture and a film come out with something in them"(b, base) {
