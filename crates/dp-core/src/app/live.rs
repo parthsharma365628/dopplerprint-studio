@@ -15,7 +15,8 @@ use super::ui::Ui;
 use super::LocateRequest;
 use crate::adsb::typedb::TypeDb;
 use crate::adsb::model::parse_icao;
-use crate::geo::radii_of_curvature;
+use crate::dem::geoid_undulation;
+use crate::geo::{radii_of_curvature, wrap_lon};
 use crate::track::EngineClass;
 
 /// Looked for this far ahead. Planes turn, so a longer look is mostly wrong (docs/research/live_passes_2026-12-25.md).
@@ -27,6 +28,9 @@ const LOW_M: f64 = 2_500.0;
 const REACH_NM: u32 = 21;
 /// Older positions say too little about where a plane is now.
 const STALE_S: f64 = 30.0;
+const HOVER_MPS: f64 = 2.0;
+const FT: f64 = 0.3048;
+const KT: f64 = 0.514_444;
 const NM_PER_DEG: f64 = 60.0;
 
 /// Where a plane is and how it moves: ground speed (m/s) and course (degrees from north).
@@ -41,7 +45,7 @@ pub struct Moving {
 /// Seconds until `m` is nearest to a place if it flies straight on (negative when that is past), and how near (m).
 pub fn closest(m: &Moving, lat: f64, lon: f64) -> (f64, f64) {
     let (north, east) = radii_of_curvature(lat);
-    let (x, y) = ((m.lon - lon).to_radians() * east * lat.to_radians().cos(), (m.lat - lat).to_radians() * north);
+    let (x, y) = (wrap_lon(m.lon - lon).to_radians() * east * lat.to_radians().cos(), (m.lat - lat).to_radians() * north);
     let (vx, vy) = (m.speed * m.course.to_radians().sin(), m.speed * m.course.to_radians().cos());
     let t = -(x * vx + y * vy) / (m.speed * m.speed).max(1e-6);
     (t, (x + vx * t).hypot(y + vy * t))
@@ -126,16 +130,26 @@ struct Live {
 fn coming(planes: Vec<serde_json::Value>, db: &TypeDb, lat: f64, lon: f64, ground_m: f64) -> Vec<Coming> {
     let one = |v: serde_json::Value| -> Option<Coming> {
         let a: Live = serde_json::from_value(v).ok()?;
-        let feet = a.alt_geom.or_else(|| a.alt_baro.as_ref()?.as_f64())?;
+        let (here, over) = (a.lat?, a.lon?);
+        // Heights from GPS are above the ellipsoid.
+        let geom = a.alt_geom.map(|h| h * FT - geoid_undulation(here, over));
+        let altitude_m = geom.or_else(|| Some(a.alt_baro.as_ref()?.as_f64()? * FT))?;
         if a.alt_baro.as_ref().is_some_and(|b| b == "ground") {
             return None;
         }
-        let age = a.seen_pos.unwrap_or(0.0);
+        // Without an age the position may be old.
+        let age = a.seen_pos?;
         let icao = parse_icao(&a.hex)?;
         let kind = db.classify(icao, a.t.as_deref(), a.category.as_deref());
-        let m = Moving { lat: a.lat?, lon: a.lon?, speed: a.gs? * 0.514_444, course: a.track? };
+        let m = Moving { lat: here, lon: over, speed: a.gs? * KT, course: a.track.unwrap_or(0.0) };
+        // One that hovers is as near as it gets, and has no course.
+        let hovers = m.speed < HOVER_MPS;
+        if !hovers {
+            a.track?;
+        }
+        let m = Moving { speed: if hovers { 0.0 } else { m.speed }, ..m };
         let (t, distance_m) = closest(&m, lat, lon);
-        let (in_s, altitude_m) = (t - age, feet * 0.3048);
+        let in_s = if hovers { 0.0 } else { t - age };
         let heard = matches!(kind.engine, EngineClass::Piston | EngineClass::Turboprop | EngineClass::Helicopter) && !kind.non_aircraft;
         let fits = heard && age <= STALE_S && (0.0..=AHEAD_S).contains(&in_s) && distance_m <= NEAR_M && altitude_m <= ground_m + LOW_M;
         let name = [a.r, a.flight].into_iter().flatten().map(|s| s.trim().to_string()).find(|s| !s.is_empty());
@@ -182,6 +196,7 @@ mod tests {
         let m = Moving { lat: 40.0 - 0.03, lon: -83.0 + 0.01, speed: 50.0, course: 0.0 };
         let (t, d) = closest(&m, 40.0, -83.0);
         assert!((t - 3330.8 / 50.0).abs() < 0.1 && (d - 853.9).abs() < 1.0, "{t} {d}");
+        assert!(closest(&Moving { lat: 0.0, lon: -179.99, speed: 50.0, course: 270.0 }, 0.0, 179.99).0 < 60.0, "across the 180th meridian");
         assert!(closest(&Moving { course: 180.0, ..m }, 40.0, -83.0).0 < 0.0);
         assert!(closest(&Moving { speed: 0.0, ..m }, 40.0, -83.0).1.is_finite());
     }
@@ -205,6 +220,10 @@ mod tests {
             c
         };
         let all = vec![but("t", json!("B738")), but("track", json!(180.0)), but("alt_baro", json!("ground")), but("alt_geom", json!(20_000)), but("seen_pos", json!(50.0)), but("gs", json!(30.0)), but("lat", json!(null)), json!({ "hex": "a1" }), json!(7), c172.clone()];
+        assert_eq!(coming(vec![but("seen_pos", json!(null))], &db, 40.0, -83.0, 0.0).len(), 0, "of unknown age");
+        let mut hover = but("gs", json!(0.0));
+        hover["lat"] = json!(40.001);
+        assert_eq!(coming(vec![hover], &db, 40.0, -83.0, 0.0)[0].in_s, 0.0, "hovering overhead");
         let high = but("alt_geom", json!(12_000));
         assert!(coming(vec![high.clone()], &db, 40.0, -83.0, 0.0).is_empty());
         assert_eq!(coming(vec![high], &db, 40.0, -83.0, 1600.0).len(), 1, "low over high ground");
@@ -212,6 +231,6 @@ mod tests {
         assert_eq!(got.len(), 1, "{got:?}");
         assert_eq!((got[0].name.as_deref(), got[0].engine), (Some("N1134F"), EngineClass::Piston));
         assert!((got[0].in_s - (5551.6 / 51.44 - 4.0)).abs() < 0.5 && got[0].distance_m < 1.0, "{got:?}");
-        assert!((got[0].altitude_m - 640.0).abs() < 1.0);
+        assert!((got[0].altitude_m - (640.0 + 34.0)).abs() < 2.0, "above the sea, not the ellipsoid");
     }
 }
