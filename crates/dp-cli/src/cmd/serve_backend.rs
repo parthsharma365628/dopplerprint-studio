@@ -18,6 +18,8 @@ pub struct AppBackend {
     pub max_cache_gb: f64,
     pub config: Option<PathBuf>,
     pub last: Mutex<Option<(PathBuf, Arc<Heard>)>>,
+    /// Held while a recording is checked, so that choosing file after file doesn't take all the memory.
+    pub listening: Mutex<()>,
 }
 
 impl AppBackend {
@@ -66,6 +68,17 @@ fn parse<T: serde::de::DeserializeOwned>(v: &Value, what: &str) -> anyhow::Resul
 impl LocateBackend for AppBackend {
     fn trace(&self, audio: &Path, settings: &Value) -> anyhow::Result<Value> {
         Ok(self.heard(audio, settings)?.trace(app::LocateRequest::default().max_events))
+    }
+
+    fn saved_time(&self, audio: &Path) -> Value {
+        serde_json::to_value(app::look::saved(audio)).unwrap_or(Value::Null)
+    }
+
+    fn listen(&self, audio: &Path) -> anyhow::Result<Value> {
+        let _one = self.listening.lock().unwrap_or_else(|e| e.into_inner());
+        let mut l = app::look::listen(audio, app::LocateRequest::default().max_events)?;
+        l.why = l.why.map(|w| plain(&w));
+        Ok(serde_json::to_value(l)?)
     }
 
     fn fit(&self, audio: &Path, settings: &Value, draw: &Value) -> anyhow::Result<Value> {

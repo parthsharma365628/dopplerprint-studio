@@ -27,6 +27,14 @@ function offsetMinutes(zone, wallMs) {
   return Math.round(at(wallMs - off * 60000));
 }
 
+/** What a clock in `zone` showed at a moment, "2026-11-04T09:15:25". */
+export function wallIn(ms, zone) {
+  // The offset is asked for by wall time, so go there in two steps.
+  let off = offsetMinutes(zone, ms);
+  off = offsetMinutes(zone, ms + off * 60000);
+  return new Date(ms + off * 60000).toISOString().slice(0, 19);
+}
+
 const pad = (n) => String(Math.abs(Math.trunc(n))).padStart(2, "0");
 const offsetText = (m) => `${m < 0 ? "-" : "+"}${pad(m / 60)}:${pad(m % 60)}`;
 

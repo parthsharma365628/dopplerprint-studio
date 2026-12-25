@@ -43,6 +43,7 @@ fn real_backend_finds_the_fixture_and_serves_its_files() {
         max_cache_gb: 20.0,
         config: Some(fx.config.clone()),
         last: Default::default(),
+        listening: Default::default(),
     };
     let h = dp_serve::start(&args, Box::new(backend)).unwrap();
 

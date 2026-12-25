@@ -27,6 +27,8 @@ export const rerun = (id, form) => post(`${job(id)}/rerun`, form);
 export const overhead = (near, ground_m, source) => post("/api/overhead", { near, ground_m, source });
 /** What a search would take: {days, windows, checkable, download_gb, disk_gb, used_gb, limit_gb, search_s: [without, with the chance check], device}. */
 export const estimate = (form) => post("/api/estimate", form);
+/** What can be told about a file before a search: {saved: {t, wall, is_start} | null, heard: {duration_s, verdict, passes_s, why} | null, error}. */
+export const look = (file) => call("/api/look", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
 /** Keeps a flight log for searches: {id, name, holds: {aircraft, from, to, positions}}. */
 export const sendLog = (file) => call("/api/logs", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
 /** How passes are found in a recording, step by step. */

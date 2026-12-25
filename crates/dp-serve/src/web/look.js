@@ -1,0 +1,88 @@
+// What is told about a file as soon as it is chosen: whether a plane that can place it is heard, and the start time in its metadata.
+import { h } from "./dom.js";
+import { look } from "./api.js";
+import { stamp, wallIn } from "./when.js";
+import { ANY_TIME } from "./scope.js";
+
+const pad = (n) => String(n).padStart(2, "0");
+const at = (t) => `${Math.floor(t / 60)}:${pad(Math.floor(t % 60))}`;
+const wallIso = (ms) => new Date(ms).toISOString().slice(0, 19);
+/** Seconds a clock may be out when nothing better is known, the form's usual "give or take". */
+const USUAL = 120;
+
+/** The verdict in words: [lead, rest]. */
+export function verdict({ verdict: v, passes_s: p, why }) {
+  if (v === "usable") return ["This recording looks usable.", `Something that sounds like a propeller plane or helicopter goes by at ${new Intl.ListFormat("en").format(p.map(at))}. ${p.length > 1 ? "" : "With only one, fill in a rough place below: a search of the whole country needs two. "}This is a quick check, not a promise of an answer.`];
+  if (v === "doubtful") return ["This recording probably won't work.", "Some sounds fall in pitch, but not the way a propeller plane or helicopter does as it goes by. You can still try."];
+  return ["This recording probably won't work.", `${why} You can still try.`];
+}
+
+export class Look {
+  /** `form` is the element holding the fields, `zone()` this computer's choice in the time zone list, `change()` is called after the fields were filled in. */
+  constructor(form, zone, change) {
+    Object.assign(this, { form, zone, change, file: null, meta: null, none: false, put: null });
+    this.heard = h("p", { id: "heard", className: "note", role: "status", hidden: true });
+    this.time = h("div", { id: "from-file", className: "note", role: "status", hidden: true });
+  }
+  $(id) { return this.form().querySelector(`#${id}`); }
+
+  /** Forgets the last file, and takes back a time that came from it and wasn't changed. */
+  clear() {
+    if (this.put && this.kept()) { this.$("start").value = ""; if (this.$("tol").value === this.put.tol) this.$("tol").value = this.put.before; }
+    Object.assign(this, { file: null, meta: null, none: false, put: null, shown: "" });
+    this.heard.hidden = this.time.hidden = true;
+  }
+
+  /** `current()` is whether the file is still the one to be sent, `recorded()` whether it was made on this page, with a start time from the clock. */
+  async check(file, current, recorded) {
+    this.clear(); this.file = file;
+    this.heard.hidden = false; this.heard.replaceChildren("Checking whether a usable plane can be heard…");
+    let r;
+    // Without an engine behind the page there is nothing to say.
+    try { r = await look(file); } catch (e) { r = [413, 415, 422].includes(e.status) ? { error: e.message } : null; }
+    if (this.file !== file || !current()) return;
+    this.heard.hidden = !r?.heard && !r?.error;
+    if (r?.heard) { const [lead, rest] = verdict(r.heard); this.heard.replaceChildren(h("strong", {}, lead), ` ${rest}`); }
+    else if (r?.error) this.heard.replaceChildren(h("strong", {}, "This recording couldn't be checked."), ` ${r.error}`);
+    if (!r || recorded()) return;
+    this.none = !r.saved && !r.error; this.meta = r.saved && { ...r.saved, ms: r.saved.wall ? Date.parse(`${r.saved.wall}Z`) : r.saved.t * 1000, length: r.heard?.duration_s ?? null };
+    const untouched = !this.$("day").value && !this.$("clock").value && this.$("days").value === "1" && +this.$("tol").value !== ANY_TIME;
+    if (this.meta && untouched) this.fill(); else this.change();
+  }
+
+  /** Puts the metadata's time into the fields. Devices write when a recording started or when it stopped, so unless `which` or the device says, the middle is taken with room for both. */
+  fill(which = this.meta.is_start ? "start" : null) {
+    const { ms, wall, length } = this.meta, tol = this.$("tol"), before = this.put?.before ?? tol.value;
+    const back = which === "start" ? 0 : which === "end" ? length : (length || 0) / 2;
+    const need = which ? USUAL : length ? Math.ceil((length / 2 + USUAL - 3) / 60) * 60 : 900;
+    const start = Math.round(ms / 1000 - back) * 1000;
+    if (!wall) this.$("tz").value = this.zone();
+    this.$("start").value = wall ? wallIso(start) : wallIn(start, this.zone());
+    const wide = Math.max(need, +before);
+    if (![...tol.options].some((o) => +o.value === wide)) tol.insertBefore(new Option(`${wide / 60} minutes`, wide), [...tol.options].find((o) => +o.value > wide) || null);
+    tol.value = String(wide);
+    this.put = { start: this.$("start").value, tz: wall ? null : this.$("tz").value, ms: start, before, tol: tol.value, which };
+    this.change();
+  }
+  /** The moment is known, so another time zone shows it differently and doesn't move it. */
+  rezone() {
+    if (!this.put?.tz || this.$("start").value !== this.put.start) return;
+    this.put.tz = this.$("tz").value;
+    this.put.start = this.$("start").value = wallIn(this.put.ms, this.put.tz);
+  }
+  /** Whether the time filled in is still there. Choosing a zone for a time that had none doesn't change it. */
+  kept() { return this.$("start").value === this.put.start && (this.put.tz === null || this.$("tz").value === this.put.tz); }
+
+  /** Says where the time comes from. Called whenever a field changes. */
+  refresh() {
+    this.time.hidden = !this.meta; if (!this.meta) return;
+    const kept = !!this.put && this.kept(), state = `${kept} ${this.put?.which}`; if (state === this.shown) return;
+    this.shown = state;
+    const { wall, ms, length } = this.meta, day = wall && wallIso(ms), said = wall ? `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(2, 4)}, ${day.slice(11)}` : `${stamp(ms)}:${pad(new Date(ms).getSeconds())} your time`;
+    const press = (id, text, which) => h("button", { type: "button", id, onclick: () => this.fill(which) }, text);
+    if (!kept) { this.time.replaceChildren(h("p", {}, `The audio's metadata says ${said}. `, press("use-file-time", "Use that time"))); return; }
+    this.time.replaceChildren(h("p", {}, h("strong", {}, "Filled in from the audio's metadata."), " You can change it.", wall ? " The metadata has no time zone, so check the one below." : ""),
+      this.put.which ? "" : h("p", {}, `It says ${said}. That can be when the recording started or when it stopped, so ${length ? "the middle is filled in and " : ""}“Give or take” covers both. A file that was edited or converted may carry the time of that instead.`),
+      this.put.which && this.meta.is_start ? "" : h("p", { className: "row" }, press("file-start", "It started then", "start"), length ? press("file-end", "It stopped then", "end") : ""));
+  }
+}

@@ -8,6 +8,7 @@
 //! - `POST /api/jobs/{id}/rerun` JobForm JSON → 202 Job, a new job on the same audio
 //! - `GET  /api/jobs/{id}/files/{html|geojson|json|gpkg|spectrogram}`
 //! - `GET  /api/jobs/{id}/files/possible-{rank}.{json|geojson}` → the values and map of one possible match
+//! - `POST /api/look` raw audio body, `X-Filename` → what can be told before a search; nothing is kept
 //! - `POST /api/estimate` JobForm JSON → what that search would download and how long it might take
 //! - `POST /api/jobs/{id}/trace` `{settings}` → how passes are found, step by step, under those settings
 //! - `POST /api/jobs/{id}/fit` `{settings, points, snap}` → the pass a hand-drawn curve gives
@@ -66,6 +67,7 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
         (Method::Get, ["api", "info"]) => ok(json!({ "max_upload_bytes": ctx.max_upload, "version": env!("CARGO_PKG_VERSION") })),
         (Method::Get, ["api", "jobs"]) => ok(library(ctx, before(req.url()).as_deref())),
         (Method::Post, ["api", "jobs"]) => create(ctx, req),
+        (Method::Post, ["api", "look"]) => look(ctx, req),
         (Method::Post, ["api", "logs"]) => flight_log(ctx, req),
         (Method::Post, ["api", "overhead"]) => overhead(ctx, req),
         (Method::Post, ["api", "estimate"]) => estimate(ctx, req),
@@ -103,18 +105,48 @@ fn create(ctx: &Ctx, req: &mut Request) -> Resp {
         Ok(r) => r,
         Err(e) => {
             ctx.store.discard(&id);
-            return match e {
-                UploadError::TooLarge => too_large(ctx),
-                UploadError::Empty => error(400, "The upload was empty."),
-                UploadError::NotAudio => error(
-                    415,
-                    "That doesn't look like an audio file. Try WAV, MP3, FLAC, OGG or M4A (from a phone's voice recorder).",
-                ),
-                UploadError::Io(e) => error(500, &format!("Saving the upload failed: {e}")),
-            };
+            return refused(ctx, e);
         }
     };
     enqueue(ctx, Job { source: id.clone(), attempt: 1, id, created: 0, updated: 0, file_name, audio, bytes, form, state: State::Queued, events: vec![], outcome: None })
+}
+
+fn refused(ctx: &Ctx, e: UploadError) -> Resp {
+    match e {
+        UploadError::TooLarge => too_large(ctx),
+        UploadError::Empty => error(400, "The upload was empty."),
+        UploadError::NotAudio => {
+            error(415, "That doesn't look like an audio file. Try WAV, MP3, FLAC, OGG or M4A (from a phone's voice recorder).")
+        }
+        UploadError::Io(e) => error(500, &format!("Saving the upload failed: {e}")),
+    }
+}
+
+/// `{saved, heard, error}` of a recording just chosen: when its metadata says it was made, and whether a plane that could
+/// place it is heard. `X-Filename` is required, which forces a preflight like `X-Locate` does.
+fn look(ctx: &Ctx, req: &mut Request) -> Resp {
+    if header(req, "X-Filename").is_none() {
+        return error(400, "Missing request details.");
+    }
+    if req.body_length().is_some_and(|n| n as u64 > ctx.max_upload) {
+        return too_large(ctx);
+    }
+    let dir = match ctx.store.reserve_look() {
+        Ok(d) => d,
+        Err(e) => return error(500, &format!("{e:#}")),
+    };
+    let resp = match save_audio(req.as_reader(), ctx.max_upload, &dir) {
+        Err(e) => refused(ctx, e),
+        Ok((name, _)) => {
+            let audio = dir.join(name);
+            let saved = catch_unwind(AssertUnwindSafe(|| ctx.backend.saved_time(&audio))).unwrap_or(Value::Null);
+            let heard = catch_unwind(AssertUnwindSafe(|| ctx.backend.listen(&audio))).unwrap_or_else(|_| Err(anyhow::anyhow!("The recording couldn't be checked.")));
+            let (heard, wrong) = heard.map_or_else(|e| (Value::Null, json!(format!("{e:#}"))), |v| (v, Value::Null));
+            ok(json!({ "saved": saved, "heard": heard, "error": wrong }))
+        }
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    resp
 }
 
 /// What a search would take. A POST with JSON for the same reason as `overhead`: it can look up a place name.

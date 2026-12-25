@@ -11,7 +11,9 @@
 | Home | What the tool does, three ways in (locate, samples, guide), your latest recordings, and a sample flying past without sound |
 | Samples | Three bundled results that work with no data and no internet, with a picture of each. An open sample says "Sample, not your recording" at the top all the time. The guided tour goes through all three: one found, one that can't settle the side, one where the right answer is “can't tell” |
 | Guide | How to make a recording, fill in the form and read the answer, then why it works and how good it is |
-| Locate a recording | Choose a file, time and place, in that order; everything else is under "More options". The sound is drawn and playable before it is uploaded |
+| Locate a recording | Choose a file, time and place, in that order; everything else is under "More options". The sound is drawn and playable before a search is started |
+| A first check | On Locate, as soon as a file is chosen (`look.js`): whether something that sounds like a propeller plane or helicopter goes by, before any flight data is downloaded. It only advises; the file can be sent anyway. See "The first check" below |
+| Start time from the metadata | On Locate: filled in when the file's metadata has one, with a line that says so. A time someone typed is never replaced. Unless the device is known to write the start, the time can be the start or the end, so the middle is filled in and "Give or take" is widened to cover both. Choosing another time zone then shows the same moment in that zone |
 | Dates | Day first everywhere, dd/mm/yy, whatever language the browser uses. The date field is the site's own (`start.js`), because a native one follows the browser. Engine text passes through `dayFirst` in `when.js`; files and the command line keep 2026-11-04 |
 | How sure is the date? | On Locate: searches up to 31 days from the date given, and "Any time of day" under "Give or take" searches every hour. What that downloads, the disk space and a rough time are shown before the search starts, and going over the disk limit has to be allowed |
 | Possible planes | On a result: when several flights fit about equally well, a tab for each with its own values and map, marked "Possible, not confirmed". An answer keeps the first tab |
@@ -108,6 +110,7 @@ chance check, so the site shows the count beside the result and in the editor.
 | `POST /api/jobs/{id}/trace` | Every step from sound to curves, under `{settings}` (null for the usual ones) | See and fix the curves |
 | `POST /api/jobs/{id}/fit` | The curve that `{settings, points: [[s, Hz]], snap}` gives | Moving or drawing a curve |
 | `POST /api/overhead` | Propeller planes and helicopters about to pass `{near, ground_m, source}` (height of the ground, 0 when unknown; adsb.lol, or adsb.fi when the person picks it): `{area, planes: [{name, type_code, engine, in_s, distance_m, altitude_m}]}`. The source learns the place to about 10 km ([how often it comes true](research/live_passes_2026-12-25.md)) | "Is a plane coming?" |
+| `POST /api/look` | What can be told about a file before a search: `{saved: {t, wall, is_start} or null, heard: {duration_s, verdict: "usable", "doubtful" or "nothing", passes_s, why} or null, error}`. `t` is UNIX time; `wall` is the clock's time when the metadata has no zone. Body is the audio, `X-Filename` its name. Nothing is kept | A file just chosen |
 | `POST /api/estimate` | What a search would take, for the same form as `POST /api/jobs`: `{days, windows, future_from_utc?, checkable, download_gb, disk_gb, used_gb, limit_gb, search_s: [without, with the chance check], device}`. Looks up a place name like the search does | How sure is the date? |
 | `POST /api/logs` | Keeps a flight log of the user's own and says what it holds: `{id, name, holds: {aircraft, from, to, positions}}`, or 422 with what is wrong. Body is the file, `X-Filename` its name. The form then carries `logs: [{id, name}]`. One that no recording uses is deleted after a day | "Your own flight log" |
 | `DELETE /api/jobs/{id}` | Removes the recording and results. While it is being analysed: stops the search and keeps the recording (202) | Delete, Stop this search |
@@ -159,6 +162,24 @@ risk and doesn't measure how common it is.
 
 The 24 to 96 s part cut in the browser and by ffmpeg gave the same spots. Cut to 0 to 30 s, or given a start time an hour
 out, the engine said it can't tell. So the page asks to keep each plane from first to last, and starts with 90% kept.
+
+## The first check
+
+It listens the way a search does and calls a file usable when at least one pass is one the search would pick on its merits
+(`usable` in `events/passlike.rs`). No threshold was set or changed for it. Tried on 25 December 2026:
+
+| Recordings | Usable | Doubtful | Nothing |
+|---|---|---|---|
+| The 10 outdoor clips of [this test](research/outdoor_recordings_2026-12-25.md), each with a logged propeller plane or helicopter near | 10 | 0 | 0 |
+| 4 simulated engine sounds on real flights (the 2 samples, 2 test recordings) | 4 | 0 | 0 |
+| 15 kinds of everyday sound from [ESC-50](https://github.com/karolpiczak/ESC-50), 40 clips of 5 s joined for each | 1 (sirens) | 9 | 5 |
+
+- One of the 10 outdoor clips (809, Ohio) has no plane visible in the sound, so its "usable" is probably wrong. A usable file is not a
+  located one: with a tight start time and area, 5 of those 10 were located right, 3 wrong
+  and 2 got “can't tell”.
+- The joined clips are too short to hold a slow pass of a car or a train, so real traffic is untested. ESC-50's helicopters came
+  out usable and are not counted as everyday sound.
+- A 4-minute file takes about 1 second and an 81-minute one 17 seconds, on a 4-core cloud computer.
 
 ## Bundled third-party files
 
