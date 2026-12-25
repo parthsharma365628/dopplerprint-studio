@@ -142,6 +142,8 @@ mod imp {
     }
 
     pub fn download(url: &str, dest: &Path, size: Option<u64>, waits_s: &[u64], progress: Progress<'_>) -> Result<()> {
+        // Left by an app that was closed in the middle of it.
+        let _ = std::fs::remove_file(beside(dest, "unsure"));
         let mut waits = waits_s.iter();
         let mut best = 0;
         loop {
@@ -170,6 +172,11 @@ mod imp {
         }
     }
 
+    /// `a.bin.part` for `a.bin`.
+    fn beside(dest: &Path, what: &str) -> std::path::PathBuf {
+        dest.with_extension(format!("{}.{what}", dest.extension().and_then(|e| e.to_str()).unwrap_or("")))
+    }
+
     /// Removes the file when dropped, if it still has that name.
     struct Unsure<'a>(&'a Path);
 
@@ -184,7 +191,7 @@ mod imp {
             return Ok(());
         }
         let expected = size.unwrap_or(super::MAX_UNSIZED);
-        let part = dest.with_extension(format!("{}.part", dest.extension().and_then(|e| e.to_str()).unwrap_or("")));
+        let part = beside(dest, "part");
         let mut have = if size.is_some() { part.metadata().map_or(0, |m| m.len()) } else { 0 };
         if have > expected {
             std::fs::remove_file(&part)?;
@@ -212,8 +219,7 @@ mod imp {
         } else {
             ensure!(super::starts_at(header("content-range"), have), "the server sent another part of the file than asked for");
         }
-        let kept = part;
-        let part = if sure || size.is_none() { kept } else { kept.with_extension("unsure") };
+        let part = if sure || size.is_none() { part } else { beside(dest, "unsure") };
         let _unsure = (!sure).then(|| Unsure(&part));
         let mut file = std::fs::OpenOptions::new().create(true).append(have > 0).write(true).truncate(have == 0).open(&part)?;
         let mut reader = resp.body_mut().as_reader();
@@ -413,6 +419,11 @@ mod tests {
         imp::download(&url, &dest, Some(9), &[0], &mut |_, _| Ok(())).unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), b"abcdefghi");
         assert!(!t.join().unwrap()[1].contains("range:"));
+        // One that was left when the app was closed goes with the next download.
+        std::fs::remove_file(&dest).unwrap();
+        std::fs::write(dir.path().join("a.bin.unsure"), "<htm").unwrap();
+        std::fs::write(dir.path().join("a.bin.part"), "abcdefghi").unwrap();
+        imp::download("http://127.0.0.1:9/a", &dest, Some(9), &[], &mut |_, _| Ok(())).unwrap();
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
