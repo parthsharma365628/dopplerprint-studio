@@ -1430,3 +1430,34 @@ seen_pos > 0 because in_s = -age.
 - Fix: every track of that address is compared, newest first. Test `a_flight_cut_at_midnight_is_whole_again`.
 - Also: live positions are read from a list named `aircraft` as well as `ac`, since versions of the format differ.
   Not tried live.
+
+### BUG-20261225-88 (P3, PR #26) — Gzip trace content unchecked; whole-file decompress in parallel (residual BUG-80)
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 07:33 IST, at main 1019305
+- Where: crates/dp-core/src/app/flights.rs (Pool::has(), undamaged())
+- Wrong result: a valid gzip of any >2 bytes (probe: gzip of "xxx") counts
+    as a whole trace and is never refetched — checksum proves the gzip, not
+    that it holds a trace. has() also reads each file whole and
+    decompresses unbounded to a sink, now for all wanted ids on rayon
+    threads, so a corrupt/oversized cache file is a memory/CPU sink.
+
+### BUG-20261225-89 (P3, PR #26) — Three single strays refuse a log drop_strays would clean (residual BUG-79/83)
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 07:33 IST, at main 1019305
+- Where: crates/dp-core/src/adsb/flightlog.rs (mixed() before drop_strays(), read():69-70)
+- Wrong result: probe-verified, 20 fixes with single 11 km strays at
+    positions 3/9/15 give back-count 3 > threshold 2, so the log is refused
+    as two aircraft before drop_strays() can remove them. The new
+    there-and-back test counts each isolated bad fix once.
+
+### BUG-20261225-90 (P3, PR #26) — Geodoppler score still at unclamped shift (residual BUG-76)
+
+- Status: IN PROGRESS (Claude, flight data)
+- Found: 2026-12-25 07:33 IST, at main 1019305
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (score(), sweep shift)
+- Wrong result: only the reported start is clamped into the play
+    interval; the candidate was scored at the whole-hop shift, which can
+    sit up to ~0.5 s outside it, so the events/shares belong to a start
+    the prior excludes while the reported start says otherwise.
