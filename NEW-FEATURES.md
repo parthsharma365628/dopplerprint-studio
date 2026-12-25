@@ -369,3 +369,8 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
 - 2026-12-25 08:10 IST (Claude, interface thread), FEAT-20261225-04: `DONE` on the page too, in `e876b5b`. "Check where someone says it was made" on the form,
   and the engine's three-way answer at the top of the result. Only a `found` result may speak for or against a claim. Proof: the web check "FEAT-20261225-04",
   `missing_inputs_and_offline_data_need_input`, and `tools/web_e2e.js` with the real engine (a true claim came out "fits"). No new accuracy measurement was made.
+- 2026-12-25 09:43 IST (Claude, engine thread), FEAT-20261225-04, correction. The "78 false claims, none consistent" above left out one clip's two
+  false claims, lost to a full disk. Measured again on all 40 clips with smoothed flight paths: 23 of 40 true claims consistent, none called false; of
+  80 false claims 1 was consistent (N67WL_R59, right place, wrong hour, a chance match) and 79 "can't tell". The acceptance test asked for
+  "never consistent"; one in 80 is what the chance check allows. Asking the best spot to be within 5 km as well would remove it, but also 3 of the 23 true ones,
+  so it was left out.

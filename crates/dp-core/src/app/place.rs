@@ -150,8 +150,8 @@ pub fn circle(near: &Near, label: Option<&str>, radius_override_km: Option<f64>)
         }
         Near::Place(_) => unreachable!("place names are geocoded first"),
     };
-    if r.is_nan() || r <= 0.0 {
-        return Err(NeedsInput(format!("The search radius has to be more than 0 km, not {r}.")));
+    if !r.is_finite() || r <= 0.0 {
+        return Err(NeedsInput(format!("The search radius has to be a number of km above 0, not {r}.")));
     }
     Ok(Area { lat, lon, radius_km: r, label: label.map_or_else(|| format!("{lat:.4}, {lon:.4}"), str::to_string) })
 }
@@ -218,8 +218,8 @@ mod tests {
         assert!((b.lat - 37.7).abs() < 1e-9 && (b.radius_km - 17.5).abs() < 1.5, "{b:?}");
         let wide = area(&p, None, Some(400.0)).unwrap_err().0;
         assert!(wide.contains("whole country"), "{wide}");
-        for r in [0.0, -3.0, f64::NAN] {
-            assert!(area(&p, None, Some(r)).unwrap_err().0.contains("more than 0 km"));
+        for r in [0.0, -3.0, f64::NAN, f64::INFINITY] {
+            assert!(area(&p, None, Some(r)).unwrap_err().0.contains("km above 0"));
         }
         let paris = area(&parse_near("48.85,2.35").unwrap(), Some("Paris"), None).unwrap_err().0;
         assert!(paris.contains("contiguous US"), "{paris}");
