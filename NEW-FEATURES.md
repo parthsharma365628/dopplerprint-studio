@@ -386,6 +386,8 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   chosen is checked for a usable plane before any download. 14 of 14 plane recordings came out usable (one probably wrongly) and 14 of 15 everyday
   sounds did not; passing cars and trains are untested (`docs/WEB.md`, "The first check"). No new outside code: both reuse the engine's own
   listening and symphonia's tags. Proof: `app::filetime::tests`, `a_look_at_a_recording_keeps_nothing`, and the web checks with those two names.
+- 2026-12-26 01:50 IST (Claude, robustness), new entry FEAT-20261226-R1: `ACCEPTED` and `DONE` in `a8ca900`. Reads more recordings: Apple Lossless, AIFF, CAF, MP2, and long WAV files
+  (RF64, BW64), with symphonia's own readers. W64, WMA, AC-3 and Opus with more than two channels still aren't read, and say so. Proof: `audio/tests.rs`.
 - 2026-12-26 01:25 IST (Claude, same spot thread), new entry FEAT-20261226-S1, chosen by the owner from a list of ideas: `ACCEPTED`, `IN PROGRESS`.
   Search several recordings made at one spot, at any times, as one: each keeps its own clock and flights, and their scores are added. A
   recording that fits no better than flights from other times would is left out. This is the "same-site" idea in echolocate's `fuse-site`

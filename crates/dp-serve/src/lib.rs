@@ -5,11 +5,13 @@ mod backend;
 mod fake;
 mod http;
 mod jobs;
+mod only;
 mod phone;
 mod upload;
 
 pub use backend::*;
 pub use fake::FakeBackend;
+pub use only::AlreadyRunning;
 
 use anyhow::{Context, Result};
 use std::net::SocketAddr;
@@ -40,6 +42,7 @@ pub struct Handle {
     pub addr: SocketAddr,
     server: Arc<tiny_http::Server>,
     accept: JoinHandle<()>,
+    _only: only::Only,
 }
 
 impl Handle {
@@ -71,11 +74,13 @@ pub fn default_cache_dir() -> PathBuf {
 pub fn start(args: &ServeArgs, backend: Box<dyn LocateBackend>) -> Result<Handle> {
     let jobs_dir = args.jobs.clone().unwrap_or_else(|| default_cache_dir().join("jobs"));
     let store = Arc::new(jobs::Store::open(&jobs_dir)?);
+    let only = only::Only::claim(&jobs_dir)?;
     let queue = Arc::new(jobs::Queue::default());
-    for id in store.recover()? {
+    for id in store.recover() {
         queue.push(id);
     }
     let (server, addr) = bind(&args.host, args.port)?;
+    only.tell(&jobs_dir, addr);
     let server = Arc::new(server);
     let backend: Arc<dyn LocateBackend> = Arc::from(backend);
     jobs::spawn_worker(store.clone(), queue.clone(), backend.clone());
@@ -91,16 +96,34 @@ pub fn start(args: &ServeArgs, backend: Box<dyn LocateBackend>) -> Result<Handle
     });
     let ctx = Arc::new(http::Ctx { store, queue, backend, max_upload: args.max_upload_mb.saturating_mul(1024 * 1024), hosts, looks: Default::default(), phone: loopback.then(Default::default), key: None });
     let accept = http::accept(server.clone(), ctx)?;
-    Ok(Handle { addr, server, accept })
+    Ok(Handle { addr, server, accept, _only: only })
+}
+
+/// Prints a line. `println!` would end the app when that goes to a file and the disk is full.
+fn say(line: &str) {
+    use std::io::Write;
+    let mut out = std::io::stdout();
+    let _ = writeln!(out, "{line}").and_then(|()| out.flush());
 }
 
 /// Serves until the process is killed.
 pub fn run(args: ServeArgs, backend: Box<dyn LocateBackend>) -> Result<()> {
-    let handle = start(&args, backend)?;
+    let started = start(&args, backend);
+    // Started twice: the one that runs has the recordings, so show that one.
+    if let Err(e) = &started
+        && let Some(AlreadyRunning { at: Some(at) }) = e.downcast_ref()
+    {
+        say(&format!("{e}. Showing that one."));
+        if args.open {
+            open_browser(&format!("http://{at}/"));
+        }
+        return Ok(());
+    }
+    let handle = started?;
     let url = handle.url();
-    println!("dopplerprint is running at {url}  (Ctrl+C to stop)");
+    say(&format!("dopplerprint is running at {url}  (Ctrl+C to stop)"));
     if !handle.addr.ip().is_loopback() {
-        println!("Warning: listening beyond this computer; anyone who can reach {url} can upload and see results.");
+        say(&format!("Warning: listening beyond this computer; anyone who can reach {url} can upload and see results."));
     }
     if args.open {
         open_browser(&url);
@@ -143,6 +166,6 @@ fn open_browser(url: &str) {
         std::process::Command::new("xdg-open")
     };
     if cmd.arg(url).spawn().is_err() {
-        println!("Couldn't open a browser; visit {url} yourself.");
+        say(&format!("Couldn't open a browser; visit {url} yourself."));
     }
 }

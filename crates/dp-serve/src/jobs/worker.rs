@@ -13,10 +13,8 @@ pub fn spawn_worker(store: Arc<Store>, queue: Arc<Queue>, backend: Arc<dyn Locat
         .spawn(move || {
             loop {
                 let id = queue.pop_blocking();
-                if let Some(job) = store.load(&id)
-                    && let Err(e) = run_job(&store, &queue, backend.as_ref(), job)
-                {
-                    eprintln!("job {id}: {e:#}");
+                if let Some(job) = store.load(&id) {
+                    run_job(&store, &queue, backend.as_ref(), job);
                 }
             }
         })
@@ -51,11 +49,11 @@ fn other(store: &Store, a: &Also) -> Other {
     Other { audio: store.dir(&j.id).join(&j.audio), name: j.file_name, start: j.form.start, tolerance_s: j.form.tolerance_s, settings: j.form.settings, passes: j.form.passes }
 }
 
-fn run_job(store: &Store, queue: &Queue, backend: &dyn LocateBackend, mut job: Job) -> anyhow::Result<()> {
+fn run_job(store: &Store, queue: &Queue, backend: &dyn LocateBackend, mut job: Job) {
     let dir = store.dir(&job.id);
     job.state = State::Running;
     job.updated = now();
-    store.save(&job)?;
+    store.keep(&job);
 
     let req = LocateRequest { audio: dir.join(&job.audio), out_dir: dir.join("results"), ..request(store, &job.form) };
     let cell = RefCell::new(job);
@@ -67,9 +65,7 @@ fn run_job(store: &Store, queue: &Queue, backend: &dyn LocateBackend, mut job: J
         }
         j.events.push(p);
         j.updated = now();
-        if let Err(e) = store.save(&j) {
-            eprintln!("job {}: saving progress: {e:#}", j.id);
-        }
+        store.keep(&j);
     };
     let id = cell.borrow().id.clone();
     let link = Link { progress: &on_progress, stopped: &|| queue.stopped(&id) };
@@ -83,7 +79,7 @@ fn run_job(store: &Store, queue: &Queue, backend: &dyn LocateBackend, mut job: J
     job.outcome = Some(store_artifacts(&dir, outcome));
     job.state = State::Done;
     job.updated = now();
-    store.save(&job)
+    store.keep(&job);
 }
 
 /// Makes artifact paths job-relative, copying in any the backend wrote elsewhere, and moves the

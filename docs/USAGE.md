@@ -131,7 +131,7 @@ is only as good as the log.
 
 A day already in the cache is always used. Either way a yes/no question shows the size first; `--yes`
 skips the question, `--offline` never downloads, and `--max-cache-gb` (default 20) refuses a download that
-would grow the cache past it. Downloads resume after an interruption. Ground heights for the search area (~60 MB per 1° tile, USGS or Copernicus)
+would grow the cache past it. Downloads resume after an interruption: they wait about two minutes for a lost connection, and a later run goes on from what was kept. Ground heights for the search area (~60 MB per 1° tile, USGS or Copernicus)
 are downloaded without asking, up to 1 GB; `--offline`, or `serve` with downloads off, uses only cached ones. Without them the ground is taken as
 flat at the local geoid height, and the report says so.
 
@@ -240,7 +240,8 @@ day is downloaded into the [cache](#cache) unless that would pass `--max-cache-g
 
 Recordings are analysed one at a time, in the order they were submitted. Jobs survive a restart: queued
 jobs resume, and a job that was running when the app stopped is marked as failed and can be run again.
-Delete a job's folder under `--jobs` to forget it.
+Delete a job's folder under `--jobs` to forget it. Only one server uses a `--jobs` folder at a time: starting a second one
+says where the first is, and with `--open` shows it.
 
-Uploads are checked by content (WAV, MP3, FLAC, OGG, M4A/AAC) and not by file name. They are stored
+Uploads are checked by content (WAV, MP3, FLAC, OGG/Opus, M4A/AAC, WebM, AIFF, CAF) and not by file name. They are stored
 under a server-chosen name. The API (`/api/jobs`) is described at the top of `crates/dp-serve/src/http.rs`.

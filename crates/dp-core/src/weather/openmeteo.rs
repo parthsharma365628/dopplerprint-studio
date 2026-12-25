@@ -46,8 +46,9 @@ pub fn cache_file(dir: &Path, lat: f64, lon: f64, date: &str) -> PathBuf {
 /// The day's response: from the cache, else (unless `offline`) fetched. `None` = not available.
 pub fn day(dir: &Path, lat: f64, lon: f64, date: &str, offline: bool, now_unix: f64) -> Result<Option<Value>> {
     let file = cache_file(dir, lat, lon, date);
-    if let Ok(bytes) = std::fs::read(&file) {
-        return Ok(Some(serde_json::from_slice(&bytes)?));
+    // One that can't be read, such as after a crash, is fetched again.
+    if let Some(v) = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+        return Ok(Some(v));
     }
     if offline {
         return Ok(None);
@@ -72,8 +73,8 @@ pub fn day(dir: &Path, lat: f64, lon: f64, date: &str, offline: bool, now_unix: 
     }
     let day_end = crate::adsb::manifest::parse_utc(&format!("{date}T00:00:00Z")).map_or(f64::INFINITY, |t| t + 86_400.0);
     if now_unix - day_end > SETTLED_DAYS * 86_400.0 {
-        std::fs::create_dir_all(dir)?;
-        std::fs::write(&file, serde_json::to_vec(&v)?)?;
+        // Without room on the disk it is only asked for again next time.
+        let _ = std::fs::create_dir_all(dir).and_then(|()| crate::files::write_whole(&file, v.to_string().as_bytes()));
     }
     Ok(Some(v))
 }

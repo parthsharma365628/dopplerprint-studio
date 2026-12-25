@@ -33,6 +33,8 @@ use tiny_http::{Header, Method, Request, Response};
 /// How many recordings `GET /api/jobs` gives.
 const LISTED: usize = 200;
 
+const DISK_FULL: &str = "The disk is full, so the recording can't be kept. Free some space or delete old recordings here, then try again.";
+
 type Resp = Response<Box<dyn Read + Send>>;
 
 pub struct Ctx {
@@ -206,7 +208,9 @@ fn create(ctx: &Ctx, req: &mut Request) -> Resp {
         Ok(r) => r,
         Err(e) => return error(500, &format!("Couldn't create a job folder: {e:#}")),
     };
-    let (audio, bytes) = match save_audio(req.as_reader(), ctx.max_upload, &dir) {
+    let length = req.body_length();
+    let saved = save_audio(req.as_reader(), ctx.max_upload, &dir);
+    let (audio, bytes) = match saved.and_then(|s| if length.is_some_and(|l| l as u64 != s.1) { Err(UploadError::CutOff) } else { Ok(s) }) {
         Ok(r) => r,
         Err(e) => {
             ctx.store.discard(&id);
@@ -223,6 +227,8 @@ fn refused(ctx: &Ctx, e: UploadError) -> Resp {
         UploadError::NotAudio => {
             error(415, "That doesn't look like an audio file. Try WAV, MP3, FLAC, OGG or M4A (from a phone's voice recorder).")
         }
+        UploadError::CutOff => error(400, "The upload was cut off. Send the recording again."),
+        UploadError::DiskFull => error(507, DISK_FULL),
         UploadError::Io(e) => error(500, &format!("Saving the upload failed: {e}")),
     }
 }
@@ -434,7 +440,8 @@ fn enqueue(ctx: &Ctx, mut job: Job) -> Resp {
     job.updated = job.created;
     if let Err(e) = ctx.store.save(&job) {
         ctx.store.discard(&job.id);
-        return error(500, &format!("Couldn't save the job: {e:#}"));
+        let full = e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull);
+        return if full { error(507, DISK_FULL) } else { error(500, &format!("Couldn't save the job: {e:#}")) };
     }
     ctx.queue.push(job.id.clone());
     respond_json(202, &view(ctx, &job))

@@ -222,6 +222,20 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "An unknown date: a disk without room is named, and asked about again once some was made"(b, base) {
+    let free = 1, sent = 0; const j = job("inconclusive", { files: {} });
+    const p = await open(b, base, { "POST /api/jobs": () => { sent++; return { status: 202, json: j }; }, [`GET /api/jobs/${ID}`]: j,
+      "POST /api/estimate": () => ({ days: 7, windows: 7, checkable: true, download_gb: 3, disk_gb: 7, used_gb: 2, limit_gb: 20, free_gb: free, search_s: [60, 600], device: "cpu" }) });
+    await go(p, base, "new");
+    await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    await setStart(p, "2026-10-30T09:24"); await p.selectOption("#days", "7");
+    await p.waitForFunction(() => /Only 1\.0 GB are free/.test(document.querySelector("#scope-text").textContent));
+    await p.click("#submit"); assert.match(await p.textContent("#form-error"), /doesn't have room/); assert.equal(sent, 0);
+    free = 50; await p.click("#submit"); await p.waitForFunction(() => !/are free/.test(document.querySelector("#scope-text").textContent) && /downloads about/.test(document.querySelector("#scope-text").textContent));
+    await p.click("#submit"); await p.waitForSelector('h1:has-text("Can\'t tell")'); assert.equal(sent, 1);
+    assert.deepEqual(p.problems, []);
+  },
+
   async "An unknown date: any time of day needs the date, days to come are named, and a failed estimate doesn't block"(b, base) {
     let est = { days: 2, windows: 2, future_from_utc: "2026-11-01 13:10:00 UTC", checkable: true, download_gb: 0, disk_gb: 0, used_gb: 2, limit_gb: 20, search_s: [60, 600], device: "cpu" }, sent = 0, slow = 0; const j = job("inconclusive", { files: {} });
     const p = await open(b, base, { "POST /api/estimate": async () => { await sleep(slow); return est; }, "POST /api/jobs": () => { sent++; return { status: 202, json: j }; }, [`GET /api/jobs/${ID}`]: j });
@@ -588,7 +602,7 @@ const CHECKS = {
     const days = await p.evaluate(async () => { const { readDay } = await import("./start.js"); return ["04/11/0099", "04/11/0999", "29/02/0000", "04/11/99", "04/11/1999", "29/02/2024"].map((x) => { const r = readDay(x); return r.iso ?? r.wrong; }); });
     for (const d of days.slice(0, 3)) assert.match(d, /year as 26 or 2026/); assert.match(days[3], /04\/11\/2099 hasn't happened/); assert.deepEqual(days.slice(4), ["1999-11-04", "2024-02-29"]);
     const turns = { "at 2026-11-04T09:15:25Z.": "at 04/11/26 09:15:25 UTC.", "2026-11-04T09:15:25.5-05:00": "04/11/26 09:15:25 -05:00", "2026-11-04-2026-11-05": "04/11/26 to 05/11/26", "for 2026-11-04, 2026-11-05": "for 04/11/26, 05/11/26", "2026-11-04 13:20:00 UTC": "04/11/26 13:20:00 UTC", "2026-11-04 from adsb.lol": "04/11/26 from adsb.lol", "On 2026-11-04.": "On 04/11/26.",
-      ...Object.fromEntries(["file 2026-11-04.wav", "Recorded 2026-11-04 09.15.wav", "2026-11-04 recording.mov", "2026-11-04 recording.txt", "2026-11-04_walk.AIFF", "2026-11-04 a.jpg", "2026-11-04 clip.3gp", "2026-11-04 b.xyz", "D:\\data\\2026-11-04\\x", "2026-11-04/a03a42-1", "2026-13-45", "2026-02-30"].map((x) => [x, x])) };
+      ...Object.fromEntries(["file 2026-11-04.wav", "Recorded 2026-11-04 09.15.wav", "2026-11-04 recording.mov", "2026-11-04 recording.txt", "2026-11-04_walk.AIFF", "2026-11-04 a.jpg", "2026-11-04 clip.3gp", "2026-11-04 b.xyz", "2026-11-04 recording.backup", "2026-11-04 a.x", "2026-11-04 recording.123456", "2026-11-04 recording.1", "2026-11-04 3.a1", "D:\\data\\2026-11-04\\x", "2026-11-04/a03a42-1", "2026-13-45", "2026-02-30"].map((x) => [x, x])) };
     assert.deepEqual(await p.evaluate(async (t) => { const { dayFirst } = await import("./when.js"); return t.map(dayFirst); }, Object.keys(turns)), Object.values(turns)); assert.deepEqual(p.problems, []);
   },
 
@@ -673,6 +687,17 @@ const CHECKS = {
     p.on("requestfailed", (q) => { if (q.url().endsWith("/api/look")) off.push(q.failure().errorText); });
     await go(p, base, "new"); for (const name of ["a.mp3", "b.mp3"]) { await p.setInputFiles("#file", { name, mimeType: "audio/mpeg", buffer: mp3 }); await sleep(300); }
     assert.deepEqual(off, ["net::ERR_ABORTED"]); assert.ok(pages[0] && pages[0] === pages[1]); assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261226-07 a file chosen while others are checked gets its turn, and a full disk is told"(b, base) {
+    let n = 0;
+    const p = await open(b, base, { "POST /api/look": () => (++n < 3 ? { status: 503, json: { error: "Other recordings are being checked." } } : n === 3 ? { saved: { t: 1788873800, wall: null, is_start: true }, heard: { duration_s: 40, verdict: "usable", passes_s: [20], why: null }, error: null }
+      : { status: 507, json: { error: "The disk is full." } }) });
+    await go(p, base, "new"); await p.setInputFiles("#file", { name: "a.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    await p.waitForFunction(() => /Waiting for other/.test(document.querySelector("#heard").textContent));
+    await p.waitForFunction(() => /looks usable/.test(document.querySelector("#heard").textContent)); assert.equal(n, 3); assert.ok(await p.isVisible("#from-file"));
+    await p.setInputFiles("#file", { name: "b.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    await p.waitForFunction(() => /couldn't be checked. The disk is full/.test(document.querySelector("#heard").textContent));
   },
 
   async "without an engine nothing is said about a file"(b, base) {

@@ -21,23 +21,29 @@ fn agent() -> ureq::Agent {
         .tls_config(crate::app::http::tls())
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_body(Some(Duration::from_secs(120)))
+        // Per read, not for the whole tile: on a slow line 60 MB take longer than any limit that would still be of use.
+        .timeout_per_read(Some(Duration::from_secs(60)))
         .user_agent(concat!("dopplerprint/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
 }
 
-fn status(url: &str, code: u16) -> Result<Option<Remote>> {
+/// `from_s3`: a company's web filter also answers with 403, and says nothing about the tile. S3 always names the request.
+fn status(url: &str, code: u16, from_s3: bool) -> Result<Option<Remote>> {
     match code {
         200 => Ok(None),
-        403 | 404 => Ok(Some(Remote::Missing)),
+        403 | 404 if from_s3 => Ok(Some(Remote::Missing)),
         _ => bail!("{url}: HTTP {code}"),
     }
 }
 
+fn from_s3<B>(r: &ureq::http::Response<B>) -> bool {
+    r.headers().contains_key("x-amz-request-id")
+}
+
 pub fn probe(url: &str) -> Result<Remote> {
     let resp = agent().head(url).call().with_context(|| format!("HEAD {url}"))?;
-    if let Some(r) = status(url, resp.status().as_u16())? {
+    if let Some(r) = status(url, resp.status().as_u16(), from_s3(&resp))? {
         return Ok(r);
     }
     let len = resp.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok());
@@ -48,7 +54,7 @@ pub fn probe(url: &str) -> Result<Remote> {
 /// TIFF. `progress(done, total)` is called as bytes arrive.
 pub fn download(url: &str, dst: &Path, max_bytes: u64, progress: &mut dyn FnMut(u64, Option<u64>)) -> Result<Remote> {
     let mut resp = agent().get(url).call().with_context(|| format!("GET {url}"))?;
-    if let Some(r) = status(url, resp.status().as_u16())? {
+    if let Some(r) = status(url, resp.status().as_u16(), from_s3(&resp))? {
         return Ok(r);
     }
     let total = resp.body().content_length();
@@ -91,6 +97,14 @@ pub fn is_tiff_magic(b: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_store_itself_can_say_that_a_tile_does_not_exist() {
+        use super::{Remote, status};
+        assert_eq!(status("u", 404, true).unwrap(), Some(Remote::Missing));
+        assert_eq!(status("u", 200, false).unwrap(), None);
+        assert!(status("u", 403, false).is_err() && status("u", 503, true).is_err());
+    }
+
     #[test]
     fn tiff_magic() {
         assert!(super::is_tiff_magic(b"II*\0\x08\0\0\0"));

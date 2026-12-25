@@ -37,7 +37,7 @@ fn save(path: &Path, s: &Store) -> Result<()> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
-    std::fs::write(path, serde_json::to_vec_pretty(s)?).with_context(|| format!("writing {}", path.display()))
+    crate::files::write_whole(path, &serde_json::to_vec_pretty(s)?).with_context(|| format!("writing {}", path.display()))
 }
 
 fn now() -> f64 {
@@ -63,7 +63,8 @@ pub fn geocode(query: &str, cache_file: &Path, offline: bool) -> Result<Place> {
     // Only the US is covered, so "Athens" should be the one in Georgia.
     let fetched = http::get_json(URL, &[("q", query), ("format", "jsonv2"), ("limit", "1"), ("countrycodes", "us")]);
     store.last_request_unix = now();
-    save(cache_file, &store)?;
+    // Only spares the server a question later, so a full disk is no reason to fail.
+    let _ = save(cache_file, &store);
     let place = match fetched.context("looking up the place name on OpenStreetMap Nominatim")? {
         Fetched::Json(v) => first_place(&v),
         Fetched::NotFound => None,
@@ -72,7 +73,7 @@ pub fn geocode(query: &str, cache_file: &Path, offline: bool) -> Result<Place> {
         NeedsInput(format!("Couldn't find \"{query}\" on OpenStreetMap; try \"Town, ST\" or give --near as lat,lon."))
     })?;
     store.places.insert(key(query), place.clone());
-    save(cache_file, &store)?;
+    let _ = save(cache_file, &store);
     Ok(place)
 }
 

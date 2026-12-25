@@ -12,14 +12,18 @@ decode_band ─► log-f STFT (wins 0.5/1/2 s) ─► whiten ─► combine_max 
 
 ## Decode (`audio/decode.rs`, `audio/resample.rs`)
 
-- Symphonia demuxes and decodes mp3, aac/m4a, flac, wav/pcm/adpcm, ogg/vorbis and mkv/webm. Gapless decoding is on.
-- **Opus** (Ogg or WebM; YouTube itag 251) is decoded by the pure-Rust `opus-decoder` crate (`audio/packet.rs`), because symphonia 0.5 has no Opus codec. It needs no system libopus and no ffmpeg. `moosicbox_opus` was rejected because it binds libopus through `audiopus`.
+- Symphonia demuxes and decodes mp3/mp2, aac/m4a, alac, flac, wav/pcm/adpcm (RF64 and BW64 too), aiff, caf, ogg/vorbis and mkv/webm. Gapless
+  decoding is on. W64, WMA, AC-3 and Opus with more than two channels aren't read.
+- **Opus** (Ogg or WebM; YouTube itag 251) is decoded by the pure-Rust `opus-decoder` crate (`audio/packet.rs`), because symphonia 0.5 has no Opus codec. It needs no system libopus and no ffmpeg. `vendor/opus-decoder` is version 0.1.1 with one change: its Fourier transform is rustfft instead of
+  a plain sum, which took 8 s for 40 s of sound and now takes 0.1 s. The output is within 1.5e-5 of libopus's (Ogg and WebM). `moosicbox_opus` was rejected because it binds libopus through `audiopus`.
 - **Encoder delay** (`audio/priming.rs`). Symphonia trims MP3 gapless delay itself but leaves AAC priming (1024 samples) and Opus pre-skip (312) in the stream. Both are trimmed:
   - AAC: from the m4a edit list (`moov/trak/edts/elst` media_time, rescaled from the `mdhd` timescale), else iTunSMPB, else the codec delay, else 1024.
-  - Opus: from the OpusHead pre-skip.
+  - Opus: from the OpusHead pre-skip, which MP4 writes with its bytes in the other order than Ogg and WebM.
   - The number trimmed is reported as `AudioInfo::trimmed_samples`. `events/measure/decode_align.rs` checks the lag against ffmpeg: 0 samples for AAC, Opus/Ogg, Opus/WebM and MP3. Opus end padding is not trimmed, so the output is about 650 samples longer than ffmpeg's at the tail.
 - Channels are averaged to mono f32.
-- A corrupt packet is skipped and counted in `AudioInfo::skipped_packets`. A sample-rate change in mid-stream is an error.
+- A corrupt packet becomes silence of the same length, so that later sound keeps its time, and is counted in `AudioInfo::skipped_packets`. With more
+  of them than good ones, the recording is refused as too damaged. A file cut short gives the sound it has, unless what is missing is the
+  index an M4A keeps at its end. A decoder that panics ends in a message, not a crash. A sample-rate change in mid-stream is an error.
 - `decode_band(path, f_max)` decimates while it decodes, so a 1 h, 48 kHz file never sits in memory at full rate.
   - The factor `q` is the largest divisor of `sr` with `sr/q ≥ 2.5·f_max`. Because `q` divides `sr`, the reported rate is exact.
   - The filter is a Blackman-windowed sinc FIR, with the stopband starting at `out_sr − f_max`.

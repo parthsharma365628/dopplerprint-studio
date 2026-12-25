@@ -111,6 +111,7 @@ pub fn gather(cache: &Cache, req: &LocateRequest, near: Option<Bbox>, plan: &mut
             ))
             .into());
         }
+        cache.room(disk)?;
         if !fo.yes && !ui.confirm(&format!("Download {what}?")) {
             return Err(NeedsInput(format!("This search needs {what}; rerun with --yes to download them.")).into());
         }
@@ -170,6 +171,9 @@ pub struct Estimate {
     pub disk_gb: f64,
     pub used_gb: f64,
     pub limit_gb: f64,
+    /// Room left on the disk, where the system says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub free_gb: Option<f64>,
     /// Rough time for the searches (s), from the time one takes on a processor: without and with the chance check.
     pub search_s: (f64, f64),
     /// "cpu" or "cuda (<name>)".
@@ -222,6 +226,7 @@ pub fn estimate(req: &LocateRequest, ui: &dyn Ui) -> Result<Estimate> {
         disk_gb: gb(disk),
         used_gb: gb(cache.size_bytes()),
         limit_gb: req.max_cache_gb,
+        free_gb: cache.free_bytes().map(gb),
         search_s: (search, search * (1 + rounds) as f64),
         device,
     })

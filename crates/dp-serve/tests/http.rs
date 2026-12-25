@@ -66,7 +66,8 @@ fn wait_done(h: &Handle, id: &str) -> Value {
 }
 
 fn job_dirs(jobs: &Path) -> usize {
-    std::fs::read_dir(jobs).unwrap().count()
+    // Not the two files that say which server has the folder.
+    std::fs::read_dir(jobs).unwrap().flatten().filter(|e| e.path().is_dir()).count()
 }
 
 #[test]
@@ -520,4 +521,75 @@ fn a_phone_gets_in_over_https_with_the_code_only_while_it_is_on() {
     let again = turn(true).json()["url"].as_str().unwrap().to_string();
     assert!(!again.ends_with(key), "a new secret each time");
     h.stop();
+}
+
+#[test]
+fn an_upload_that_was_cut_off_is_not_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let mut s = TcpStream::connect(h.addr).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    write!(s, "POST /api/jobs HTTP/1.1\r\nHost: {}\r\nX-Locate: %7B%7D\r\nContent-Length: 5000\r\n\r\n", h.addr).unwrap();
+    s.write_all(WAV).unwrap();
+    s.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut said = String::new();
+    let _ = s.read_to_string(&mut said);
+    assert!(said.starts_with("HTTP/1.1 400") && said.contains("cut off"), "{said}");
+    assert_eq!(request(&h, "GET", "/api/jobs", &[], b"").json()["total"], 0);
+    assert_eq!(job_dirs(tmp.path()), 0);
+    h.stop();
+}
+
+#[test]
+fn what_a_crash_leaves_is_cleared_up_or_saved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let id = upload(&h, "a.wav", json!({ "start": START }), WAV).json()["id"].as_str().unwrap().to_string();
+    wait_done(&h, &id);
+    h.stop();
+    // The power went while job.json was written, and while another recording was on its way.
+    std::fs::write(tmp.path().join(&id).join("job.json"), [0; 300]).unwrap();
+    let half = tmp.path().join("00000000abcd-00000a");
+    std::fs::create_dir(&half).unwrap();
+    std::fs::write(half.join("audio.wav"), WAV).unwrap();
+
+    let h = serve(tmp.path());
+    assert!(!half.exists());
+    let list = request(&h, "GET", "/api/jobs", &[], b"").json();
+    assert_eq!((&list["total"], &list["jobs"][0]["id"]), (&json!(1), &json!(id)));
+    let j = request(&h, "GET", &format!("/api/jobs/{id}"), &[], b"").json();
+    assert!(j["outcome"]["message"].as_str().unwrap().contains("damaged"), "{j}");
+    assert_eq!(request(&h, "GET", j["audio_url"].as_str().unwrap(), &[], b"").body, WAV);
+    let again = request(&h, "POST", &format!("/api/jobs/{id}/rerun"), &[("Content-Type", "application/json")], json!({ "start": START }).to_string().as_bytes());
+    assert_eq!(wait_done(&h, again.json()["id"].as_str().unwrap())["outcome"]["status"], "found");
+    h.stop();
+}
+
+/// A full disk can't be made in a test, but a folder in the place of the file can't be written over either.
+#[test]
+fn a_search_ends_for_the_page_even_when_nothing_can_be_saved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let args = ServeArgs { host: "127.0.0.1".into(), port: 0, open: false, jobs: Some(tmp.path().into()), max_upload_mb: 1 };
+    let h = dp_serve::start(&args, Box::new(FakeBackend { step_delay: Duration::from_millis(100) })).unwrap();
+    let id = upload(&h, "a.wav", json!({ "start": START }), WAV).json()["id"].as_str().unwrap().to_string();
+    // The file with that name comes and goes while the search reports its progress.
+    while std::fs::create_dir(tmp.path().join(&id).join("job.json.tmp")).is_err() {}
+    assert_eq!(wait_done(&h, &id)["outcome"]["status"], "found");
+    let saved: Value = serde_json::from_slice(&std::fs::read(tmp.path().join(&id).join("job.json")).unwrap()).unwrap();
+    assert_ne!(saved["state"], "done", "it could be saved after all, so this shows nothing");
+    assert_eq!(request(&h, "DELETE", &format!("/api/jobs/{id}"), &[], b"").status, 200);
+    assert_eq!(request(&h, "GET", &format!("/api/jobs/{id}"), &[], b"").status, 404);
+    h.stop();
+}
+
+#[test]
+fn a_second_server_on_the_same_recordings_says_where_the_first_is() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let args = ServeArgs { host: "127.0.0.1".into(), port: 0, open: false, jobs: Some(tmp.path().into()), max_upload_mb: 1 };
+    let e = dp_serve::start(&args, Box::new(FakeBackend { step_delay: Duration::ZERO })).err().unwrap();
+    assert_eq!(e.downcast_ref::<dp_serve::AlreadyRunning>().unwrap().at, Some(h.addr));
+    assert!(e.to_string().contains(&format!("http://{}/", h.addr)), "{e}");
+    h.stop();
+    serve(tmp.path()).stop();
 }

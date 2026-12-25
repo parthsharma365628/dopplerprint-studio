@@ -1,7 +1,11 @@
 //! `manifest.json` per day directory, and store-layout helpers shared by ingest and query.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::SystemTime;
 
 use super::clean::{CleanParams, CleanStats};
 use super::source::SourceStats;
@@ -127,15 +131,59 @@ pub fn hour_dir(day: &Path, hour: i64) -> PathBuf {
     day.join("segments").join(format!("hour={hour:02}"))
 }
 
-/// Every `date=*` directory with a readable manifest, sorted by date.
+fn read_manifest(day: &Path) -> Option<Manifest> {
+    serde_json::from_slice(&std::fs::read(day.join("manifest.json")).ok()?).ok()
+}
+
+/// Whether the day in `day` is stored and none of its files is cut short, empty or blank, as a power cut can leave them.
+pub fn day_whole(day: &Path) -> bool {
+    // Days are only ever replaced as a whole, so one found good stays so until its manifest is another.
+    static GOOD: LazyLock<Mutex<HashMap<PathBuf, SystemTime>>> = LazyLock::new(Default::default);
+    let Ok(made) = std::fs::metadata(day.join("manifest.json")).and_then(|m| m.modified()) else { return false };
+    if GOOD.lock().unwrap().get(day) == Some(&made) {
+        return true;
+    }
+    let good = read_manifest(day).is_some() && files_whole(day).unwrap_or(false);
+    if good {
+        GOOD.lock().unwrap().insert(day.into(), made);
+    }
+    good
+}
+
+fn files_whole(dir: &Path) -> std::io::Result<bool> {
+    for e in std::fs::read_dir(dir)? {
+        let p = e?.path();
+        let good = if p.is_dir() { files_whole(&p)? } else { p.extension().is_none_or(|x| x != "parquet") || parquet_whole(&p)? };
+        if !good {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// A Parquet file starts and ends with the same four letters.
+fn parquet_whole(p: &Path) -> std::io::Result<bool> {
+    const MARK: &[u8; 4] = b"PAR1";
+    let mut f = File::open(p)?;
+    if f.metadata()?.len() < 12 {
+        return Ok(false);
+    }
+    let (mut head, mut tail) = ([0; 4], [0; 4]);
+    f.read_exact(&mut head)?;
+    f.seek(SeekFrom::End(-4))?;
+    f.read_exact(&mut tail)?;
+    Ok(&head == MARK && &tail == MARK)
+}
+
+/// Every `date=*` directory with a readable manifest, sorted by date. One that can't be read must not stand in the way of
+/// the other days.
 pub fn list_days(store: &Path) -> anyhow::Result<Vec<(PathBuf, Manifest)>> {
     let mut out = Vec::new();
     for e in std::fs::read_dir(store)? {
         let p = e?.path();
         let is_day = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("date="));
-        let mf = p.join("manifest.json");
-        if is_day && mf.is_file() {
-            out.push((p, serde_json::from_slice(&std::fs::read(&mf)?)?));
+        if let Some(mf) = is_day.then(|| read_manifest(&p)).flatten() {
+            out.push((p, mf));
         }
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
@@ -144,6 +192,25 @@ pub fn list_days(store: &Path) -> anyhow::Result<Vec<(PathBuf, Manifest)>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_damaged_day_counts_as_missing_and_leaves_the_others() {
+        let store = tempfile::tempdir().unwrap();
+        let [a, b] = ["2026-09-08", "2026-09-09"].map(|d| super::day_dir(store.path(), d));
+        for d in [&a, &b] {
+            std::fs::create_dir_all(d.join("points")).unwrap();
+            std::fs::write(d.join("manifest.json"), serde_json::to_vec(&super::Manifest::default()).unwrap()).unwrap();
+        }
+        let part = a.join("points/part-160.parquet");
+        for bad in [&b""[..], &[0; 40], b"PAR1 and then the power went"] {
+            std::fs::write(&part, bad).unwrap();
+            assert!(!super::day_whole(&a));
+        }
+        std::fs::write(&part, b"PAR1 a whole one PAR1").unwrap();
+        assert!(super::day_whole(&a) && super::day_whole(&b));
+        std::fs::write(b.join("manifest.json"), [0; 40]).unwrap();
+        assert_eq!(super::list_days(store.path()).unwrap().iter().map(|d| &d.0).collect::<Vec<_>>(), [&a]);
+    }
+
     #[test]
     fn civil_dates() {
         assert_eq!(super::civil_date(0.0), "1970-01-01");

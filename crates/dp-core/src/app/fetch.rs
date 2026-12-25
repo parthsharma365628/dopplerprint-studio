@@ -1,12 +1,18 @@
 //! Make sure the cache holds the ADS-B days a search needs: adsb.lol `globe_history_YYYY` release parts are
 //! downloaded (after asking), ingested with `adsb::ingest_day`, and the raw parts deleted.
 
-use anyhow::{Context, Result, bail};
+use std::io::Read;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail, ensure};
 
 use super::NeedsInput;
 use super::cache::{Cache, gb};
 use super::http::{self, Fetched};
+use super::trouble::disk_full;
 use super::ui::Ui;
+use super::watch::Stopped;
 use crate::adsb::{IngestOptions, ingest_day};
 
 /// docs/DATA.md: a ~3.5 GB day becomes a ~1.5 GB store.
@@ -167,6 +173,8 @@ pub fn ensure_days(cache: &Cache, dates: &[String], o: &FetchOptions, ui: &dyn U
         ))
         .into());
     }
+    let raw = days.iter().map(Day::bytes).max().unwrap_or(0);
+    cache.room((total as f64 * STORE_PER_RAW) as u64 + raw)?;
     let question = format!(
         "Download ADS-B for {list} from adsb.lol: {:.2} GB now, ~{:.1} GB kept in {} after processing?",
         gb(total),
@@ -187,17 +195,56 @@ pub fn ensure_days(cache: &Cache, dates: &[String], o: &FetchOptions, ui: &dyn U
     Ok(total)
 }
 
+fn go_on(ui: &dyn Ui) -> Result<()> {
+    if ui.stopped() { Err(Stopped.into()) } else { Ok(()) }
+}
+
+/// Notices that a download doesn't get on, which it is told of again and again while a lost connection is waited for.
+#[derive(Default)]
+struct Waits {
+    at: Option<(u64, Instant)>,
+    said: bool,
+}
+
+/// Shorter breaks aren't worth a word.
+const BREAK: Duration = Duration::from_secs(4);
+
+impl Waits {
+    fn seen(&mut self, done: u64, ui: &dyn Ui) {
+        let (at, since) = *self.at.get_or_insert((done, Instant::now()));
+        let lost = done == at && since.elapsed() >= BREAK;
+        if done != at {
+            self.at = Some((done, Instant::now()));
+        }
+        if lost != self.said && (lost || done != at) {
+            ui.info(if lost { http::LOST } else { http::BACK });
+            self.said = lost;
+        }
+    }
+}
+
 fn fetch_day(cache: &Cache, d: &Day, keep_raw: bool, ui: &dyn Ui) -> Result<()> {
     let dir = cache.raw().join(&d.tag);
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let n = d.parts.len();
     for (i, a) in d.parts.iter().enumerate() {
         let label = format!("flight data, {} part {}/{n}", d.date, i + 1);
-        http::download(&a.url, &dir.join(&a.name), Some(a.size), &mut |done, total| ui.progress(&label, done, total))?;
+        let mut waits = Waits::default();
+        http::download(&a.url, &dir.join(&a.name), Some(a.size), &mut |done, total| {
+            waits.seen(done, ui);
+            ui.progress(&label, done, total);
+            go_on(ui)
+        })?;
     }
     ui.info(&format!("Processing {} into the track store (about a minute, ~2.5 GB RAM)...", d.date));
     let opts = IngestOptions { typedb_dir: Some(cache.typedb()), ..IngestOptions::default() };
     let mf = ingest_day(&dir.join(&d.parts[0].name), &cache.store(), &opts)
+        .inspect_err(|e| {
+            // The size was right, so what is in there is damaged, and would be again the next time.
+            if !disk_full(e) {
+                let _ = crate::files::remove_dir_all(&dir);
+            }
+        })
         .with_context(|| format!("processing the {} archive", d.date))?;
     ui.info(&format!("  {}: {} aircraft, {} tracks", mf.date, mf.aircraft, mf.tracks));
     if mf.date != d.date {
@@ -209,14 +256,27 @@ fn fetch_day(cache: &Cache, d: &Day, keep_raw: bool, ui: &dyn Ui) -> Result<()> 
     Ok(())
 }
 
+/// Whether `path` starts like the JSON or gzip file it should be, and not like a web page.
+fn is_table(path: &Path) -> bool {
+    let mut head = [0; 2];
+    let read = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head));
+    read.is_ok() && (head == [0x1f, 0x8b] || head[0] == b'{')
+}
+
 /// tar1090-db type table and registry (~8 MB), fetched once.
 pub fn ensure_typedb(cache: &Cache, ui: &dyn Ui) -> Result<()> {
     let dir = cache.typedb();
     std::fs::create_dir_all(&dir)?;
     for (url, name) in [(TYPES_URL, "icao_aircraft_types.js"), (REGISTRY_URL, "aircraft.csv.gz")] {
-        if !dir.join(name).is_file() {
+        if !is_table(&dir.join(name)) {
             ui.info(&format!("Fetching aircraft type table {name} (tar1090-db)..."));
-            http::download(url, &dir.join(name), None, &mut |_, _| {})?;
+            let _ = std::fs::remove_file(dir.join(name));
+            let mut waits = Waits::default();
+            http::download(url, &dir.join(name), None, &mut |done, _| {
+                waits.seen(done, ui);
+                go_on(ui)
+            })?;
+            ensure!(is_table(&dir.join(name)), "{url} sent something else than the aircraft table; a network that asks to sign in does that");
         }
     }
     Ok(())

@@ -27,7 +27,7 @@ export const phone = (on) => post("/api/phone", { on });
 export const rerun = (id, form) => post(`${job(id)}/rerun`, form);
 /** Propeller planes about to pass a place: {area, planes: [{name, type_code, engine, in_s, distance_m, altitude_m}]}. */
 export const overhead = (near, ground_m, source) => post("/api/overhead", { near, ground_m, source });
-/** What a search would take: {days, windows, checkable, download_gb, disk_gb, used_gb, limit_gb, search_s: [without, with the chance check], device}. */
+/** What a search would take: {days, windows, checkable, download_gb, disk_gb, used_gb, limit_gb, free_gb?, search_s: [without, with the chance check], device}. */
 export const estimate = (form) => post("/api/estimate", form);
 // Tells the server which checks come from this page: a newer one replaces the one before.
 const PAGE = Math.random().toString(36).slice(2);
