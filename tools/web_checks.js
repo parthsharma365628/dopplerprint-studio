@@ -605,6 +605,17 @@ const CHECKS = {
     assert.ok(failed > 0); assert.deepEqual(p.problems, []);
   },
 
+  async "BUG-20261225-86 ground tiles are still asked for after a long failure"(b, base) {
+    let back = false, first = true;
+    const down = { status: 503, headers: { "Access-Control-Allow-Origin": "*" }, body: "" }, d = sample("one-pass");
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d) }, { outside: { "s3.amazonaws.com": () => { if (first || back) { first = false; return ground(0); } return down; } } });
+    await go(p, base, `job-${ID}`); await p.waitForFunction(() => globalThis.dopplerprint.map.torn.size > 0, null, { timeout: 30000 });
+    // As after many tries, with a short longest wait so that the check is quick.
+    await p.evaluate(() => { const { map } = globalThis.dopplerprint; map.asks = 30; map.slowest = 800; }); await sleep(6000);
+    assert.equal(await p.evaluate(() => globalThis.dopplerprint.map.landed), false); back = true;
+    await p.waitForFunction(() => globalThis.dopplerprint.map.landed, null, { timeout: 30000 }); assert.deepEqual(p.problems, []);
+  },
+
   async "BUG-20261225-61 loading older recordings keeps the filter, the words and the place in the list"(b, base) {
     const all = Array.from({ length: 250 }, (_, i) => ({ ...job(i % 2 ? "found" : "inconclusive"), id: `aaaaaaaaaaaa-${String(999 - i).padStart(6, "0")}`, file_name: `walk ${i}.wav`, outcome: i % 2 ? { status: "found", summary: { best: { lat: 40, lon: -83 } } } : { status: "inconclusive" } }));
     const p = await open(b, base, { "GET /api/jobs": (q) => { const last = new URL(q.url()).searchParams.get("before"), from = last ? all.findIndex((j) => j.id === last) + 1 : 0; return { jobs: all.slice(from, from + 100), total: 250 }; } });
