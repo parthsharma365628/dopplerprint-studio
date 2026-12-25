@@ -563,6 +563,15 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "Planes low over high ground are asked for with the height of the ground"(b, base) {
+    const sent = [], p = await open(b, base, { "POST /api/overhead": (q) => { sent.push(q.postDataJSON()); return { area: { label: "Denver", lat: 39.74, lon: -104.99 }, planes: [] }; } });
+    // A tile that is 1600 m high everywhere: 32768 + 1600 = 134 * 256 + 64.
+    const png = await p.evaluate(async () => { const c = new OffscreenCanvas(256, 256), g = c.getContext("2d"); g.fillStyle = "rgb(134,64,0)"; g.fillRect(0, 0, 256, 256); return [...new Uint8Array(await (await c.convertToBlob()).arrayBuffer())]; });
+    const tiles = []; await p.route("https://s3.amazonaws.com/**", (r) => { tiles.push(r.request().url()); return r.fulfill({ contentType: "image/png", headers: { "Access-Control-Allow-Origin": "*" }, body: Buffer.from(png) }); });
+    await go(p, base, "new"); await p.fill("#near", "Denver"); await p.click("#coming"); await p.waitForFunction(() => /Still looking/.test(document.querySelector("#coming-note").textContent));
+    assert.deepEqual(sent, [{ near: "Denver", ground_m: null }, { near: "Denver", ground_m: 1600 }]); assert.ok(tiles.some((t) => t.endsWith("/10/213/388.png")), tiles.join()); assert.deepEqual(p.problems, []);
+  },
+
   async "Older recordings can be loaded and searched"(b, base) {
     const one = (i) => ({ ...job("found"), id: `aaaaaaaaaaaa-${String(999 - i).padStart(6, "0")}`, file_name: `walk ${i}.wav`, outcome: { status: "found", summary: { best: { lat: 40 + i / 1000, lon: -83 } } } }), all = Array.from({ length: 250 }, (_, i) => one(i)), asked = [];
     const p = await open(b, base, { "GET /api/jobs": (q) => { const last = new URL(q.url()).searchParams.get("before"); asked.push(last); const from = last ? all.findIndex((j) => j.id === last) + 1 : 0; return { jobs: all.slice(from, from + 200), total: 250 }; } });
