@@ -35,16 +35,8 @@ if (-not $trace.passes) { throw "no curve was found in the example" }
 if (-not (Test-Path (Join-Path $App "data\jobs"))) { throw "data is not kept beside the app" }
 
 # The page itself, in the browser that comes with Windows.
-$edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-$dom = "$env:RUNNER_TEMP\page.html"
-$look = "--headless=new", "--no-first-run", "--enable-unsafe-swiftshader", "--window-size=1400,900", "--user-data-dir=`"$env:RUNNER_TEMP\edge`""
-$p = Start-Process $edge -ArgumentList ($look + "--virtual-time-budget=20000", "--dump-dom", "$url/#job-$($job.id)") -PassThru -RedirectStandardOutput $dom
-if (-not $p.WaitForExit(120000)) { $p | Stop-Process; throw "the browser did not finish" }
-$page = Get-Content $dom -Raw
-if ($page -notmatch 'id="engine"[^>]*>Engine [\d.]+ ready<') { throw "the page did not reach the engine" }
-if ($page -notmatch 'one-pass\.mp3') { throw "the page did not show the recording" }
-if ($page -notmatch 'maplibregl-canvas') { throw "the map was not drawn" }
-"The page shows the engine, the recording and the map."
+node "$PSScriptRoot\page.js" "$url/#job-$($job.id)" "one-pass.mp3" "$env:RUNNER_TEMP\page.png"
+if ($LASTEXITCODE) { throw "the page did not load" }
 
 # Starting it again must reuse the running copy.
 $second = "$env:RUNNER_TEMP\second.log"
