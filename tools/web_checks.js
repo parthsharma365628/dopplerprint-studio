@@ -345,7 +345,7 @@ const CHECKS = {
   async "BUG-07 playback starts normal on Locate, and Pause pauses"(b, base) {
     const p = await open(b, base);
     await go(p, base, "home");
-    await p.waitForSelector("#showing"); assert.match(await p.textContent("#showing"), /Sample playing/);
+    await p.waitForSelector("#showing"); assert.match(await p.textContent("#showing"), /Sample, not your recording/);
     await p.click('#hold:has-text("Pause")'); assert.equal(await p.getAttribute("#play", "aria-label"), "Play");
     await p.click('#hold:has-text("Play")'); assert.equal(await p.getAttribute("#mute", "aria-pressed"), "true", "the sample on the welcome page stays silent");
     await p.click('nav a:has-text("Locate")');
@@ -516,6 +516,24 @@ const CHECKS = {
     await go(p, base, "recordings"); assert.match(await p.textContent(".jobs"), /08\/09\/26, \d\d:\d\d/); assert.deepEqual(p.problems, []);
   },
 
+  async "BUG-20261225-116 to 118 odd years are asked about, and dates in engine text turn but file names don't"(b, base) {
+    const p = await open(b, base); await go(p, base, "new");
+    const days = await p.evaluate(async () => { const { readDay } = await import("./start.js"); return ["04/11/0099", "04/11/0999", "29/02/0000", "04/11/99", "04/11/1999", "29/02/2024"].map((x) => { const r = readDay(x); return r.iso ?? r.wrong; }); });
+    for (const d of days.slice(0, 3)) assert.match(d, /year as 26 or 2026/); assert.match(days[3], /04\/11\/2099 hasn't happened/); assert.deepEqual(days.slice(4), ["1999-11-04", "2024-02-29"]);
+    const turns = { "at 2026-11-04T09:15:25Z.": "at 04/11/26 09:15:25 UTC.", "2026-11-04T09:15:25.5-05:00": "04/11/26 09:15:25 -05:00", "2026-11-04-2026-11-05": "04/11/26 to 05/11/26", "for 2026-11-04, 2026-11-05": "for 04/11/26, 05/11/26", "2026-11-04 13:20:00 UTC": "04/11/26 13:20:00 UTC", "2026-11-04 from adsb.lol": "04/11/26 from adsb.lol", "On 2026-11-04.": "On 04/11/26.",
+      ...Object.fromEntries(["file 2026-11-04.wav", "Recorded 2026-11-04 09.15.wav", "D:\\data\\2026-11-04\\x", "2026-11-04/a03a42-1", "2026-13-45", "2026-02-30"].map((x) => [x, x])) };
+    assert.deepEqual(await p.evaluate(async (t) => { const { dayFirst } = await import("./when.js"); return t.map(dayFirst); }, Object.keys(turns)), Object.values(turns)); assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261225-119 the sample on the welcome page is labelled when motion is reduced, and so is its picture"(b, base) {
+    const p = await open(b, base, {}, { reducedMotion: "reduce" }); await go(p, base, "home");
+    await p.waitForFunction(() => globalThis.dopplerprint.map.pins.has("best")); assert.ok(await p.isVisible("#showing")); assert.match(await p.textContent("#showing"), /Sample, not your recording/);
+    assert.equal(await p.textContent("#hold"), "Play"); await p.click("#hold"); await p.waitForFunction(() => globalThis.dopplerprint.player.playing);
+    await go(p, base, "example-one-pass"); await p.waitForSelector("#hud:not([hidden])"); await p.click('[data-tool="save"]');
+    await p.evaluate(() => { const real = CanvasRenderingContext2D.prototype.fillText; globalThis.said = []; CanvasRenderingContext2D.prototype.fillText = function (...a) { globalThis.said.push(a[0]); return real.apply(this, a); }; });
+    await p.click("#save-picture"); await p.waitForFunction(() => globalThis.said.some((x) => /^Sample, not a recording of yours, One straight pass/.test(x))); assert.deepEqual(p.problems, []);
+  },
+
   async "Locate offers the time the file was saved"(b, base) {
     const p = await open(b, base);
     await go(p, base, "new");
@@ -615,7 +633,7 @@ const CHECKS = {
     await p.click("#rec"); await p.waitForFunction(() => document.querySelector("#rec-note").textContent === "0:03");
     // Looking at another page doesn't lose the recording.
     await p.click('nav a:has-text("My recordings")'); await sleep(500); await p.click('nav a:has-text("Locate")');
-    await p.click("#rec"); await p.waitForFunction(() => /^Recorded \d{2}-/.test(document.querySelector("#file-name").textContent));
+    await p.click("#rec"); await p.waitForFunction(() => /^Recorded \d{4}-\d\d-\d\d /.test(document.querySelector("#file-name").textContent));
     const seen = await p.evaluate(() => ({ start: document.querySelector("#start").value, tol: document.querySelector("#tol").value }));
     assert.equal(seen.tol, "10");
     await p.check("#spot-on"); await p.waitForFunction(() => /Known to about/.test(document.querySelector("#spot-note").textContent));
