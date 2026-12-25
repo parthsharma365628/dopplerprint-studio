@@ -45,7 +45,7 @@ older field in the last column.
 | `checks` | `[{name: "chance", passed, value, threshold, message}]` | `decoy.scores` against the best score |
 | `flights` | `{provider, source: "area" or "day", dates, downloaded, no_track}`, where the flights came from; `downloaded` is in bytes, `no_track` counts aircraft nearby that the archive has no track of | Unknown |
 | `flight_logs` | Names of aircraft added with `--flight-log` or "Your own flight log"; absent without any | None |
-| `claim` | `{fit: "consistent", "does_not_fit" or "cant_tell", place, distance_km, message}`, whether the recording fits "Check where someone says it was made" ([what it means](USAGE.md#claim)). The page shows anything but `cant_tell` only with status `found` | No place was claimed |
+| `claim` | `{fit: "consistent", "does_not_fit" or "cant_tell", place, bbox, distance_km, message}`, whether the recording fits "Check where someone says it was made" ([what it means](USAGE.md#claim)). `place` is a circle; `bbox` (west, south, east, north) is there only when a box was claimed, and then it is what counts. The page shows anything but `cant_tell` only with status `found` | No place was claimed |
 | `engine` | `standard` or `geodoppler`, the search that ran. Scores of the two can't be compared, and `geodoppler` has no `posterior` | `standard` |
 
 `alternatives` are other spots, never the best one.
