@@ -9,6 +9,8 @@ const EVERY = 15, LONGEST = 30 * 60; // seconds
 const SURE = 180;
 /** Start this long before the plane is nearest, to get its whole pass. */
 const LEAD = 75;
+/** And keep on for this long after it was nearest. */
+const AFTER = 60;
 /** Ground higher than this (m) changes which planes are low enough to hear. */
 const HIGH = 200;
 /** Answers lost in a row before it stops looking. */
@@ -19,43 +21,55 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 function line(p, left) {
   const who = [p.name || "A plane without a name", `${ENGINE[p.engine] || "aircraft"}${p.type_code ? ` (${p.type_code})` : ""}`].join(", ");
   const how = p.in_s > SURE ? "may pass" : "should pass";
+  if (left < 0) return [h("strong", {}, `Keep recording for another ${clock(left + AFTER)}. `), `${who}, was nearest just now, about ${metresText(p.distance_m)} away.`];
   return [h("strong", {}, left <= LEAD ? "Record now. " : `Get ready, record in ${clock(left - LEAD)}. `), `${who}, ${how} about ${metresText(p.distance_m)} away in ${clock(left)}.`];
 }
 
 /** The button and its list. `place()` gives what the form says about where, or null. */
 export function coming(place) {
   const say = h("small", { id: "coming-note", role: "status" }, "Looks for propeller planes and helicopters about to pass, so you know when to record. It tells adsb.lol your place to about 10 km."), list = h("ul", { id: "coming-list", className: "logs" });
-  let since = 0, asked = 0, planes = [], timer = null, near = null, ground = null, busy = false, source = LOL, heard = false, failed = 0;
+  let since = 0, turn = 0, asked = 0, planes = [], timer = null, near = null, ground = null, busy = false, source = LOL, heard = false, failed = 0;
   const stop = (why) => { clearInterval(timer); timer = null; planes = []; list.replaceChildren(); button.textContent = "Is a plane coming?"; say.textContent = why; };
+  const matters = () => ground > HIGH || ground < 0;
   const ask = async () => {
-    busy = true; asked = Date.now(); const mine = since;
+    busy = true; asked = Date.now(); const mine = turn;
+    // Its place may have been changed since the last answer.
+    const now = place();
+    if (now && now !== near) { near = now; ground = null; planes = []; }
     try {
       let got = await overhead(near, ground, source);
-      if (timer && mine === since && ground === null) {
-        ground = await heightAt(got.area.lat, got.area.lon).catch(() => 0);
-        if (ground > HIGH) await new Promise((go) => { setTimeout(go, 1100); }); // they allow one request a second
-        if (ground > HIGH && timer && mine === since) got = await overhead(near, ground, source);
+      if (timer && mine === turn && ground === null) {
+        ground = await heightAt(got.area.lat, got.area.lon).catch(() => null); // asked again next time
+        if (matters()) await new Promise((go) => { setTimeout(go, 1100); }); // they allow one request a second
+        if (matters() && timer && mine === turn) got = await overhead(near, ground, source);
       }
-      if (!timer || mine !== since) return;
+      if (!timer || mine !== turn) return;
       heard = true; failed = 0;
-      planes = got.planes.map((p) => ({ ...p, at: Date.now() + p.in_s * 1000 }));
-      say.textContent = planes.length ? "Planes can turn away, so this isn't certain." : `None in the next 5 minutes near ${got.area.label}. Still looking.`; credit();
+      const next = got.planes.map((p) => ({ ...p, at: Date.now() + p.in_s * 1000 }));
+      // The answer leaves out planes that are flying away, though they are still heard.
+      const past = planes.filter((p) => p.at < Date.now() && !next.some((n) => n.icao24 === p.icao24));
+      planes = [...past, ...next];
+      say.textContent = next.length ? `Near ${got.area.label}. Planes can turn away, so this isn't certain.` : `None in the next 5 minutes near ${got.area.label}. Still looking.`; credit();
     } catch (e) {
-      // One lost answer among many is no reason to stop.
-      if (timer && mine === since && (!heard || ++failed >= PATIENCE)) { stop(e.message); if (source === LOL && e.message.includes(LOL)) say.append(" ", other); }
+      if (!timer || mine !== turn) return;
+      // One lost answer is no reason to stop, but until the first one came the person should know.
+      if (++failed >= PATIENCE) stop(e.message); else if (heard) return; else say.textContent = `${e.message}. Trying again in ${EVERY} seconds.`;
+      if (e.message.includes(source)) say.append(" ", source === LOL ? toFi : toLol);
     }
-    finally { if (mine === since) busy = false; }
+    finally { if (mine === turn) busy = false; }
   };
   const credit = () => say.append(" Flights: ", h("a", { href: `https://${source}`, target: "_blank", rel: "noopener" }, source), ".");
   const start = (from) => {
-    source = from; since = Date.now(); heard = false; failed = 0; ground = null; button.textContent = "Stop looking"; say.textContent = `Asking ${source} which planes are flying now…`; busy = false;
+    source = from; since = Date.now(); turn++; heard = false; failed = 0; ground = null; button.textContent = "Stop looking"; say.textContent = `Asking ${source} which planes are flying now…`; busy = false;
     timer = setInterval(tick, 1000); ask();
   };
   // Its terms are the person's to accept.
-  const other = h("button", { type: "button", id: "coming-fi", onclick: () => { if (!timer) start(FI); } }, "Ask adsb.fi instead (for personal, non-commercial use only)");
+  const change = (to) => { if (timer) stop(""); near = place() || near; start(to); };
+  const toFi = h("button", { type: "button", id: "coming-fi", onclick: () => change(FI) }, "Ask adsb.fi instead (for personal, non-commercial use only)");
+  const toLol = h("button", { type: "button", id: "coming-lol", onclick: () => change(LOL) }, "Ask adsb.lol instead");
   const tick = () => {
     if (Date.now() - since > LONGEST * 1000) { stop("Stopped looking after half an hour. Press again to go on."); return; }
-    planes = planes.filter((p) => p.at > Date.now());
+    planes = planes.filter((p) => p.at + AFTER * 1000 > Date.now());
     list.replaceChildren(...planes.slice(0, 3).map((p) => h("li", {}, h("span", {}, line(p, (p.at - Date.now()) / 1000)))));
     // Not while another tab is in front: nobody would see it.
     if (!busy && !document.hidden && Date.now() - asked > EVERY * 1000) ask();

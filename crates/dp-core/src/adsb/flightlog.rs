@@ -8,7 +8,7 @@ use super::model::{NON_ICAO_BIT, enu_to_track_point, parse_icao};
 use super::trace::{Alt, parse_trace};
 use crate::app::when::parse_instant;
 use crate::dem::geoid_undulation;
-use crate::geo::radii_of_curvature;
+use crate::geo::{radii_of_curvature, wrap_lon};
 use crate::track::{EngineClass, Track};
 
 /// A longer silence than this splits the log: a straight line across it would be a guess.
@@ -16,14 +16,22 @@ const MAX_GAP_S: f64 = 60.0;
 /// Fixes closer in time than this are one.
 const MIN_STEP_S: f64 = 0.5;
 const FT: f64 = 0.3048;
-/// Moving faster and further than this between two fixes is a jump. Faster than any airliner with the wind.
-const JUMP_MPS: f64 = 450.0;
+/// Moving faster and further than this between two fixes is a jump. Faster than anything that a propeller
+/// could be mistaken for.
+const JUMP_MPS: f64 = 700.0;
 const JUMP_M: f64 = 1000.0;
+/// Bad fixes in a row that are left out, and how many runs back to look for where the aircraft was before them.
+const STRAYS: usize = 5;
+const LOOK_BACK: usize = 50;
+/// Going further than this and back again within two steps is not flying.
+const BACK_M: f64 = 2000.0;
 /// Heights outside this are typing or unit mistakes.
 const HEIGHTS_M: std::ops::RangeInclusive<f64> = -500.0..=20_000.0;
 /// Two aircraft this close all the time are one, logged twice.
 const SAME_M: f64 = 400.0;
 const SAME_FIXES: usize = 3;
+/// This far apart all the time, they are not one flight, whatever their address says.
+const ELSEWHERE_M: f64 = 2000.0;
 
 /// Height above sea level.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,33 +75,51 @@ pub fn read(bytes: &[u8], file: &str, nth: u32) -> Result<FlightLog> {
         .enumerate()
         .map(|(i, c)| track(c, icao24, format!("log-{:06x}-{nth}-{i}", icao24 & 0xff_ffff)))
         .collect();
-    ensure!(!tracks.is_empty(), "the positions in {file} are more than {MAX_GAP_S:.0} s apart, too few to follow the aircraft");
+    ensure!(!tracks.is_empty(), "the positions in {file} are more than {MAX_GAP_S:.0} s apart, or further than an aircraft could fly in the time, too few to follow it");
     Ok(FlightLog { name: name.unwrap_or(stem), icao24, tracks })
 }
 
-/// The short way round, for a log that crosses the 180° meridian.
-fn wrap_lon(d: f64) -> f64 {
-    (d + 180.0).rem_euclid(360.0) - 180.0
+/// How far apart, in metres.
+fn between(a: &Fix, b: &Fix) -> f64 {
+    let (m, n) = radii_of_curvature(a.lat);
+    let east = wrap_lon(b.lon - a.lon).to_radians() * n * a.lat.to_radians().cos();
+    east.hypot((b.lat - a.lat).to_radians() * m).hypot(b.alt_m - a.alt_m)
 }
 
 /// Too far apart for one aircraft in that time.
 fn jump(a: &Fix, b: &Fix) -> bool {
-    let (m, n) = radii_of_curvature(a.lat);
-    let east = wrap_lon(b.lon - a.lon).to_radians() * n * a.lat.to_radians().cos();
-    let d = east.hypot((b.lat - a.lat).to_radians() * m).hypot(b.alt_m - a.alt_m);
+    let d = between(a, b);
     d > JUMP_M && d > JUMP_MPS * (b.t - a.t)
 }
 
-/// Whether the fixes keep jumping, as they do when two aircraft are mixed; a few jumps are bad fixes.
+/// Whether the fixes keep jumping, or keep going there and back, as they do when two aircraft are mixed. A few are bad fixes.
 fn mixed(fixes: &[Fix]) -> bool {
-    fixes.windows(2).filter(|w| jump(&w[0], &w[1])).count() > (fixes.len() / 10).max(2)
+    let back = |w: &[Fix]| {
+        let least = between(&w[0], &w[1]).min(between(&w[1], &w[2]));
+        w[2].t - w[0].t <= 2.0 * MAX_GAP_S && least > BACK_M && between(&w[0], &w[2]) < 0.5 * least
+    };
+    let odd = fixes.windows(2).filter(|w| jump(&w[0], &w[1])).count().max(fixes.windows(3).filter(|w| back(w)).count());
+    odd > (fixes.len() / 10).max(2)
 }
 
-/// Takes out single bad fixes: far from both neighbours, which agree with each other.
+/// Takes out runs of up to `STRAYS` bad fixes: the ones left over when following the aircraft through as many fixes as
+/// possible without a jump. A longer run stays, as a track of its own.
 fn drop_strays(fixes: &mut Vec<Fix>) {
-    let stray = |w: &[Fix]| jump(&w[0], &w[1]) && jump(&w[1], &w[2]) && !jump(&w[0], &w[2]);
-    let bad: Vec<f64> = fixes.windows(3).filter(|w| stray(w)).map(|w| w[1].t).collect();
-    fixes.retain(|f| !bad.contains(&f.t));
+    let runs: Vec<&[Fix]> = fixes.chunk_by(|a, b| !jump(a, b)).collect();
+    // For each run: the most fixes on a way that ends with it, and the run before it on that way.
+    let mut ways: Vec<(usize, Option<usize>)> = Vec::with_capacity(runs.len());
+    for (i, r) in runs.iter().enumerate() {
+        let from = (i.saturating_sub(LOOK_BACK)..i).filter(|&k| !jump(&runs[k][runs[k].len() - 1], &r[0])).max_by_key(|&k| ways[k].0);
+        ways.push((r.len() + from.map_or(0, |k| ways[k].0), from));
+    }
+    let mut good = vec![false; runs.len()];
+    let mut at = (0..runs.len()).max_by_key(|&i| ways[i].0);
+    while let Some(i) = at {
+        good[i] = true;
+        at = ways[i].1;
+    }
+    let kept = runs.iter().zip(good).filter(|(r, good)| *good || r.len() > STRAYS).flat_map(|(r, _)| r.iter().copied()).collect();
+    *fixes = kept;
 }
 
 fn track(c: &[Fix], icao24: u32, id: String) -> Track {
@@ -224,7 +250,7 @@ fn table(bytes: &[u8]) -> Result<Parsed> {
     let unit = if metres { 1.0 } else { FT };
     let ellipsoid = ["geoaltitude", "geo_altitude", "alt_geom"].iter().any(|n| h.starts_with(n));
     let (who, icao) = (find(&["registration", "callsign", "flight"]), find(&["icao24", "icao", "hex"]));
-    let (mut name, mut address, mut fixes) = (None, None, Vec::new());
+    let (mut names, mut addresses, mut fixes) = (Vec::new(), Vec::new(), Vec::new());
     for row in r.records() {
         let row = row?;
         let num = |i: Option<usize>| row.get(i?)?.parse::<f64>().ok();
@@ -236,31 +262,65 @@ fn table(bytes: &[u8]) -> Result<Parsed> {
         let t = row.get(time).and_then(|s| s.parse::<f64>().ok().map(|t| if t > 1e11 { t / 1000.0 } else { t }).or_else(|| when(s)));
         let (Some((lat, lon)), Some(t), Some(a)) = (place, t, num(Some(alt))) else { continue };
         // An empty cell says nothing about who this is.
-        let this = icao.and_then(|i| parse_icao(row.get(i)?));
-        let called = who.and_then(|i| row.get(i)).filter(|s| !s.is_empty());
-        let other = this.is_some_and(|a| address.is_some_and(|b| a != b))
-            || (address.is_none() && called.is_some_and(|a| name.as_deref().is_some_and(|b| a != b)));
-        ensure!(!other, "the table holds more than one aircraft; give a file with only one");
-        address = address.or(this);
-        name = name.or_else(|| called.map(String::from));
+        note(&mut addresses, icao.and_then(|i| parse_icao(row.get(i)?)));
+        note(&mut names, who.and_then(|i| row.get(i)).filter(|s| !s.is_empty()).map(String::from));
         let below = if ellipsoid { geoid_undulation(lat, lon) } else { 0.0 };
         fixes.push(Fix { t, lat, lon, alt_m: a * unit - below });
     }
-    Ok((name, address, fixes))
+    // An address says who it is even when the call sign changes on the way.
+    let several = addresses.len() > 1 || (addresses.is_empty() && names.len() > 1);
+    ensure!(!several, "the table holds more than one aircraft; give a file with only one");
+    Ok((names.into_iter().next(), addresses.pop(), fixes))
+}
+
+/// Adds `v` to what was seen; more than two are not needed to know that there are several.
+fn note<T: PartialEq>(seen: &mut Vec<T>, v: Option<T>) {
+    if let Some(v) = v.filter(|v| seen.len() < 2 && !seen.contains(v)) {
+        seen.push(v);
+    }
 }
 
 /// Adds the logs' aircraft to `tracks` and drops the public copy of the same flight, which would count as a second
 /// aircraft that nobody heard. Says for each log whether it was in the air in `window`.
 pub fn merge(tracks: &mut Vec<Track>, logs: &[FlightLog], window: (f64, f64)) -> Vec<bool> {
     let mut flew = Vec::with_capacity(logs.len());
+    let mut own: Vec<Track> = Vec::new();
     for l in logs {
         let mine: Vec<&Track> = l.tracks.iter().filter(|t| t.t_end() >= window.0 && t.t_start() <= window.1).collect();
-        let copy = |t: &Track, m: &Track| t.icao24 == m.icao24 && t.t_end() >= m.t_start() && t.t_start() <= m.t_end();
-        tracks.retain(|t| !mine.iter().any(|m| copy(t, m) || same(t, m)));
+        let together = |t: &Track, m: &Track| t.t_end() >= m.t_start() && t.t_start() <= m.t_end();
+        // A public copy that was elsewhere at the time stays: the log's clock may be wrong.
+        tracks.retain(|t| !mine.iter().any(|m| same(t, m) || (t.icao24 == m.icao24 && together(t, m) && !elsewhere(t, m))));
         flew.push(!mine.is_empty());
-        tracks.extend(mine.into_iter().cloned());
+        // Of two logs of one flight, the second adds only the times the first lacks.
+        for m in mine {
+            let mut parts = vec![m.clone()];
+            for o in own.iter().filter(|o| together(o, m) && (o.icao24 == m.icao24 || same(o, m))) {
+                parts = parts.into_iter().flat_map(|p| without(p, o.t_start(), o.t_end())).collect();
+            }
+            own.extend(parts);
+        }
     }
+    tracks.append(&mut own);
     flew
+}
+
+/// What `t` holds before `from` and after `to`.
+fn without(t: Track, from: f64, to: f64) -> Vec<Track> {
+    let part = |tail: &str, keep: &dyn Fn(f64) -> bool| {
+        let points: Vec<_> = t.points.iter().filter(|p| keep(p.t)).copied().collect();
+        (points.len() >= 2).then(|| Track { id: format!("{}{tail}", t.id), points, ..t.clone() })
+    };
+    [part("a", &|s| s < from), part("b", &|s| s > to)].into_iter().flatten().collect()
+}
+
+/// How far apart two aircraft were at the times `b` has a fix and `a` was in the air.
+fn apart(a: &Track, b: &Track) -> Vec<f64> {
+    b.points.iter().filter_map(|p| a.state_at(p.t).map(|s| (s.pos - p.pos).norm())).collect()
+}
+
+fn elsewhere(a: &Track, b: &Track) -> bool {
+    let d = apart(a, b);
+    d.len() >= SAME_FIXES && d.iter().all(|&d| d > ELSEWHERE_M)
 }
 
 fn same(a: &Track, b: &Track) -> bool {
@@ -341,6 +401,22 @@ mod tests {
         let one_bad = table("", &|i| format!("{},-83.2,2000", if i == 9 { 41.5 } else { 40.5 }));
         let l = read(one_bad.as_bytes(), "a.csv", 0).unwrap();
         assert_eq!((l.tracks.len(), l.tracks[0].points.len()), (1, 19), "one bad fix is left out");
+        let left = |bad: &[usize]| {
+            let t = table("", &|i| format!("{},-83.2,2000", if bad.contains(&i) { 41.5 } else { 40.5 }));
+            read(t.as_bytes(), "a.csv", 0).unwrap().tracks.iter().map(|t| t.points.len()).collect::<Vec<_>>()
+        };
+        assert_eq!(left(&[9, 10]), [18], "two bad fixes in a row");
+        assert_eq!(left(&[0, 1]), [18], "at the start");
+        let around = (0..40).fold("time,lat,lon,alt_ft\n".to_string(), |s, i| format!("{s}{},{},-83.2,2000\n", T + i as f64, if i == 9 || i == 11 { 41.5 } else { 40.5 }));
+        assert_eq!(read(around.as_bytes(), "a.csv", 0).unwrap().tracks[0].points.len(), 38, "the good fix between two bad ones stays");
+        let slow = (0..20).fold("time,lat,lon,alt_ft\n".to_string(), |s, i| format!("{s}{},{},-83.2,2000\n", T + i as f64 * 30.0, 40.5 + (i % 2) as f64 * 0.1));
+        assert!(read(slow.as_bytes(), "a.csv", 0).unwrap_err().to_string().contains("more than one aircraft"), "11 km apart, in turn every 30 s");
+        let fast = table("", &|i| format!("{},-83.2,30000", 40.5 + i as f64 * 0.0045));
+        assert_eq!(read(fast.as_bytes(), "a.csv", 0).unwrap().tracks[0].points.len(), 20, "500 m/s is a fast aircraft, not two");
+        let renamed = table(",icao24,callsign", &|i| format!("{},-83.2,2000,a00001,{}", 40.5 + i as f64 * 0.0005, if i < 9 { "AB1" } else { "AB2" }));
+        assert!(read(renamed.as_bytes(), "a.csv", 0).is_ok(), "one address, two call signs");
+        let late = table(",icao24,callsign", &|i| format!("{},-83.2,2000,{},{}", 40.5 + i as f64 * 0.0005, if i < 12 { "" } else { "a00001" }, if i < 9 { "AB1" } else { "AB2" }));
+        assert!(read(late.as_bytes(), "a.csv", 0).is_ok(), "also when the address comes later");
         let high = table("", &|i| format!("40.5,-83.2,{}", if i == 9 { 2e9 } else { 2000.0 }));
         assert_eq!(read(high.as_bytes(), "a.csv", 0).unwrap().tracks[0].points.len(), 19);
     }
@@ -375,5 +451,17 @@ mod tests {
         merge(&mut both, &[part(0, 0), part(200, 1)], (T, T + 900.0));
         assert_eq!(both.len(), 2, "two logs of one aircraft at different times are both kept");
         assert_ne!(both[0].id, both[1].id);
+        let mut both = Vec::new();
+        merge(&mut both, &[part(0, 0), part(5, 1)], (T, T + 900.0));
+        let times: Vec<Vec<f64>> = both.iter().map(|t| t.points.iter().map(|p| (p.t - T) / 2.0).collect()).collect();
+        assert_eq!(times, [(0..10).map(f64::from).collect::<Vec<_>>(), (10..15).map(f64::from).collect()], "the second adds what the first lacks");
+        assert_ne!(both[0].id, both[1].id);
+        // The public copy of the same aircraft, far from where a log with a wrong clock puts it.
+        let mut public = part(0, 0).tracks;
+        for q in &mut public[0].points {
+            q.pos.x += 30_000.0;
+        }
+        merge(&mut public, &[part(0, 1)], (T, T + 900.0));
+        assert_eq!(public.len(), 2);
     }
 }
