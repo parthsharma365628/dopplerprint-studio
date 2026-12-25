@@ -8,6 +8,10 @@ const assert = require("node:assert/strict");
 
 const [, , U, WAV, SHOTS] = process.argv;
 
+/** Types a start time the way a person would: the date day first, then the time. */
+const setStart = async (p, iso) => { await p.fill("#day", iso.replace(/^..(..)-(..)-(..).*/, "$3/$2/$1")); await p.fill("#clock", iso.slice(11)); };
+const startOf = (p) => p.evaluate(() => document.querySelector("#start").value);
+
 (async () => {
   const b = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"] });
   const p = await b.newPage({ viewport: { width: 1440, height: 900 }, timezoneId: "America/New_York" });
@@ -30,7 +34,7 @@ const [, , U, WAV, SHOTS] = process.argv;
   await p.setInputFiles("#file", WAV);
   await p.fill("#near", "40.4246, -83.2120");
   await p.selectOption("#radius", "5");
-  await p.fill("#start", "2026-09-08T09:23:30");
+  await setStart(p, "2026-09-08T09:23:30");
   await p.selectOption("#tol", "60");
   await p.selectOption("#days", "3");
   await p.waitForFunction(() => /3 searches over 3 days/.test(document.querySelector("#scope-text").textContent));
@@ -44,7 +48,7 @@ const [, , U, WAV, SHOTS] = process.argv;
   const log = ["time,latitude,longitude,altitude_m,registration", ...Array.from({ length: 60 }, (_, i) => `2026-09-08T13:${23 + Math.floor(i / 6)}:${String((i % 6) * 10).padStart(2, "0")}Z,${40.3 + i * 0.005},-83.05,900,MINE`)].join("\n");
   await p.setInputFiles("#log", { name: "mine.csv", mimeType: "text/csv", buffer: Buffer.from(log) });
   await p.waitForSelector("#logs li");
-  assert.match(await p.innerText("#logs"), /MINE, 2026-09-08 13:23 to 13:32 UTC, 60 positions/);
+  assert.match(await p.innerText("#logs"), /MINE, 08\/09\/26 13:23 to 13:32 UTC, 60 positions/);
   await p.click("#submit");
   await p.waitForSelector(".steps", { timeout: 15000 });
   await p.waitForTimeout(1200);
@@ -84,8 +88,8 @@ const [, , U, WAV, SHOTS] = process.argv;
   await p.click("text=Change details and run again");
   await p.waitForTimeout(1000);
   await p.uncheck("#keep-curves");
-  assert.equal(await p.inputValue("#start"), "2026-09-08T09:23:30");
-  await p.fill("#start", "2026-09-08T10:23:30");
+  assert.equal(await startOf(p), "2026-09-08T09:23:30");
+  await setStart(p, "2026-09-08T10:23:30");
   await p.click("#submit");
   await p.waitForSelector('h1:has-text("Can\'t tell")', { timeout: 180000 });
   await p.waitForTimeout(1500);
@@ -97,7 +101,7 @@ const [, , U, WAV, SHOTS] = process.argv;
 
   await p.click("text=Change details and run again");
   await p.waitForTimeout(800);
-  await p.fill("#start", "");
+  await setStart(p, "");
   await p.click("#submit");
   await p.waitForSelector("fieldset.need", { timeout: 30000 });
   await p.waitForTimeout(800);

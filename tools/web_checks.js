@@ -59,6 +59,10 @@ const moved = (d, east) => { const walk = (x, k) => (Array.isArray(x) ? (k === "
 const files = (d) => ({ [`GET /api/jobs/${ID}/files/json`]: d.result, [`GET /api/jobs/${ID}/files/geojson`]: d.geojson, [`GET /api/jobs/${ID}/files/spectrogram`]: d.spectrogram });
 const go = async (p, base, hash) => { await p.goto(`${base}#${hash}`); await p.waitForFunction(() => document.querySelector("#engine").textContent && !document.querySelector("#panel .quiet")); };
 
+/** Types a start time the way a person would: the date day first, then the time. */
+const setStart = async (p, iso) => { await p.fill("#day", iso.replace(/^..(..)-(..)-(..).*/, "$3/$2/$1")); await p.fill("#clock", iso.slice(11)); };
+const startOf = (p) => p.evaluate(() => document.querySelector("#start").value);
+
 const CHECKS = {
   async "BUG-01 Locate opens again after a job was submitted"(b, base) {
     const p = await open(b, base, { "POST /api/jobs": { status: 202, json: job("inconclusive", { files: {} }) }, [`GET /api/jobs/${ID}`]: job("inconclusive", { files: {} }) });
@@ -132,10 +136,10 @@ const CHECKS = {
     const p = await open(b, base, { [`GET /api/jobs/${ID}`]: blank });
     await go(p, base, "new");
     const zone = await p.inputValue("#tz");
-    await p.fill("#start", "2026-01-02T03:04:05"); await p.selectOption("#tol", "3600"); await p.selectOption("#tz", { index: 3 });
+    await setStart(p, "2026-01-02T03:04:05"); await p.selectOption("#tol", "3600"); await p.selectOption("#tz", { index: 3 });
     await p.evaluate((h) => { location.hash = h; }, `again-${ID}`);
     await p.waitForFunction(() => /walk/.test(document.querySelector("#file-name")?.textContent));
-    assert.deepEqual([await p.inputValue("#start"), await p.inputValue("#tol"), await p.inputValue("#tz")], ["", "120", zone]);
+    assert.deepEqual([await startOf(p), await p.inputValue("#tol"), await p.inputValue("#tz")], ["", "120", zone]);
     assert.deepEqual([await p.isVisible("#rec"), await p.isVisible("#coming")], [false, false], "this recording is already made");
     await p.setInputFiles("#file", { name: "other.mp3", mimeType: "audio/mpeg", buffer: mp3 }); assert.ok(await p.isVisible("#rec")); assert.deepEqual(p.problems, []);
   },
@@ -159,12 +163,12 @@ const CHECKS = {
       "POST /api/estimate": (q) => { const f = q.postDataJSON(); asked.push(f); const any = f.tolerance_s === 43200, n = (f.days || 1) * (any ? 24 : 1); return { days: f.days || 1, windows: n, checkable: !any, download_gb: 0.4 * f.days, disk_gb: f.days, used_gb: 2, limit_gb: 20, search_s: [60 * n, any ? 60 * n : 600 * n], device: "cpu" }; } });
     await go(p, base, "new");
     await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 });
-    await p.fill("#start", "2026-10-30T09:24"); await p.selectOption("#tz", { index: 0 });
+    await setStart(p, "2026-10-30T09:24"); await p.selectOption("#tz", { index: 0 });
     await sleep(600); assert.equal(asked.length, 0, "an ordinary search asks nothing"); assert.ok(!(await p.isVisible("#scope")));
     await p.selectOption("#days", "7");
     await p.waitForFunction(() => /downloads about/.test(document.querySelector("#scope-text").textContent));
     assert.match(await p.textContent("#scope-text"), /7 searches over 7 days.*2\.8 GB.*7\.0 GB of disk space.*7 minutes.*70 minutes/);
-    assert.match(await p.textContent("#start-hint"), /around 09:24 on each day from 2026-10-30 to 2026-11-05.*clocks change/);
+    assert.match(await p.textContent("#start-hint"), /around 09:24 on each day from 30\/10\/26 to 05\/11\/26.*clocks change/);
     assert.match(await p.textContent("#scope-luck"), /covers every day at once/); assert.ok(!(await p.isVisible("#disk")));
     const n = asked.length; await p.locator("#near").pressSequentially("Marion"); await sleep(600); assert.equal(asked.length, n, "a half-typed place is not looked up"); await p.locator("#near").blur();
     await p.selectOption("#days", "31"); await p.selectOption("#tol", "43200");
@@ -197,10 +201,10 @@ const CHECKS = {
 
     let p = await page("inconclusive", { status: "inconclusive", location: null, posterior: null, confidence: null, rejected: { lat: at.lat, lon: at.lon, score: 142 }, reasons: [{ code: "other_time", message: "a flight at another time fits as well" }] });
     assert.match(await p.textContent("h1"), /Can't tell/); assert.deepEqual(await p.$$eval("#possible-tabs strong", (e) => e.map((x) => x.textContent)), [plane.registration, "N222ZZ"]);
-    assert.match(await p.textContent("#possible"), /not confirmed/); assert.match(await p.textContent("#days"), /7 searches.*missing for 2026-09-09/s);
+    assert.match(await p.textContent("#possible"), /not confirmed/); assert.match(await p.textContent("#days"), /7 searches.*missing for 09\/09\/26/s);
     await p.waitForSelector(".pin-guess"); assert.ok(Math.abs(await mic(p) - at.lon) < 1e-6);
     await p.focus("#possible-tab-1"); await p.keyboard.press("ArrowRight"); await p.waitForFunction(() => /If it was N222ZZ/.test(document.querySelector("#possible").textContent));
-    assert.match(await p.textContent("#possible"), /2026-09-10 13:20:00 UTC.*3\.0 below the best/s); assert.ok(Math.abs(await mic(p) - at.lon - 0.05) < 1e-6);
+    assert.match(await p.textContent("#possible"), /10\/09\/26 13:20:00 UTC.*3\.0 below the best/s); assert.ok(Math.abs(await mic(p) - at.lon - 0.05) < 1e-6);
     assert.equal(await p.evaluate(() => document.activeElement.id), "possible-tab-2"); assert.equal(await p.$(".pin-best"), null); assert.doesNotMatch(await p.textContent("#panel"), /Recorded near|Confidence:/);
     assert.deepEqual(p.problems, []); if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/possible.png` }); await p.close();
 
@@ -263,7 +267,7 @@ const CHECKS = {
     const put = (name) => p.setInputFiles("#log", { name, mimeType: "text/plain", buffer: Buffer.from("x") });
     await put("mine.gpx");
     await p.waitForFunction(() => document.querySelectorAll("#logs li").length === 2);
-    assert.match(await p.innerText("#logs"), /N1<i>, 2026-09-08 13:15 to 13:45 UTC, 1,800 positions/);
+    assert.match(await p.innerText("#logs"), /N1<i>, 08\/09\/26 13:15 to 13:45 UTC, 1,800 positions/);
     await put("bad.gpx");
     await p.waitForFunction(() => /no times/.test(document.querySelector("#log-hint").textContent));
     assert.match(await p.innerText("#log-hint"), /bad\.gpx: .*<b>no times/);
@@ -498,12 +502,26 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "Dates are day first everywhere, whatever the browser's language"(b, base) {
+    let sent; const p = await open(b, base, { "POST /api/jobs": (q) => { sent = JSON.parse(decodeURIComponent(q.headers()["x-locate"])); return { status: 202, json: job("found") }; }, [`GET /api/jobs/${ID}`]: job("found"), "GET /api/jobs": { jobs: [job("found")], total: 1 }, ...files(sample("one-pass")) }, { locale: "en-US" });
+    await go(p, base, "new"); await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    const read = await p.evaluate(async () => { const { readDay } = await import("./start.js"); return ["4/11/26", "04.11.2026", "041126", "2026-11-04", "11/23/26", "31/02/26", "soon", ""].map((x) => { const r = readDay(x); return r.iso ?? r.wrong; }); });
+    assert.deepEqual(read.slice(0, 4), Array(4).fill("2026-11-04")); assert.match(read[4], /no month 23.*day comes first/); assert.match(read[5], /doesn't exist/); assert.match(read[6], /dd\/mm\/yy/); assert.equal(read[7], "");
+    await p.fill("#day", "4/11/26"); await p.locator("#day").blur(); assert.equal(await p.inputValue("#day"), "04/11/26"); assert.match(await p.textContent("#start-hint"), /Fill in the time/);
+    await p.click("#submit"); assert.match(await p.textContent("#form-error"), /Fill in the time/); assert.equal(sent, undefined);
+    await p.selectOption("#tol", "43200"); assert.ok(await p.isDisabled("#clock")); assert.match(await p.textContent("#start-hint"), /every hour of 04\/11\/26/); await p.selectOption("#tol", "60");
+    await p.fill("#clock", "09:15:25"); await p.selectOption("#tz", "America/New_York"); assert.match(await p.textContent("#start-hint"), /That is 04\/11\/26 14:15:25 UTC/);
+    await p.click("#submit"); await p.waitForSelector('h1:has-text("Recorded near")'); assert.equal(sent.start, "2026-11-04T09:15:25-05:00");
+    assert.match(await p.textContent("#panel"), /08\/09\/26 13:/); assert.doesNotMatch(await p.textContent("#panel"), /20\d\d-\d\d-\d\d/);
+    await go(p, base, "recordings"); assert.match(await p.textContent(".jobs"), /08\/09\/26, \d\d:\d\d/); assert.deepEqual(p.problems, []);
+  },
+
   async "Locate offers the time the file was saved"(b, base) {
     const p = await open(b, base);
     await go(p, base, "new");
     await p.evaluate((x) => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob(x), (c) => c.charCodeAt(0))], "walk.mp3", { type: "audio/mpeg", lastModified: Date.UTC(2026, 8, 8, 13, 25, 20) })); const f = document.querySelector("#file"); f.files = d.files; f.dispatchEvent(new Event("change", { bubbles: true })); }, mp3.toString("base64"));
     await p.click("#use-saved");
-    assert.match(await p.inputValue("#start"), /^2026-09-08T09:23:(19|20)$/);
+    assert.match(await startOf(p), /^2026-09-08T09:23:(19|20)$/);
   },
 
   async "My recordings: located ones are on the map, and the list can be searched"(b, base) {
@@ -574,7 +592,7 @@ const CHECKS = {
     await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 });
     await p.check("#part-on"); await p.click("#submit");
     assert.match(await p.textContent("#form-error"), /start time of the whole recording/);
-    await p.fill("#start", "2026-09-08T09:23:20"); await p.selectOption("#tz", "America/New_York");
+    await setStart(p, "2026-09-08T09:23:20"); await p.selectOption("#tz", "America/New_York");
     // Drag the left edge from 0:06 to 0:30 of the 2:00.
     const c = await (await p.$("#spectrum")).boundingBox(), X = (t) => c.x + 58 + t / 120 * (c.width - 58);
     await p.mouse.move(X(6), c.y + 60); await p.mouse.down(); await p.mouse.move(X(20), c.y + 60); await p.mouse.move(X(30), c.y + 60); await p.mouse.up();
@@ -597,7 +615,7 @@ const CHECKS = {
     await p.click("#rec"); await p.waitForFunction(() => document.querySelector("#rec-note").textContent === "0:03");
     // Looking at another page doesn't lose the recording.
     await p.click('nav a:has-text("My recordings")'); await sleep(500); await p.click('nav a:has-text("Locate")');
-    await p.click("#rec"); await p.waitForFunction(() => /^Recorded \d{4}/.test(document.querySelector("#file-name").textContent));
+    await p.click("#rec"); await p.waitForFunction(() => /^Recorded \d{2}-/.test(document.querySelector("#file-name").textContent));
     const seen = await p.evaluate(() => ({ start: document.querySelector("#start").value, tol: document.querySelector("#tol").value }));
     assert.equal(seen.tol, "10");
     await p.check("#spot-on"); await p.waitForFunction(() => /Known to about/.test(document.querySelector("#spot-note").textContent));

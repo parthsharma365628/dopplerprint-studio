@@ -1,8 +1,9 @@
 // "My recordings": a list you can search and narrow down, with every located one on the map.
 import { h } from "./dom.js";
 import { STATUS } from "./explain.js";
+import { stamp } from "./when.js";
 
-const when = (s) => new Date(s * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+const when = (s) => stamp(s * 1000);
 export const statusOf = (j) => j.outcome?.status || j.state;
 /** Where a located recording was made. Anything else has no place on the map. */
 export const spotOf = (j) => (statusOf(j) === "found" && j.outcome.summary?.best ? [j.outcome.summary.best.lon, j.outcome.summary.best.lat] : null);

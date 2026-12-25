@@ -33,7 +33,7 @@ async function record(tick) {
     return { stop: async (keep = true) => {
       if (rec.state !== "inactive") rec.stop();
       await ended; clearInterval(timer); off();
-      const start = new Date(from), name = `Recorded ${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} ${pad(start.getHours())}.${pad(start.getMinutes())}.wav`;
+      const start = new Date(from), name = `Recorded ${pad(start.getDate())}-${pad(start.getMonth() + 1)}-${pad(start.getFullYear() % 100)} ${pad(start.getHours())}.${pad(start.getMinutes())}.wav`;
       return keep ? { start, file: await cut(new File(parts, name, { type: rec.mimeType, lastModified: Date.now() }), 0, Infinity, name) } : null;
     } };
   }

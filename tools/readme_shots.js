@@ -10,6 +10,9 @@ const wait = (p, s) => p.waitForTimeout(s * 1000);
 const seek = (p, t) => p.$eval("#scrub", (e, v) => { e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); }, t);
 const example = async (p, id, view, t) => { await p.goto(`${U}#example-${id}`); await wait(p, 6); await p.click(`[data-view="${view}"]`); if (t) await seek(p, t); };
 
+/** Types a start time the way a person would: the date day first, then the time. */
+const setStart = async (p, iso) => { await p.fill("#day", iso.replace(/^..(..)-(..)-(..).*/, "$3/$2/$1")); await p.fill("#clock", iso.slice(11)); };
+
 const SHOTS = {
   "result-3d": async (p) => { await example(p, "two-passes", "3d", 62); },
   "from-the-microphone": async (p) => { await example(p, "two-passes", "3d", 60); await p.click('[data-cam="listen"]'); },
@@ -19,7 +22,7 @@ const SHOTS = {
   "locate": async (p) => {
     await p.goto(`${U}#new`); await p.waitForSelector("#start"); await wait(p, 2);
     await p.setInputFiles("#file", path.join(ROOT, "crates/dp-serve/src/web/samples/two-passes.mp3"));
-    await p.fill("#near", "40.503, -83.201"); await p.selectOption("#radius", "5"); await p.fill("#start", "2026-09-08T09:15:25"); await p.selectOption("#tol", "60");
+    await p.fill("#near", "40.503, -83.201"); await p.selectOption("#radius", "5"); await setStart(p, "2026-09-08T09:15:25"); await p.selectOption("#tol", "60");
     await p.evaluate(() => { document.activeElement.blur(); document.querySelector("#panel").scrollTop = 0; });
   },
 };

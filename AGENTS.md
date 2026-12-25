@@ -57,6 +57,7 @@ an example among downloaded flights. On Windows, rename and remove files through
 - Keep computation in `dp-core`. The server and web app only display it. The one exception is `web/flight.js`, which
   redraws the flyover and "Try a spot" from results the engine already produced. `web/scene.js` only draws what it is given.
 - Show lengths, heights and speeds in the site through the helpers in `explain.js`, so the units setting applies.
+- Dates in the site are day first, dd/mm/yy: `dayFirst` and `stamp` in `when.js`, never a native date field. The owner asked for it.
 - In the site, only status `found` may look like an answer. Put engine text on the page as text nodes, never HTML.
 - Every HTTP endpoint must be used by the site and listed in `docs/WEB.md`. `tools/web_e2e.js` checks this.
 - `array` stops at simulated passes. Real recordings, a capture app or a network need the owner's go-ahead (FEAT-20261225-07).

@@ -2,7 +2,7 @@
 import { h, $ } from "./dom.js";
 import { estimate } from "./api.js";
 import { secondsText } from "./explain.js";
-import { toIso } from "./when.js";
+import { toIso, dayFirst } from "./when.js";
 
 /** "Give or take" for any time of day: half a day either side of noon. */
 export const ANY_TIME = 43200;
@@ -35,7 +35,7 @@ export class Scope {
   text(value, zone, tolerance) {
     if (!value || (this.days === 1 && tolerance !== ANY_TIME)) return "";
     const day = value.slice(0, 10), last = plus(day, this.days - 1), offset = (d) => toIso(`${d}T12:00:00`, zone).slice(19);
-    return `Searches ${tolerance === ANY_TIME ? "every hour" : `around ${value.slice(11, 16)}`} ${this.days > 1 ? `on each day from ${day} to ${last}` : `of ${day}`}, in the time zone above.${offset(day) !== offset(last) ? " The clocks change in between, and the whole search uses the time of the first day, so choose a “give or take” of at least 1 hour." : ""}`;
+    return dayFirst(`Searches ${tolerance === ANY_TIME ? "every hour" : `around ${value.slice(11, 16)}`} ${this.days > 1 ? `on each day from ${day} to ${last}` : `of ${day}`}, in the time zone above.${offset(day) !== offset(last) ? " The clocks change in between, and the whole search uses the time of the first day, so choose a “give or take” of at least 1 hour." : ""}`);
   }
 
   /** Asks the engine what the search takes. Never while a place is being typed: a name is looked up on the internet. */
@@ -54,7 +54,7 @@ export class Scope {
   }
 
   show(e) {
-    if (e.error) { $("scope-text").textContent = e.error; this.needs = null; return; }
+    if (e.error) { $("scope-text").textContent = dayFirst(e.error); this.needs = null; return; }
     const [alone, checked] = e.search_s, gpu = /^cuda/.test(e.device);
     $("scope-text").textContent = `This makes ${e.windows.toLocaleString()} search${e.windows === 1 ? "" : "es"} over ${e.days} day${e.days === 1 ? "" : "s"}. `
       + (e.download_gb > 0 ? `It downloads about ${gigabytes(e.download_gb)} of flight data and needs up to ${gigabytes(e.disk_gb)} of disk space. ` : "The flight data is already on this computer. ")

@@ -17,7 +17,7 @@ import { still as picture, film, canFilm } from "./picture.js";
 import { comparison } from "./compare.js";
 import { cut } from "./trim.js";
 import { spots } from "./record.js";
-import { later } from "./when.js";
+import { later, dayFirst } from "./when.js";
 import { prefs, applyTheme } from "./prefs.js";
 import { STAGES, coordText, metresText, heightText, sentence } from "./explain.js";
 
@@ -568,7 +568,7 @@ player.addEventListener("state", () => { if (!filming) return; if (player.playin
 /** What a saved picture says under the map. */
 const words = () => ({
   title: cur?.possible ? `Possible, not confirmed: ${coordText(cur.mic[1], cur.mic[0])}` : cur?.mic ? `Recorded near ${coordText(cur.mic[1], cur.mic[0])}` : cur?.result ? "Can't tell where this was recorded" : "Dopplerprint",
-  line: [cur?.title, cur?.result?.confidence && `confidence ${cur.result.confidence.level}`, cur?.result?.clock?.start_utc].filter(Boolean).join(", "), note: $("callout").textContent,
+  line: [cur?.title, cur?.result?.confidence && `confidence ${cur.result.confidence.level}`, dayFirst(cur?.result?.clock?.start_utc)].filter(Boolean).join(", "), note: $("callout").textContent,
 });
 $("wide").onclick = () => {
   const on = document.body.classList.toggle("wide");

@@ -72,7 +72,7 @@ const fc = DATA.fc, feats = fc.features;
 const byKind = k => feats.filter(f => f.properties.kind === k);
 const cells = byKind("cell"), cands = byKind("candidate"), tracks = byKind("track"), events = byKind("event");
 const run = fc.run || {};
-document.getElementById("runinfo").textContent = [run.audio, run.date_utc, run.note, run.version && "v" + run.version]
+document.getElementById("runinfo").textContent = [run.audio, (run.date_utc || "").replace(/^\d{2}(\d{2})-(\d{2})-(\d{2})/, "$3/$2/$1"), run.note, run.version && "v" + run.version]
   .filter(Boolean).join(" · ");
 
 const map = L.map("map", { preferCanvas: true });
