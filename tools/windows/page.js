@@ -7,10 +7,10 @@ const [url, name, shot] = process.argv.slice(2);
   p.on("pageerror", (e) => wrong.push(e.message));
   await p.goto(url);
   try {
-    await p.waitForFunction((n) => /^Engine .* ready$/.test(document.querySelector("#engine").textContent) && document.querySelector("#panel").innerText.includes(n) && document.querySelector(".maplibregl-canvas"), name, { timeout: 60000 });
+    await p.waitForFunction((n) => /^Engine .* ready$/.test(document.querySelector("#engine")?.textContent) && document.querySelector("#panel")?.innerText.includes(n) && document.querySelector(".maplibregl-canvas"), name, { timeout: 60000 });
   } finally {
     await p.screenshot({ path: shot }).catch(() => {});
-    console.log((await p.innerText("#panel")).slice(0, 600));
+    console.log((await p.innerText("#panel", { timeout: 5000 }).catch(() => "The page has no panel.")).slice(0, 600));
   }
   if (wrong.length) throw new Error(`the page reported: ${wrong.join("; ")}`);
   console.log("The page shows the engine, the recording and the map.");

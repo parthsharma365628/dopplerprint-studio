@@ -32,6 +32,8 @@ const [, , U, WAV, SHOTS] = process.argv;
   await p.selectOption("#radius", "5");
   await p.fill("#start", "2026-09-08T09:23:30");
   await p.selectOption("#tol", "60");
+  await p.click("text=Check where someone says it was made");
+  await p.fill("#claim", "40.4126, -83.2010");
   await p.click("#coming");
   await p.waitForFunction(() => /downloads turned off/.test(document.querySelector("#coming-note").textContent));
   // A log of some other flight that hour, far enough away not to matter.
@@ -49,6 +51,7 @@ const [, , U, WAV, SHOTS] = process.argv;
   await shot("e-found");
   const at = (await p.textContent(".coords")).split(",").map(Number);
   assert.ok(Math.hypot(at[0] - 40.4126, at[1] + 83.201) < 0.003, `found ${at}`);
+  assert.match(await p.textContent("#claim-result h2"), /place fits/);
   const files = await p.$$eval(".links a", (a) => Promise.all(a.map(async (x) => [x.textContent, (await fetch(x.href)).status])));
   for (const [name, status] of files) assert.equal(status, 200, name);
   assert.equal(files.length, 5, String(files));
