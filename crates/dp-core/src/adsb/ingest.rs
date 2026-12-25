@@ -205,6 +205,8 @@ pub fn ingest_day(archive: &Path, out: &Path, opts: &IngestOptions) -> anyhow::R
     mf.elapsed_s = started.elapsed().as_secs_f64();
     std::fs::write(stage.join("manifest.json"), serde_json::to_vec_pretty(&mf)?)?;
 
+    // Otherwise a power cut soon after can leave blank files under the final name.
+    crate::files::sync_all(&stage)?;
     let final_dir = day_dir(out, &mf.date);
     if final_dir.exists() {
         crate::files::remove_dir_all(&final_dir)?;

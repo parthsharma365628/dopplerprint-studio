@@ -53,7 +53,7 @@ impl Cache {
     }
 
     pub fn has_day(&self, date: &str) -> bool {
-        crate::adsb::manifest::day_dir(&self.store(), date).join("manifest.json").is_file()
+        crate::adsb::manifest::day_whole(&crate::adsb::manifest::day_dir(&self.store(), date))
     }
 
     /// Room left on the disk the cache is on; `None` where the system doesn't say.

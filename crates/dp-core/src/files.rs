@@ -2,7 +2,7 @@
 //! moment after it was written, and until then it can be neither renamed nor removed.
 
 use std::fs::File;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -16,13 +16,36 @@ pub fn remove_dir_all(dir: &Path) -> io::Result<()> {
     patiently(dir, || std::fs::remove_dir_all(dir))
 }
 
-/// Write through a temporary name, so that an interrupted run never leaves half a file.
+/// Write through a temporary name, so that neither an interrupted run nor a power cut leaves half a file.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write(path, bytes, true)
+}
+
+/// Like `write_whole`, but a power cut soon after may leave a blank file, unless `sync_all` follows. For many small files.
+pub fn write_soon(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write(path, bytes, false)
+}
+
+fn write(path: &Path, bytes: &[u8], now: bool) -> io::Result<()> {
     let tmp = path.with_extension(format!("{}.part", std::process::id()));
-    let done = std::fs::write(&tmp, bytes).and_then(|()| rename(&tmp, path));
-    done.inspect_err(|_| {
+    let written = || {
+        let mut f = File::create(&tmp)?;
+        f.write_all(bytes)?;
+        if now { f.sync_all() } else { Ok(()) }
+    };
+    written().and_then(|()| rename(&tmp, path)).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
+}
+
+/// Has the system put every file under `dir` on the disk now, not when it gets round to it.
+pub fn sync_all(dir: &Path) -> io::Result<()> {
+    for e in std::fs::read_dir(dir)? {
+        let p = e?.path();
+        // Windows flushes only a file that is open for writing.
+        if p.is_dir() { sync_all(&p)? } else { File::options().append(true).open(&p)?.sync_all()? }
+    }
+    Ok(())
 }
 
 /// A folder for work in progress, removed when this is dropped, however the work ended. One left by a program that was

@@ -324,8 +324,8 @@ impl Pool {
         let spans: Vec<Span> = std::fs::read(dir.join("spans.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let mut p = Pool { dir, spans };
         let kept = p.count();
-        let ready = kept == 0 || crate::adsb::manifest::day_dir(&area_root(cache).join("store"), date).join("manifest.json").is_file();
-        // Something was deleted since. What is left is used again, and the rest fetched.
+        let ready = kept == 0 || crate::adsb::manifest::day_whole(&crate::adsb::manifest::day_dir(&area_root(cache).join("store"), date));
+        // Something was deleted or damaged since. What is left is used again, and the rest fetched.
         if !ready || p.spans.iter().any(|s| s.kept > kept) {
             p.spans.clear();
         }
@@ -691,7 +691,7 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
             layout = pool.keep_layout(&remote.version, layout)?;
         }
         let dir = pool.traces();
-        let save = |name: &str, bytes: &[u8]| write_whole(&dir.join(name), bytes);
+        let save = |name: &str, bytes: &[u8]| crate::files::write_soon(&dir.join(name), bytes).with_context(|| format!("writing {name}"));
         let est = 2_000_000 * new.len() as u64;
         absent = read_traces(remote, &layout, &new, http::MAX_PARALLEL, budget, &save, &mut share(est, format!("flight data, {date}, their tracks")))
             .map_err(judged)?;
@@ -711,6 +711,8 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
         let opts = IngestOptions { typedb_dir: Some(cache.typedb()), ..IngestOptions::default() };
         ingest_day(&pool.traces(), &area_root(cache).join("store"), &opts).with_context(|| format!("processing the {date} flights"))?;
     }
+    // What `spans` promises has to be on the disk before it.
+    crate::files::sync_all(&pool.traces())?;
     let kept = pool.count();
     pool.spans.extend(spans.iter().map(|w| Span { bbox: b, t0: w.0, t1: w.1, absent: absent.clone(), kept }));
     write_whole(&pool.dir.join("spans.json"), &serde_json::to_vec(&pool.spans)?)
@@ -756,7 +758,7 @@ mod tests {
         assert_eq!(known(), 0, "the store is gone");
         let day = crate::adsb::manifest::day_dir(&area_root(&cache).join("store"), date);
         std::fs::create_dir_all(&day).unwrap();
-        std::fs::write(day.join("manifest.json"), "{}").unwrap();
+        std::fs::write(day.join("manifest.json"), serde_json::to_vec(&crate::adsb::manifest::Manifest::default()).unwrap()).unwrap();
         assert_eq!(known(), 1);
         std::fs::remove_file(trace(1)).unwrap();
         assert_eq!(known(), 0, "a trace is gone");
@@ -902,7 +904,7 @@ mod tests {
         assert!(msg(get(Source::Auto, None)).contains("~3.5 GB"));
         let day = crate::adsb::manifest::day_dir(&cache.store(), "2026-09-08");
         std::fs::create_dir_all(&day).unwrap();
-        std::fs::write(day.join("manifest.json"), "{}").unwrap();
+        std::fs::write(day.join("manifest.json"), serde_json::to_vec(&crate::adsb::manifest::Manifest::default()).unwrap()).unwrap();
         let f = get(Source::Area, Some(B)).unwrap();
         assert_eq!((f.info.source, f.store.clone()), (Source::Day, cache.store()));
         assert!(f.covers((t - 60.0, t)) && !f.covers((t - 7200.0, t)));
