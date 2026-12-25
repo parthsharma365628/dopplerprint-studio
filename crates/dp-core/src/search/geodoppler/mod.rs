@@ -65,7 +65,7 @@ const FAINT: f64 = 0.1;
 /// A flight that was heard matches about as well as the straight pass fitted to the sound itself. This only stops clear
 /// misfits; lucky fits are left to the chance check (docs/research/geodoppler_engine_2026-12-25.md).
 pub const MIN_SHARE: f64 = 0.85;
-/// Leading pairs tried for a better one than a misfit: enough to leave out any one of the three brightest passes.
+/// Leading pairs that only gave misfits before giving up. Pairs without any flight cost little and don't count.
 const LEADS: usize = 3;
 
 /// One pass as heard.
@@ -148,9 +148,14 @@ pub fn locate(
     let mut out = SearchResult { cells_scored: cells.len(), timing: SearchTiming::default(), ..Default::default() };
     out.ranked = first_fit(ctx.heard.len(), |lead| {
         lead.sort_by(|&a, &b| ctx.heard[a].tc.total_cmp(&ctx.heard[b].tc));
-        let ranked = ctx.search(&cells, lead, &mut out.hypotheses_scored, seen)?;
-        let fits = ranked.first().is_some_and(|c| lead.iter().all(|&i| c.events[ctx.heard[i].index].z >= MIN_SHARE * ctx.own[i]));
-        Some((ranked, fits))
+        let mut ranked = ctx.search(&cells, lead, &mut out.hypotheses_scored, seen)?;
+        // A brighter spot where one of the passes doesn't fit must not hide one where both do.
+        let fits = |c: &Candidate| lead.iter().all(|&i| c.events[ctx.heard[i].index].z >= MIN_SHARE * ctx.own[i]);
+        let any = ranked.iter().any(fits);
+        if any {
+            ranked.retain(fits);
+        }
+        Some((ranked, any))
     })?;
     // Reported per pass: brightness as a share of what a straight pass fitted to the sound itself has.
     let own: Vec<(usize, f64)> = ctx.heard.iter().map(|h| h.index).zip(ctx.own).collect();
@@ -163,14 +168,16 @@ pub fn locate(
 fn first_fit(n: usize, mut search: impl FnMut(&mut [usize]) -> Option<(Vec<Candidate>, bool)>) -> Option<Vec<Candidate>> {
     let mut best: Vec<Candidate> = Vec::new();
     let pairs = (1..n).flat_map(|b| (0..b).map(move |a| vec![a, b])).chain((0..n).map(|a| vec![a]));
-    for (tried, mut lead) in pairs.enumerate() {
-        if !best.is_empty() && (tried >= LEADS || lead.len() == 1) {
+    let mut misfits = 0;
+    for mut lead in pairs {
+        if misfits >= LEADS || (misfits > 0 && lead.len() == 1) {
             break;
         }
         let (ranked, fits) = search(&mut lead)?;
         if fits {
             return Some(ranked);
         }
+        misfits += usize::from(!ranked.is_empty());
         let top = |r: &[Candidate]| r.first().map_or(f64::NEG_INFINITY, |c| c.score);
         if top(&ranked) > top(&best) {
             best = ranked;
@@ -295,7 +302,8 @@ impl Ctx<'_> {
                 return None;
             }
             let (s, shift) = sweep(&self.spec, &curve(track, obs, &self.p.atmosphere, arrive), e, at, play, how);
-            start.get_or_insert(arrive - (e.tc + shift));
+            // Sound is looked at in whole hops, which can be longer than the play.
+            start.get_or_insert(arrive - (e.tc + shift.clamp(play.0, play.1)));
             total += s.z;
             ids[e.index].clone_from(&track.id);
             events[e.index] = s;
@@ -428,5 +436,11 @@ mod tests {
         assert_eq!(run(5, &|l| (found(l[1] as f64), false)), (Some(2.0), 3), "the best misfit, without trying them all");
         assert_eq!(run(3, &|l| if l == [2] { (found(1.0), true) } else { (vec![], false) }), (Some(1.0), 6), "single passes come last");
         assert_eq!(run(2, &|_| (vec![], false)), (None, 3));
+        let late = |l: &[usize]| match l {
+            [1, 3] => (found(1.0), true),
+            [1, 2] => (found(2.0), false),
+            _ => (vec![], false),
+        };
+        assert_eq!(run(4, &late), (Some(1.0), 5), "pairs without a flight don't use up the tries");
     }
 }

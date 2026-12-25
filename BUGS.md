@@ -1292,3 +1292,127 @@ The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight dat
 - Update 2026-12-25 07:00 IST (Claude): fixed in `39564b5`. A failed tile in view is asked for until it comes, at
   most once a minute. Proof: the web check "BUG-20261225-86". On the question about errors without a tile: the
   heights have no list of their own to fetch, and MapLibre 5.24 always names the tile when one fails to load.
+
+### BUG-20261225-75 (P2, PR #18) — Geodoppler lead search can still stop before a fitting pair (residual BUG-20261225-64)
+
+- Status: RESOLVED (commit `2fcee74`)
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (first_fit(), locate())
+- Wrong result: fit is judged only on ranked.first() — a lower-ranked candidate from the
+  same lead search that fits both passes >=85% is discarded with the lead. And once any
+  non-empty misfit is found, tried >= LEADS breaks the loop: probe-verified, empty
+  [0,1]/[0,2] then misfit [1,2] stops before a fitting [1,3] is tried. Best-misfit
+  fallback also compares top scores across different lead pairs.
+- 2026-12-25 IST (Claude, flight data): any place in a pair's ranking where both passes fit now counts, not only the brightest, and pairs without a flight no longer use up the tries (now counted per misfit). When nothing fits, the best misfit is still chosen by score; it can't be trusted either way, because the 85 % check refuses it. Test `a_misfit_of_the_brightest_passes_is_not_the_last_word`. Measured again, right and wrong start times: 40 real clips (all six days) 25 answered, 20 within 1 km, wrong-time answers 2 of 40; 28 synthetic 12 answered, 12 within 1 km, wrong-time 3 of 28. All identical to before the change, so this closes a hole without a measured gain.
+
+### BUG-20261225-76 (P3, PR #18) — Sweep shift can still leave the start prior by up to half a hop (residual BUG-20261225-69)
+
+- Status: RESOLVED (commit `2fcee74`)
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (sweep(), HOP_S = 0.5)
+- Wrong result: when the allowed play interval contains no whole hop (e.g. (0.1, 0.2) s),
+hops falls back to 0..=0, a shift outside the interval; the candidate clock can sit
+  up to ~0.5 s outside [lo, hi]. The added test allows only 0.01 s but uses a 2 s prior
+  that contains a hop, so it cannot catch this.
+- 2026-12-25 IST (Claude, flight data): the reported start stays inside the interval given, to the microsecond. Test `geodoppler_explains_only_what_fits`, now with a 0.2 s interval too.
+
+### BUG-20261225-77 (P3, PR #17) — Live-pass geometry/datum/staleness edges (FEAT-20261225-02)
+
+- Status: RESOLVED (commit `52067c4`)
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-core/src/app/live.rs (closest(), coming())
+- Wrong result: raw m.lon - lon (probe: place 179.9, plane -179.9 gives x ~ -40,000 km,
+  so antimeridian passes are never named); alt_geom (ellipsoid feet) is preferred and
+  reported as altitude above sea level with no geoid subtraction (up to ~+/-100 m, also
+  moves the 2,500 m cutoff); missing seen_pos is treated as age 0, so a stale position
+  with no age is named as current; a hovering helicopter (speed 0) is dropped once
+seen_pos > 0 because in_s = -age.
+- 2026-12-25 IST (Claude, flight data): differences of longitude go the short way round, GPS heights have the geoid taken off, a position without an age is left out, and a hovering helicopter counts as passing now, also without a course. Tests in `app::live`.
+
+### BUG-20261225-78 (P3, PR #17) — "Is a plane coming?" stale place and one-error stop (FEAT-20261225-02)
+
+- Status: RESOLVED (commit `3224f8c`)
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-serve/src/web/coming.js (coming())
+- Wrong result: the place is read once when looking starts; editing "Roughly where?"
+  while looking keeps asking adsb.lol about the old place with no note. One transient
+  fetch error stops looking entirely instead of retrying on the next 15 s tick. A plane
+  is removed from the list at its closest approach, mid-pass, while recording should
+  continue. Restarting within the same millisecond as stopping can accept the previous
+  request's reply (mine === since).
+- 2026-12-25 IST (Claude, flight data): each question reads the place again and starts afresh when it changed; a plane stays listed for a minute after it was nearest ("Keep recording for another ..."); replies are matched by a counter instead of the clock. One lost answer after a good one no longer stops it (PR 24). A failure of the very first question still does, on purpose: the person sees the reason at once and can choose adsb.fi. Web check `BUG-20261225-78`.
+
+### BUG-20261225-79 (P3, PR #18) — Mixed-aircraft detection misses slow alternation, refuses fast singles (residual BUG-20261225-67)
+
+- Status: RESOLVED (commit `52067c4`)
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-core/src/adsb/flightlog.rs (mixed(), table())
+- Wrong result: probe-verified, two unnamed aircraft 11 km apart alternating every 30 s
+  produce zero jumps (367 m/s < 450) and merge into one zigzag track; conversely a single
+  fast aircraft sustained over 450 m/s, or a log with >10% bad fixes, is refused whole.
+  Identity transitions are asymmetric: a callsign change is refused before an ICAO is
+  seen but ignored after, and the first name sticks.
+- 2026-12-25 IST (Claude, flight data): going more than 2 km away and back within two steps, over and over, is now refused as two aircraft, however slow; a jump now starts at 700 m/s, so one fast aircraft is accepted; an address settles who it is wherever in the file it appears, so a change of call sign is accepted before it as well as after. A log with over 10 % bad fixes is still refused on purpose: that can't be told from a mixture. Tests in `two_aircraft_in_one_table_are_refused`.
+
+### BUG-20261225-80 (P3, PR #18) — Trace ends-only check trusts corrupt middles; read-only cache reads unlocked (residual BUG-20261225-70/71)
+
+- Status: RESOLVED (commit `29b213e`)
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-core/src/app/flights.rs (Pool::has(), hold())
+- Wrong result: has() checks only first byte { and last bytes } — a trace corrupt
+  in the middle (or {}) counts as whole and is never refetched, undoing part of
+  BUG-20261225-38. On a read-only cache with no lock file, hold() returns None and
+  the reader proceeds unlocked while a writer elsewhere can still create the lock and
+  change the store under it.
+- 2026-12-25 IST (Claude, flight data): the gzip checksum of the whole trace is checked (plain JSON is read to the end, `{}` is refused). It takes 2 to 3 s for 4,463 real traces, all recognised (`real_traces_are_recognised`). A read made without a lock is made again, with the lock, when one has appeared meanwhile. Test `a_pool_with_files_missing_is_not_trusted`; the second read has no test of its own.
+
+### BUG-20261225-81 (P3, PR #18) — Overlapping own logs drop the first segment (residual BUG-20261225-73)
+
+- Status: RESOLVED (commit `52067c4`)
+- Found: 2026-12-25 05:41 IST, at main 4977600
+- Where: crates/dp-core/src/adsb/flightlog.rs (merge())
+- Wrong result: merging a second log of the same ICAO whose times overlap the first
+  log's tracks retains against the already-merged tracks too, so the first log's segment
+  is dropped entirely even when the two are complementary parts of one flight. Same-ICAO
+  public tracks overlapping the log window are dropped wherever they are, so a
+  wrong-timezone log still removes the correct public copy.
+- 2026-12-25 IST (Claude, flight data): a second log of the same flight adds only the times the first lacks, and a public copy that was over 2 km away all the time stays, so a log with a wrong time zone no longer removes it. Test `replaces_the_public_copy_of_the_same_flight`.
+
+### BUG-20261225-83 (P3, PR #22) — Flight-log stray/jump handling keeps bad pairs, drops fast logs (residual FD2/79)
+
+- Status: RESOLVED (commit `5fe2b86`)
+- Found: 2026-12-25 06:38 IST, at main feaa48c
+- Where: crates/dp-core/src/adsb/flightlog.rs (drop_strays(), read() chunking)
+- Wrong result: probe of patched logic — two consecutive stray fixes near each
+    other are not dropped (each window has a non-jump side) and the new
+    split-on-jump chunking keeps them as their own 2-point track; a good fix
+    between two identical strays is itself marked bad; and a sustained
+    >450 m/s log sampled every 5 s jumps at every step, so every chunk is a
+    singleton, all are filtered, and the log silently yields zero tracks
+    (no post-filter emptiness check).
+- 2026-12-25 IST (Claude, flight data): the aircraft is followed through as many fixes as possible without a jump, and runs of up to 5 fixes off that way are left out; a good fix between two bad ones stays. Since bug 79 a jump starts at 700 m/s, so a fast log is read. Beyond that an empty result was already refused with a message, which now also names the speed. Tests in `two_aircraft_in_one_table_are_refused`.
+
+### BUG-20261225-84 (P3, PR #22) — Ground height looked up once; one failure silences high ground for the session (residual FD1)
+
+- Status: RESOLVED (commit `daab33d`)
+- Found: 2026-12-25 06:38 IST, at main feaa48c
+- Where: crates/dp-serve/src/web/coming.js (ask()), relief.js (heightAt())
+- Wrong result: ground is set from the first successful overhead answer
+    only; if heightAt() fails transiently it is cached as 0 for the whole
+    looking session and never retried, so FD1's high-ground silence persists
+    until stop/start. Below-sea-level ground (<=200 m) also gets no second ask,
+    so the first list can name planes the stricter later limit then drops.
+- 2026-12-25 IST (Claude, flight data): a height that couldn't be loaded is asked for again with the next question, and ground below sea level also gets its second question. Web check `Planes low over high ground`, whose first tile is now lost.
+
+### BUG-20261225-85 (P3, PR #24) — First lost answer still stops looking; adsb.fi offer uses the stale place (residual BUG-78)
+
+- Status: RESOLVED (commit `daab33d`)
+- Found: 2026-12-25 06:38 IST, at main feaa48c
+- Where: crates/dp-serve/src/web/coming.js (ask() catch, other button)
+- Wrong result: the patience counter only applies after a success
+    (!heard || ++failed >= PATIENCE), so one transient failure on the first
+    ask still stops looking, contrary to "one lost answer no longer stops";
+    pressing "Ask adsb.fi instead" reuses the near captured at the first
+    press, not the place as now typed. No offer back to adsb.lol if adsb.fi
+    is the one that fails.
+- 2026-12-25 IST (Claude, flight data): the first lost answer shows its reason and it tries again; only three in a row stop it (this replaces what bug 78 says about the first question). Each source offers the other, and the switch reads the place as typed now. Web check `FEAT-20261225-02`.

@@ -1,15 +1,17 @@
 //! Get the flights a search needs: from a day already in the cache, by taking only the aircraft near the search
 //! area out of the adsb.lol archive (a few hundred MB), or by downloading the whole day (~3.5 GB). docs/DATA.md.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{File, TryLockError};
-use std::io::{ErrorKind, Read, Seek, SeekFrom};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
+use flate2::read::MultiGzDecoder;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::NeedsInput;
@@ -101,7 +103,16 @@ impl Flights {
 
     pub fn tracks(&self, q: &TrackQuery, ui: &dyn Ui) -> Result<Vec<Track>> {
         let waiting = || ui.info("Waiting for another search to finish storing flights...");
-        let _held = self.bbox.map(|_| hold(&self.cache, false, &waiting)).transpose()?;
+        if self.bbox.is_none() {
+            return load_tracks(&self.store, q);
+        }
+        let held = hold(&self.cache, false, &waiting)?;
+        let found = load_tracks(&self.store, q);
+        if held.is_some() || !area_root(&self.cache).join("lock").exists() {
+            return found;
+        }
+        // Read without a lock because there was none. Somebody has made one since, and may have changed the store.
+        let _held = hold(&self.cache, false, &waiting)?;
         load_tracks(&self.store, q)
     }
 }
@@ -328,24 +339,10 @@ impl Pool {
         names.filter(|e| e.path().extension().is_some_and(|x| x == "json")).count()
     }
 
-    /// Whether the whole trace of `id` is there. Its ends tell: reading thousands of them through would take minutes.
+    /// Whether the whole, undamaged trace of `id` is there.
     fn has(&self, id: u32) -> bool {
         let path = self.traces().join(format!("trace_full_{}.json", crate::adsb::model::format_icao(id)));
-        let whole = || -> std::io::Result<bool> {
-            let mut f = File::open(path)?;
-            let (mut first, mut last) = ([0; 2], Vec::new());
-            f.read_exact(&mut first)?;
-            let size = f.metadata()?.len();
-            f.seek(SeekFrom::Start(size.saturating_sub(4)))?;
-            f.read_to_end(&mut last)?;
-            // The archive holds gzip, which ends with the unpacked size: some 5 times the packed one.
-            Ok(match (first, <[u8; 4]>::try_from(&last[..])) {
-                ([0x1f, 0x8b], Ok(n)) => (size / 2..size * 100).contains(&u32::from_le_bytes(n).into()),
-                ([b'{', _], _) => last.trim_ascii_end().ends_with(b"}"),
-                _ => false,
-            })
-        };
-        whole().unwrap_or(false)
+        std::fs::read(path).is_ok_and(|b| undamaged(&b))
     }
 
     fn layout(&self, of: &str) -> Option<Layout> {
@@ -370,6 +367,14 @@ impl Pool {
         write_whole(&self.dir.join("layout.json"), &serde_json::to_vec(&k)?)?;
         Ok(k.layout)
     }
+}
+
+/// The archive holds gzip, whose checksum tells; other files have to be readable to the end.
+fn undamaged(b: &[u8]) -> bool {
+    if b.starts_with(&[0x1f, 0x8b]) {
+        return std::io::copy(&mut MultiGzDecoder::new(b), &mut std::io::sink()).is_ok_and(|n| n > 2);
+    }
+    serde_json::from_slice::<HashMap<String, serde::de::IgnoredAny>>(b).is_ok_and(|m| !m.is_empty())
 }
 
 /// Write through a temporary name, so that an interrupted run never leaves half a file.
@@ -578,7 +583,8 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
     };
     // Each is ~18 MB, so a few at a time is plenty.
     let ids: BTreeSet<u32> = parallel(&heat, 4, nearby, &mut share(bytes, format!("flight data, {date}, who flew nearby")))?.into_iter().flatten().collect();
-    let new: HashSet<u32> = ids.iter().copied().filter(|&id| !pool.has(id)).collect();
+    let wanted: Vec<u32> = ids.iter().copied().collect();
+    let new: HashSet<u32> = wanted.par_iter().copied().filter(|&id| !pool.has(id)).collect();
     ui.info(&format!("  {date}: {} aircraft nearby, {} to fetch", ids.len(), new.len()));
 
     let mut absent = Vec::new();
@@ -668,6 +674,12 @@ mod tests {
         for cut in [1, 5, gz.len() / 2] {
             std::fs::write(trace(2), &gz[..gz.len() - cut]).unwrap();
             assert!(!p.has(2), "cut short by {cut}");
+        }
+        let mut worn = gz.clone();
+        worn[gz.len() / 2] ^= 0x10;
+        for bad in [&worn[..], b"{}", b"{\"icao\":\"000002\",\"trace\":[[0,40.5,\0\0\0]]}"] {
+            std::fs::write(trace(2), bad).unwrap();
+            assert!(!p.has(2), "damaged in the middle, or empty");
         }
         std::fs::write(trace(2), "{\"icao\":").unwrap();
         assert!(!p.has(2), "damaged");
