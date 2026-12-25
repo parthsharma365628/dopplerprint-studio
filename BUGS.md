@@ -2289,3 +2289,55 @@ within the recording (`00bf91e`, `3a753e0`). "Give or take" was already left alo
 
 Tried on the same day without finding anything wrong: a 3-hour recording (4 minutes, 0.9 GB of memory), 0.05 s and 1 s of sound, silence, a constant level,
 one steady tone, noise, 4 kHz and 192 kHz sampling, 60 dB too loud, 70 dB too quiet, and some 30 malformed requests to the server.
+
+### BUG-20261226-08 (P2, PR #56) — damaged flight-cache day still counts whole after first check in a running server
+- Status: RESOLVED (commit `c38cda8`)
+- Found: 2026-12-26 02:44 IST, at main `f418d29`
+- Where: `crates/dp-core/src/adsb/manifest.rs`
+- Wrong result: a file damaged after the first check was reported as corrupt until the app was restarted.
+- 2026-12-26 03:15 IST (Claude, robustness): the size and time of every file are compared, and a change has them all checked again. Proof: `a_damaged_day_counts_as_missing_and_leaves_the_others`.
+
+### BUG-20261226-09 (P2, PR #56) — chunked sign-in page can be spliced into a resumed download
+- Status: RESOLVED (commit `4c5fb54`)
+- Found: 2026-12-26 02:44 IST, at main `f418d29`
+- Where: `crates/dp-core/src/app/http.rs`
+- Wrong result: the start of a page and the end of the file could be kept as one good file.
+- 2026-12-26 03:15 IST (Claude, robustness): an answer that gives no length goes to a file of its own that is never resumed. Proof: `a_page_without_a_length_is_not_gone_on_with`.
+
+### BUG-20261226-10 (P3, PR #56) — damaged packet's silence is the previous packet's length
+- Status: RESOLVED (commit `e81f245`)
+- Found: 2026-12-26 02:44 IST, at main `f418d29`
+- Where: `crates/dp-core/src/audio/decode.rs`
+- Wrong result: later sound moved when the first packet was damaged or packets differ in length.
+- 2026-12-26 03:15 IST (Claude, robustness): the silence follows the packet's own length, measured by a good packet; damaged ones at the start are made up for at the first good one. Proof: `silence_lasts_as_long_as_the_packet_it_stands_for`, `damaged_spots_become_silence_of_the_same_length`.
+
+### BUG-20261226-11 (P3, PR #56) — raw archive deleted on any non-disk-full ingest error
+- Status: RESOLVED (commit `1833c00`)
+- Found: 2026-12-26 02:44 IST, at main `f418d29`
+- Where: `crates/dp-core/src/app/fetch.rs`, `adsb/ingest.rs`
+- Wrong result: a good archive of gigabytes was fetched again.
+- 2026-12-26 03:15 IST (Claude, robustness): it is deleted only when reading it failed or it holds no traces. Proof: `a_damaged_archive_is_told_from_a_store_that_cannot_be_written`.
+
+### BUG-20261226-12 (P2, PR #56) — salvaged recording can be deleted on next restart
+- Status: RESOLVED (commit `055e707`)
+- Found: 2026-12-26 02:44 IST, at main `f418d29`
+- Where: `crates/dp-serve/src/jobs/store.rs`
+- Wrong result: the sound was deleted when the disk was full at the start before; a folder without sound stayed for good.
+- 2026-12-26 03:15 IST (Claude, robustness): a renamed job.json is salvaged again, and a folder without sound is cleared. A job.json that another program holds is left alone. Proof: `a_saved_recording_outlives_the_next_restart`.
+
+### BUG-20261226-13 (P3, PR #56) — WorkDir claim race and same-pid collision delete active work
+- Status: RESOLVED (commit `c741e9e`)
+- Found: 2026-12-26 02:44 IST, at main `f418d29`
+- Where: `crates/dp-core/src/files.rs`
+- Wrong result: work in progress could be deleted.
+- 2026-12-26 03:15 IST (Claude, robustness): folders are claimed one at a time under a lock and each has a name of its own. Proof: `work_left_behind_is_cleared_up_and_work_in_progress_is_not`, with 8 threads.
+
+### BUG-20261226-14 (P3, PR #56) — dayFirst still turns "2026-11-04 a.x." at sentence end
+- Status: RESOLVED (commit `4363c1b`)
+- Found: 2026-12-26 02:44 IST, at main `f418d29`
+- Where: `crates/dp-serve/src/web/when.js`
+- Wrong result: the date in a file name was turned.
+- 2026-12-26 03:15 IST (Claude, robustness): a full stop after the ending no longer matters; e.g., i.e., a.m., p.m. and u.s. are named instead. Proof: the web check "BUG-20261225-116 to 118".
+
+Answers to two points of the "Needs verification" list of 2026-12-26 02:44 IST (2026-12-26 03:15 IST (Claude, robustness)): the changed file of opus-decoder now says that it was changed. The page's
+own spectrogram shows each pitch relative to its own usual level, so the mean instead of the sum changes nothing in it.
