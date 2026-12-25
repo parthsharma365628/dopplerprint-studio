@@ -1607,6 +1607,227 @@ seen_pos > 0 because in_s = -age.
   -5,000 to 200,000 ft. Test `a_pool_with_files_missing_is_not_trusted` has the day before and 1e308 ft. All 6,199 real
   stored traces are still recognised (theirs run from -2,450 to 92,800 ft).
 
+### BUG-20261225-100 (P2, PR #41) — Disk allowance sent can exceed the labelled amount
+
+- Status: RESOLVED (commit `bd2381a`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/scope.js (show()/fields())
+- Wrong result: needs = ceil(used+disk+1) and the box auto-checks when a
+    prior allowed >= used+disk, but allowed is never clamped and
+    fields() sends max_gb: this.allowed. Allow 100 GB for one search, then
+    change to a search needing 34 GB: label says "up to 34 GB", form still
+    sends max_gb: 100, backend permits up to 100 GB.
+- 2026-12-25 15:03 IST (Claude, many days): the allowance goes out only while its box is in sight and ticked, and is
+  the number on the label. A smaller search keeps the yes, a bigger one asks again, an ordinary one sends none. The
+  web check "An unknown date: what the search takes…".
+
+### BUG-20261225-101 (P3, PR #41) — Future part of a multi-day range silently unreported
+
+- Status: RESOLVED (commit `d88e494`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/days.rs (Plan::new), run.rs (rep.days)
+- Wrong result: windows after now are dropped (d > 0 && lo > now) but not
+    listed as skipped. Start today --days 7 ±10 min: one window, rep.days
+    is None, estimate says "1 search over 7 days". Start yesterday: report
+    days:7, windows:2, skipped:[] — five future days nowhere listed.
+- 2026-12-25 15:03 IST (Claude, many days): the time from which nothing has happened yet is in `days.future_from_utc`
+  and in the estimate, the text output and the page. The estimate counts only days searched. `days` is there whenever
+  several were asked for. Unit test `days_still_to_come_are_named`; the web check "An unknown date: any time of day
+  needs the date…".
+
+### BUG-20261225-102 (P3, PR #41) — Close rival can doubt the answer but get no possible tab
+
+- Status: RESOLVED (commit `9413910`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/run.rs, possible.rs (pick())
+- Wrong result: doubt uses rival_margin(best) but tabs only list
+    candidates within engine.window(), skip subset/superset flight sets,
+    and only KEPT = 6 hit rankings are kept. E.g. geodoppler rival 2 points
+    behind best 20 (margin 3, window 1) → inconclusive, rival omitted; best
+    {a,b} vs rival {a} omitted; distinct close flight in 7th hit omitted.
+    "A tab for each possible plane" is false in these cases.
+- 2026-12-25 15:03 IST (Claude, many days): the match behind an `other_time` doubt is always listed, whatever its gap,
+  its flights or the number of tabs, and the six rankings kept are of six different sets of flights. Unit test
+  `what_puts_the_best_in_doubt_is_always_listed`; `the_same_flight_on_two_days_is_shown_twice` runs both engines.
+
+### BUG-20261225-103 (P3, PR #41) — offset_from_given_s is not from the given start
+
+- Status: RESOLVED (commit `9413910`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/run.rs (details())
+- Wrong result: offset is computed from the hit window's nominal time, not
+    the given start. The added test starts two days early and asserts offset
+    ≈ -20 s, not ≈ +2 days -20 s. start_utc is correct; the JSON offset
+    (and possible[].clock) semantics mislead in multi-day searches.
+- 2026-12-25 15:03 IST (Claude, many days): measured from the start given.
+  `finds_the_day_when_only_the_time_of_day_is_known` now expects 2 days less 20 s.
+
+### BUG-20261225-104 (P3, PR #41) — Search can start before estimate/allowance is shown
+
+- Status: RESOLVED (commit `bd2381a`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/scope.js (refresh()/blocked()), form.js (submit())
+- Wrong result: estimate is debounced 400 ms and awaited; blocked() only
+    blocks when scope+disk row are already visible and unchecked, and submit
+    does not wait for a pending estimate. Fast submit, or an estimate error
+    (disk row stays hidden), sends the job without the promised pre-search
+    download/time display. Backend gate still refuses over-limit downloads.
+- 2026-12-25 15:03 IST (Claude, many days): Locate shows what the search takes first when that isn't in sight yet, and
+  starts it on the next press. An estimate that fails shows why and doesn't block. The first two "An unknown date" web
+  checks, with a slow estimate.
+
+### BUG-20261225-105 (P3, PR #41) — "Any time of day" with no start has no estimate UI
+
+- Status: RESOLVED (commit `bd2381a`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/form.js, scope.js (refresh())
+- Wrong result: any-time + days=1 + empty start submits (file time ±12 h)
+    but scope hides when !v.start, so no estimate/disk-allowance checkbox.
+    If the backend refuses for disk space, the rerun form still has no start
+    and the allowance stays unavailable until a start is typed manually.
+- 2026-12-25 15:03 IST (Claude, many days): any time of day needs the date, as several days do. A search turned down
+  for lack of space without a start says to fill it in, and then offers the space. Web checks "An unknown date: any
+  time of day needs the date…" and "An unknown date comes back…".
+
+### BUG-20261225-106 (P3, PR #41) — Estimate device/engine claims can be wrong
+
+- Status: RESOLVED (commit `d88e494`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/many.rs (estimate()), search/backend.rs (device())
+- Wrong result: estimate ignores req.engine; geodoppler + GPU present
+    says the NVIDIA card "will do the scoring" though geodoppler stays on
+    CPU. --backend cuda with no usable GPU estimates "Runs on: cpu" for a
+    search the CLI help says would fail.
+- 2026-12-25 15:03 IST (Claude, many days): the estimate names the processor for the geodoppler engine and for scoring
+  that has no GPU version. `--backend cuda` without a usable GPU stops there too. Unit test
+  `the_device_named_is_the_one_that_scores`; the case with a GPU is not tested, for want of one.
+
+### BUG-20261225-107 (P3, PR #41) — Skipped whole-day label can name the wrong date
+
+- Status: RESOLVED (commit `d88e494`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/days.rs (keep())
+- Wrong result: whole skipped days are listed as civil_date(w.nominal)
+    while windows are nominal ± tolerance. Start 00:10 UTC ±1 h spans the
+    previous UTC date too; if dropped, only the nominal date is listed. The
+    bare date also has no "UTC" marker, unlike partial ranges.
+- 2026-12-25 15:03 IST (Claude, many days): a stretch left out is named by its date only when it lies within one UTC
+  date, else by its times, with "UTC" on both. Unit test `a_missing_day_across_midnight_is_named_by_its_times`.
+
+### BUG-20261225-108 (P3, PR #41) — Tolerance over 12 h with --days > 1 silently capped
+
+- Status: RESOLVED (commit `d88e494`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/days.rs (Plan::new)
+- Wrong result: first.hi = first.hi.min(first.lo + DAY_S).
+    --start-tolerance 20h --days 7 should union to nominal+164 h; windows
+    tile only to nominal+148 h. CLI/API only (web any-time is exactly 12 h).
+- 2026-12-25 15:03 IST (Claude, many days): windows of a day or more are searched as one stretch to the end of the
+  last. Unit test `days_that_overlap_are_searched_without_a_break_to_the_very_end` has this case: 184 hours, to +164
+  h.
+
+### BUG-20261225-109 (P3, PR #41) — Possible-tab clicks race
+
+- Status: RESOLVED (commit `c613859`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/app.js (choose())
+- Wrong result: choose() awaits api.loadPossible() with no sequence
+    token, only a route check. Click tab 2 then tab 3; if tab 2's fetch
+    resolves last it overwrites chosen/map/panel back to tab 2.
+- 2026-12-25 15:03 IST (Claude, many days): the newest click wins. Web check "Possible matches have a tab each…" holds
+  the first tab's file back until the second is on show.
+
+### BUG-20261225-110 (P3, PR #41) — Mixed flight sources reported as whole-day
+
+- Status: RESOLVED (commit `d88e494`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/many.rs (Fleet::info())
+- Wrong result: all.source = Source::Day if any day used Day, even if
+    other days used area downloads; web details then say "every flight that
+    day" for a mixed search.
+- 2026-12-25 15:03 IST (Claude, many days): `flights.mixed` is true then, and the page and the text output say so.
+  Unit test `whole_days_and_areas_together_are_called_mixed`.
+
+### BUG-20261225-111 (P3, PR #41) — Nationwide close rival gets no possible tabs
+
+- Status: RESOLVED (commit `9413910`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/nationwide.rs (find_area())
+- Wrong result: another window's best within AMBIGUITY_MARGIN returns
+    NeedsInput asking for --near before possible-pick runs; the rival
+    plane/day appears only as a time in the message, no tab/map.
+- 2026-12-25 15:03 IST (Claude, many days): the close matches of the nationwide search get a tab and map each, with
+  the reason `other_time` and the advice to give a rough place. They come from the coarse nationwide search (still
+  air, sea-level ground), which their page says. Test `nationwide_matches_on_two_days_are_shown`.
+
+### BUG-20261225-116 (P3, PR #44) — Years under 1000 produce malformed ISO
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/start.js (readDay())
+- Wrong result: year is not padded and Date.UTC maps 0-99 to the 1900s
+    for validation. Node probe: 04/11/0099 → "99-11-04" (re-reading it
+    fails), 04/11/0999 → "999-11-04", 29/02/0000 wrongly rejected
+    (validated as 1900). The malformed value is handed to the engine.
+- 2026-12-25 14:41 IST (Claude, interface): years are checked as written, and a year before 1900 is turned down with "Write the year as 26 or 2026." Web check "BUG-20261225-116 to 118".
+
+### BUG-20261225-117 (P3, PR #44) — Two-digit year always 2000s, no future check
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/start.js (readDay())
+- Wrong result: y = 2000 + +m[3], no bound in problem()/submit().
+    04/11/99 → 2099-11-04 passes and would be submitted; a pre-2000
+    recording typed dd/mm/yy or a typo'd future date silently searches the
+    wrong century/day instead of being questioned.
+- 2026-12-25 14:41 IST (Claude, interface): a date that hasn't happened yet is turned down in the form, so 04/11/99 says that 04/11/2099 hasn't happened yet and asks for the year. A year written in full works back to 1900. Same web check.
+
+### BUG-20261225-118 (P3, PR #44) — dayFirst misses T-format/ranges, mangles filenames
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/when.js (dayFirst())
+- Wrong result: node probe — "2026-11-04T09:15:25Z" and
+    "2026-11-04-2026-11-05" unchanged (T is \w), but
+    "file 2026-11-04.wav" → "file 04/11/26.wav" and invalid
+    2026-13-45 → 45/13/26. Applied to free engine text, so ISO-T
+    timestamps stay ISO against "day first everywhere" and date-named files
+    quoted in messages get renamed. assets/viewer.html turns
+    2026-11-04T… into 04/11/26T….
+- 2026-12-25 14:41 IST (Claude, interface): `dayFirst` turns ISO times ("04/11/26 09:15:25 UTC") and ranges ("04/11/26 to 05/11/26"), and leaves names of files, paths, flight ids and dates that don't exist alone. The standalone report writes a space for the T. Same web check, with every case above.
+
+### BUG-20261225-119 (P3, PR #42) — Home sample unlabelled for reduced-motion users
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/app.js (home())
+- Wrong result: await show(data); if (mine !== route || still.matches)
+    return; runs before the "showing" label is unhidden, and strip()
+    returns nothing for home. With prefers-reduced-motion the sample
+    result is drawn with no "Sample" label. Sample title also lost its
+    Example: prefix, so a saved picture of a sample carries no marking.
+- 2026-12-25 14:41 IST (Claude, interface): the welcome page's label is shown before the sample is drawn, moving or not, and reads "Sample, not your recording". With reduced motion the sample waits for its Play button. Saved pictures and films of a sample say so in their caption. Web check "BUG-20261225-119".
+
+### BUG-20261225-120 (P3, PR #44) — Recorded filename contradicts "files keep ISO"
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/record.js
+- Wrong result: name changed Recorded 2026-11-04 09.15.wav →
+    Recorded 04-11-26 09.15.wav, while the PR body and docs/WEB.md say
+    files keep 2026-11-04. Breaks name-sort chronology; risks filename-date
+    parsers reading it as yy-mm-dd/mm-dd-yy.
+- 2026-12-25 14:41 IST (Claude, interface): recordings made in the page are named "Recorded 2026-11-04 09.15.wav" again, so they sort by date. Web check "Record here".
+
+### BUG-20261225-121 (P3, PR #38) — readme_shots.js silently no-ops on a typo'd name
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: tools/readme_shots.js
+- Wrong result: ONLY filters SHOTS and skips the banner, so
+    node tools/readme_shots.js <url> locat exits 0 having taken nothing.
+- 2026-12-25 14:41 IST (Claude, interface): an unknown name now lists the pictures there are and exits with 2 (tried with `locat`).
+
 ### BUG-20261225-W1 (P1) — On Windows every search among nearby flights stopped with "Access is denied"
 - Status: RESOLVED (commit `5af75ec`, PR #39)
 - Found: 2026-12-25 11:03 IST, by the owner, in the Windows app
@@ -1629,3 +1850,66 @@ seen_pos > 0 because in_s = -age.
   box, and the MP4 reader took them for the start of another.
 - 2026-12-25 13:33 IST (Claude): up to 7 bytes after the last whole box, too few for a box, are left out. Test
   `stray_bytes_after_the_last_box_are_left_out`; the recording itself now opens and all of it is read.
+- 2026-12-25 14:45 IST (Claude, flight data): that test is now part of `stray_bytes_and_leading_padding_are_kept_from_the_reader`.
+
+### BUG-20261225-112 (P2, PR #45) — Small trailing box + stray bytes still refused (residual W2)
+
+- Status: RESOLVED (commit `3fdf390`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/audio/decode.rs (boxes_only())
+- Wrong result: the walk requires len - at >= 16 to examine a box, so a
+    tail of (last box + stray) under 16 bytes is never consumed and
+len - at >= 8 returns the file uncut. ftyp+moov+8-byte free box
+3 stray bytes → same "unrecognised container: end of stream" refusal
+W2 claimed fixed. Any last box of 8-12 bytes with 1-7 stray bytes hits it.
+- 2026-12-25 14:45 IST (Claude, flight data): boxes are walked as long as 8 bytes, the least a box can be, are left. Test
+  `stray_bytes_and_leading_padding_are_kept_from_the_reader` has last boxes of 8, 12 and 15 bytes with 0 to 7 stray bytes. An
+  ffmpeg M4A with an 8-byte `free` box and 3 stray bytes was refused before and now decodes to the same samples as without.
+
+### BUG-20261225-113 (P3, PR #45) — MP4 not starting with ftyp not cut (residual W2)
+
+- Status: RESOLVED (commit `3fdf390`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/audio/decode.rs (boxes_only())
+- Wrong result: at == 0 && head[4..8] != b"ftyp" breaks with at = 0,
+    file returned whole. An MP4/M4A starting with a legitimate
+free/wide/skip/styp box plus stray tail bytes is still refused.
+- 2026-12-25 14:45 IST (Claude, flight data): `free`, `skip`, `wide` and `styp` may come before `ftyp`. Cutting the tail wasn't enough: the reader (symphonia
+  0.5.5) refuses every file with padding before `ftyp`, stray bytes or not, so the two are now read in the other order; all
+  other bytes keep their place. An ffmpeg M4A with a `free` box in front, with and without stray bytes, was refused before
+  and now decodes to the same samples as the plain file. Same test as 112. A file without any `ftyp` stays refused.
+
+### BUG-20261225-114 (P3, PR #45) — Cut::seek diverges from File
+
+- Status: RESOLVED (commit `3fdf390`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/audio/decode.rs (Cut::seek)
+- Wrong result: SeekFrom::End(d) with d < -len saturates to Ok(0)
+    instead of erroring like std::fs::File; Start/Current beyond len
+    unclamped. Whether symphonia seeks that way is unproven; likely harmless.
+- 2026-12-25 14:45 IST (Claude, flight data): seeking to before the start is an error, and past the end is allowed and reads nothing, as with a file. Same test.
+
+### BUG-20261225-115 (P3, PR #39) — Genuine permission errors delayed ~3 s per operation
+
+- Status: RESOLVED (commit `4744544`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/files.rs (held())
+- Wrong result: retries on any Windows error 5/32/145, including real
+    ACL/read-only failures waiting cannot mend; ingest_day stacks three
+    such ops (~9 s) before failing. Final error still correct; delay only.
+- 2026-12-25 14:45 IST (Claude, flight data): "access denied" is told at once when nothing can be written beside the file either, or the target is a
+  read-only file; a file in use is still waited for. Windows test `what_the_user_may_not_change_is_told_at_once` denies
+  access with icacls. Left: a file that alone is denied in a folder that isn't still takes 3 seconds, as Windows gives the
+  same error for both.
+
+
+### BUG-20261225-129 (P3, PR #47) — Outdoor-clips note cannot be repeated exactly as written
+- Status: RESOLVED (commit `3033a4c`)
+- Found: 2026-12-25 14:33 IST, at main `b0c817c`
+- Where: docs/research/outdoor_recordings_2026-12-25.md ("Repeating it")
+- Wrong result: clips were cut moved by up to 30 s at random and centres moved up to 2/5 km, but no per-clip start
+  times, offsets or centre coordinates are listed, so the stated commands cannot reproduce the runs.
+- 2026-12-25 14:47 IST (Claude): the note now lists, for each clip, the file, where it is cut, and the start time and centre of both
+  searches. Centres are metres from the place in the clip's Zenodo record, so the volunteers' coordinates are not copied here.
+  Proof: all 20 searches, run again from the table with the clips as cut before and a newly ingested flight log, gave the
+  same answers. The clips themselves were not cut again.

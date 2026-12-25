@@ -5,10 +5,11 @@ use std::collections::BTreeMap;
 use anyhow::Result;
 
 use super::cache::{Cache, gb};
-use super::days::Plan;
+use super::days::{Days, Plan};
 use super::decoy;
+use super::engine::Engine;
 use super::fetch::{FetchOptions, NoArchive, dates_between};
-use super::flights::{self, Flights, Info, MAX_ALT_M, Need, Source, Wanted};
+use super::flights::{self, Flights, Info, MAX_ALT_M, Need, Wanted};
 use super::inputs::{around, claimed, past_start, resolve_area, start_prior, Given};
 use super::ui::Ui;
 use super::watch::Stopped;
@@ -17,6 +18,8 @@ use crate::adsb::heatmap::Bbox;
 use crate::adsb::TrackQuery;
 use crate::adsb::manifest::civil_date;
 use crate::config::Config;
+use crate::search::Backend;
+use crate::search::score::ScoreMode;
 use crate::track::Track;
 
 /// The flights of all days searched.
@@ -35,15 +38,18 @@ impl Fleet {
     }
 
     pub fn info(&self) -> Option<Info> {
-        let mut it = self.0.iter().map(|f| f.info.clone());
+        Info::sum(self.0.iter().map(|f| f.info.clone()))
+    }
+}
+
+impl Info {
+    fn sum(mut it: impl Iterator<Item = Info>) -> Option<Info> {
         let mut all = it.next()?;
         for i in it {
             all.downloaded += i.downloaded;
             all.no_track += i.no_track;
             all.dates.extend(i.dates);
-            if i.source == Source::Day {
-                all.source = Source::Day;
-            }
+            all.mixed |= i.source != all.source;
         }
         all.dates.sort();
         all.dates.dedup();
@@ -151,7 +157,11 @@ pub fn gather(cache: &Cache, req: &LocateRequest, near: Option<Bbox>, plan: &mut
 /// What a search would take, before it is started.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Estimate {
-    pub days: u32,
+    /// Days searched, without those still to come.
+    pub days: usize,
+    /// When those begin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub future_from_utc: Option<String>,
     /// Separate searches, one per stretch of start times, not counting the chance check.
     pub windows: usize,
     /// Whether enough other times are left to tell a match from chance.
@@ -194,11 +204,18 @@ pub fn estimate(req: &LocateRequest, ui: &dyn Ui) -> Result<Estimate> {
     let width = plan.windows.first().map_or(0.0, |w| w.hi - w.lo);
     let threads = rayon::current_num_threads() as f64;
     let one = area.map_or(CPU_S_NATIONWIDE, |a| CPU_S_PER_KM2 * (width / 60.0).max(1.0).sqrt() * std::f64::consts::PI * a.radius_km.powi(2)) / threads;
-    let checkable = plan.report().checkable;
+    let backend = req.backend.unwrap_or(cfg.search.backend);
+    // Only the standard engine's usual scoring has a GPU version.
+    let device = if req.engine == Engine::Standard && cfg.search.score.mode != ScoreMode::PowerLlr { crate::search::device(backend) } else { "cpu".into() };
+    if req.engine == Engine::Standard && backend == Backend::Cuda && device == "cpu" {
+        return Err(NeedsInput("--backend cuda needs an NVIDIA GPU that can be used, and there is none; use auto or cpu.".into()).into());
+    }
+    let Days { checkable, future_from_utc, .. } = plan.report();
     let rounds = if !checkable { 0 } else if near.is_none() { decoy::NATIONWIDE } else { decoy::REGIONAL };
     let search = one * plan.windows.len() as f64;
     Ok(Estimate {
-        days: plan.days,
+        days: plan.searched_days(),
+        future_from_utc,
         windows: plan.windows.len(),
         checkable,
         download_gb: gb(download),
@@ -206,12 +223,13 @@ pub fn estimate(req: &LocateRequest, ui: &dyn Ui) -> Result<Estimate> {
         used_gb: gb(cache.size_bytes()),
         limit_gb: req.max_cache_gb,
         search_s: (search, search * (1 + rounds) as f64),
-        device: crate::search::device(req.backend.unwrap_or(cfg.search.backend)),
+        device,
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::flights::Source;
     use super::*;
 
     fn req(days: u32, tolerance: &str, near: Option<&str>, cache: &std::path::Path) -> LocateRequest {
@@ -238,6 +256,27 @@ mod tests {
         assert!(any.windows == 168 && !any.checkable && any.search_s.0 == any.search_s.1, "{any:?}");
         // The whole country needs whole days.
         assert!((get(7, "10m", None).download_gb - 7.0 * 3.5).abs() < 0.1);
+    }
+
+    #[test]
+    fn the_device_named_is_the_one_that_scores() {
+        let tmp = tempfile::tempdir().unwrap();
+        let near = Some("40.42,-83.21");
+        let geo = LocateRequest { engine: Engine::Geodoppler, ..req(1, "10m", near, tmp.path()) };
+        assert_eq!(estimate(&geo, &super::super::QuietUi).unwrap().device, "cpu");
+        if crate::search::device(Backend::Cuda) == "cpu" {
+            let gpu = LocateRequest { backend: Some(Backend::Cuda), ..req(1, "10m", near, tmp.path()) };
+            assert!(estimate(&gpu, &super::super::QuietUi).unwrap_err().is::<NeedsInput>());
+        }
+    }
+
+    #[test]
+    fn whole_days_and_areas_together_are_called_mixed() {
+        let info = |source| Info { provider: "adsb.lol", source, mixed: false, dates: Vec::new(), downloaded: 1, no_track: 0 };
+        let all = |s: &[Source]| Info::sum(s.iter().map(|s| info(*s))).unwrap();
+        assert!(all(&[Source::Area, Source::Day]).mixed && all(&[Source::Day, Source::Area]).mixed);
+        assert!(!all(&[Source::Area, Source::Area]).mixed);
+        assert_eq!(Info::sum(std::iter::empty()), None);
     }
 
     #[test]

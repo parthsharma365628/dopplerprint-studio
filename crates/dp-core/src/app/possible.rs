@@ -31,7 +31,8 @@ pub fn flights(c: &Candidate) -> BTreeSet<&str> {
 
 /// The best spot of each set of flights that comes close to the best of all, as (search, place in its ranking). `ranked`
 /// holds the ranking of each search. A set that adds an aircraft to one already listed is the same match, not another.
-pub fn pick(ranked: &[&[Candidate]], engine: Engine) -> Vec<(usize, usize)> {
+/// `rival` is what put the best one in doubt, so it is listed whatever these rules say.
+pub fn pick(ranked: &[&[Candidate]], engine: Engine, rival: Option<(usize, usize)>) -> Vec<(usize, usize)> {
     let mut all: Vec<(usize, usize, &Candidate)> =
         ranked.iter().enumerate().flat_map(|(s, r)| r.iter().enumerate().map(move |(i, c)| (s, i, c))).collect();
     all.sort_by(|a, b| b.2.score.total_cmp(&a.2.score));
@@ -52,6 +53,11 @@ pub fn pick(ranked: &[&[Candidate]], engine: Engine) -> Vec<(usize, usize)> {
         }
         seen.push(ids);
         out.push((s, i));
+    }
+    if let Some(r) = rival.filter(|r| !out.is_empty() && !out.contains(r)) {
+        out.truncate(MAX - 1);
+        out.push(r);
+        out.sort_by(|a, b| ranked[b.0][b.1].score.total_cmp(&ranked[a.0][a.1].score));
     }
     out
 }
@@ -82,13 +88,25 @@ mod tests {
     fn each_aircraft_is_listed_once_across_days() {
         let a = [cand(30.0, 9.0, &["a"]), cand(29.0, 9.0, &["a"]), cand(27.0, 9.0, &["b"])];
         let b = [cand(28.0, 9.0, &["c"]), cand(12.0, 9.0, &["d"])];
-        assert_eq!(pick(&[&a, &b], Engine::Standard), [(0, 0), (1, 0), (0, 2)], "d is too far behind");
-        assert!(pick(&[], Engine::Standard).is_empty());
+        assert_eq!(pick(&[&a, &b], Engine::Standard, None), [(0, 0), (1, 0), (0, 2)], "d is too far behind");
+        assert!(pick(&[], Engine::Standard, None).is_empty());
     }
 
     #[test]
     fn a_weak_match_or_the_same_flight_with_company_is_not_another() {
         let a = [cand(30.0, 9.0, &["a", UNEXPLAINED_ID]), cand(29.0, 9.0, &["a", "b"]), cand(28.0, 1.0, &["c"]), cand(27.0, 9.0, &[UNEXPLAINED_ID])];
-        assert_eq!(pick(&[&a], Engine::Standard), [(0, 0)]);
+        assert_eq!(pick(&[&a], Engine::Standard, None), [(0, 0)]);
+    }
+
+    #[test]
+    fn what_puts_the_best_in_doubt_is_always_listed() {
+        let (best, rival) = ([cand(20.0, 9.0, &["a"])], [cand(18.0, 9.0, &["b"])]);
+        assert_eq!(pick(&[&best, &rival], Engine::Geodoppler, None), [(0, 0)]);
+        assert_eq!(pick(&[&best, &rival], Engine::Geodoppler, Some((1, 0))), [(0, 0), (1, 0)]);
+        let (best, part) = ([cand(30.0, 9.0, &["a", "b"])], [cand(28.0, 9.0, &["a", UNEXPLAINED_ID])]);
+        assert_eq!(pick(&[&best, &part], Engine::Standard, Some((1, 0))), [(0, 0), (1, 0)]);
+        let many: Vec<Candidate> = (0..8).map(|i| cand(30.0 - 0.1 * f64::from(i), 9.0, &[&i.to_string()])).collect();
+        let out = pick(&[&many, &[cand(28.0, 9.0, &["x"])]], Engine::Standard, Some((1, 0)));
+        assert!(out.len() == MAX && out[MAX - 1] == (1, 0), "{out:?}");
     }
 }

@@ -72,6 +72,9 @@ pub struct Info {
     pub provider: &'static str,
     /// `Day` or `Area`.
     pub source: Source,
+    /// Some days were whole (`Day`) and some only the area.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mixed: bool,
     pub dates: Vec<String>,
     /// Bytes of flight data downloaded for this search; 0 when everything was in the cache.
     pub downloaded: u64,
@@ -174,7 +177,7 @@ pub fn ensure(cache: &Cache, w: &Wanted, o: &FetchOptions, ui: &dyn Ui) -> Resul
     let dates = dates_between(window.0, window.1);
     let days = |downloaded| Flights {
         store: cache.store(),
-        info: Info { provider: "adsb.lol", source: Source::Day, dates: dates.clone(), downloaded, no_track: 0 },
+        info: Info { provider: "adsb.lol", source: Source::Day, mixed: false, dates: dates.clone(), downloaded, no_track: 0 },
         cache: cache.clone(),
         bbox: None,
     };
@@ -194,7 +197,7 @@ pub fn ensure(cache: &Cache, w: &Wanted, o: &FetchOptions, ui: &dyn Ui) -> Resul
     if let Some(b) = near {
         let mut f = Flights {
             store: area_root(cache).join("store"),
-            info: Info { provider: "adsb.lol", source: Source::Area, dates: dates.clone(), downloaded: 0, no_track: 0 },
+            info: Info { provider: "adsb.lol", source: Source::Area, mixed: false, dates: dates.clone(), downloaded: 0, no_track: 0 },
             cache: cache.clone(),
             bbox: Some(b),
         };

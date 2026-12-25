@@ -95,7 +95,7 @@ export class LocateForm extends EventTarget {
     const v = this.values(), c = this.center(), some = v.near || v.claim, said = placed(v.claim), wide = this.scope.days > 1 || v.tolerance_s === ANY_TIME;
     $("start-hint").textContent = this.cut && !v.start ? "Needed when you use only part of the recording: the time saved in the file doesn't go with the part." : v.start && this.scope.text($("start").value || $("start").day, $("tz").value, v.tolerance_s) || (v.start ? `That is ${utcText(v.start)}. Check the time zone: an hour out is the most common reason for no answer.`
       : "Leave empty to use the time saved in the file, if it has one. A rough time is fine with a wider “give or take”.");
-    if (!v.start && this.scope.days > 1) $("start-hint").textContent = "Fill in the first date it could have been, and a rough time of day.";
+    if (!v.start && wide) $("start-hint").textContent = v.tolerance_s === ANY_TIME ? "Fill in the first date it could have been." : "Fill in the first date it could have been, and a rough time of day.";
     $("clock").disabled = v.tolerance_s === ANY_TIME;
     const slip = $("start").problem(v.tolerance_s === ANY_TIME);
     if (slip && !$("start").typing) $("start-hint").textContent = slip;
@@ -249,7 +249,8 @@ export class LocateForm extends EventTarget {
     const slip = $("start").problem(this.values().tolerance_s === ANY_TIME);
     if (slip) { this.error(slip); $("start").focus(); return; }
     if (this.cut && !this.values().start) { this.error("Give the start time of the whole recording to use only part of it."); $("start").focus(); return; }
-    if (!this.values().start && this.scope.days > 1) { this.error("Give the first date it could have been."); $("start").focus(); return; }
+    if (!this.values().start && (this.scope.days > 1 || this.values().tolerance_s === ANY_TIME)) { this.error("Give the first date it could have been."); $("start").focus(); return; }
+    if (this.scope.unseen()) { this.error("Look at what this search takes, under “When did it start?”. Then press Locate again to start it."); this.scope.refresh(true); return; }
     if (this.scope.blocked()) { this.error(this.scope.blocked()); $("disk").focus(); return; }
     const c = this.center();
     if (c && !covered(c)) { this.error("Pick a place inside the 48 connected US states."); $("near").focus(); return; }

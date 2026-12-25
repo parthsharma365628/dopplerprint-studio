@@ -48,7 +48,7 @@ const SILENT: f32 = 1.0 / 32768.0;
 /// Below this a recording without a pass is reported as too short.
 const SHORT_S: f64 = 15.0;
 
-/// Rankings kept from a search of many windows. Only the best of them can hold an answer or a possible one.
+/// Different best flights whose rankings are kept from a search of many windows. Only the best of them can hold an answer or a possible one.
 const KEPT: usize = 6;
 
 /// One window's search that matched something.
@@ -147,13 +147,20 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let (flights, skipped) = many::gather(&cache, req, reach, &mut plan, &fo, ui)?;
     rep.flights = flights.info();
     let many = plan.many() || !skipped.is_empty();
-    rep.days = many.then(|| super::days::Days { skipped, ..plan.report() });
+    rep.days = (many || req.days > 1).then(|| super::days::Days { skipped, ..plan.report() });
     let nationwide = near.is_none();
     let (area, events) = match near {
         Some(a) => (a, events),
         None => {
             ui.step("nationwide", 0.3, "No --near given: searching the whole country for flights that fit...");
-            let (a, used) = nationwide::find_area(&cache, &audio, &events, &plan, &|w| flights.covers(w), &cfg, ui)?;
+            let (a, used) = match nationwide::find_area(&cache, &audio, &events, &plan, &|w| flights.covers(w), &cfg, ui)? {
+                nationwide::Found::Area(a, used) => (a, used),
+                nationwide::Found::Rivals(why, rivals) => {
+                    let dir = req.out.clone().unwrap_or_else(|| default_out(req));
+                    super::rivals::show(rep, &dir, &cache, &flights, &plan, &events, &rivals, prior.nominal, ui)?;
+                    return stop(rep, Code::OtherTime, &why);
+                }
+            };
             ui.info(&format!("nationwide match near {:.4}, {:.4}; refining there", a.lat, a.lon));
             rep.area = Some(a.clone());
             // Refine on the passes the nationwide answer was built from; dropping by SNR would shed a faint real one.
@@ -250,7 +257,17 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         bests.push(best.clone());
         hits.push(Hit { window: i, res, used, params, air });
         hits.sort_by(|a, b| b.best().score.total_cmp(&a.best().score));
-        hits.truncate(KEPT);
+        // Windows side by side often find the same flight, which must not push another one out.
+        let mut sets: Vec<&[String]> = Vec::new();
+        let keep = hits.iter().take_while(|h| {
+            let ids = h.best().track_ids.as_slice();
+            if !sets.contains(&ids) {
+                sets.push(ids);
+            }
+            sets.len() <= KEPT
+        });
+        let keep = keep.count();
+        hits.truncate(keep);
     }
     if hits.is_empty() && abstained {
         return stop(rep, Code::UnknownAircraft, "no logged flight explains the passes heard better than an unknown aircraft would; no location is reported.");
@@ -298,8 +315,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         let mut regs = registrations(&cache.typedb(), &icaos);
         regs.extend(logs.iter().zip(&flew).filter(|(_, flew)| **flew).map(|(l, _)| (l.icao24, l.name.clone())));
         let t_cpa: Vec<f64> = hit.used.iter().zip(flown).map(|(e, f)| f.as_ref().map_or(e.fit.best.t_cpa_arrive, |f| f.t_closest_s)).collect();
-        let nominal = plan.windows[hit.window].nominal;
-        let clock = Clock { start_unix: c.clock, start_utc: fmt_utc(c.clock), offset_from_given_s: c.clock - nominal };
+        let clock = Clock { start_unix: c.clock, start_utc: fmt_utc(c.clock), offset_from_given_s: c.clock - prior.nominal };
         (matched(c, &t_cpa, tracks, &|icao| regs.get(&icao).cloned()), clock)
     };
     let (aircraft, clock) = details(hit, best, &flown);
@@ -373,7 +389,8 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let dir = req.out.clone().unwrap_or_else(|| default_out(req));
     results::clear_possible(&dir);
     let rankings: Vec<&[Candidate]> = hits.iter().map(|h| h.res.ranked.as_slice()).collect();
-    let picked = possible::pick(&rankings, req.engine);
+    let doubted = rep.reasons.iter().any(|r| r.code == Code::OtherTime).then(|| hits.iter().position(|h| h.best().track_ids != best.track_ids)).flatten().map(|h| (h, 0));
+    let picked = possible::pick(&rankings, req.engine, doubted);
     // A single match is what the report itself is about, unless the day is what was looked for.
     let picked = if picked.len() > 1 || (many && rep.status != Status::Found) { picked } else { Vec::new() };
     for (rank, (h, i)) in (1..).zip(picked) {
@@ -490,7 +507,7 @@ fn default_out(req: &LocateRequest) -> PathBuf {
     PathBuf::from("dopplerprint-results").join(stem)
 }
 
-fn load_tracks(from: &Fleet, a: &Area, window: (f64, f64), ui: &dyn Ui) -> Result<Vec<Track>> {
+pub(super) fn load_tracks(from: &Fleet, a: &Area, window: (f64, f64), ui: &dyn Ui) -> Result<Vec<Track>> {
     let q = TrackQuery {
         t_start: window.0,
         t_end: window.1,

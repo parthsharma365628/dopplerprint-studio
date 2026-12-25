@@ -353,7 +353,7 @@ fn finds_the_day_when_only_the_time_of_day_is_known() {
     let days = rep.days.as_ref().unwrap();
     assert_eq!((days.windows, days.skipped.len()), (1, 3));
     let clock = rep.clock.as_ref().unwrap();
-    assert!((clock.start_unix - fx.start).abs() < 3.0 && (clock.offset_from_given_s + 20.0).abs() < 3.0, "{clock:?}");
+    assert!((clock.start_unix - fx.start).abs() < 3.0 && (clock.offset_from_given_s - 2.0 * 86_400.0 + 20.0).abs() < 3.0, "from the start given: {clock:?}");
     let at = rep.location.as_ref().map(|l| (l.lat, l.lon)).or(rep.rejected.map(|l| (l.lat, l.lon))).unwrap();
     assert!(distance_m(at.0, at.1, fx.obs.0, fx.obs.1) < 400.0);
     assert_eq!(rep.aircraft[0].icao24, "a03a42");
@@ -392,4 +392,89 @@ fn a_whole_day_gives_possible_matches_and_no_answer() {
     let again = LocateRequest { start: Some(local_edt(fx.start + 20.0)), start_tolerance: None, ..req };
     let rep = app::locate(&again, &QuietUi).unwrap();
     assert!(rep.possible.is_empty() && rep.days.is_none() && !out.join("possible-1").exists());
+}
+
+/// Fills the store with the fixture's flight flown at other times, `later_s` on, and by other aircraft.
+fn fly_again(fx: &Fixture, flights: &[(f64, &str)]) {
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/adsb/traces/42/trace_full_a03a42.json");
+    let trace: serde_json::Value = serde_json::from_reader(flate2::read::GzDecoder::new(std::fs::File::open(from).unwrap())).unwrap();
+    let mut days = std::collections::BTreeSet::new();
+    for (later_s, icao) in flights {
+        let mut t = trace.clone();
+        t["timestamp"] = serde_json::json!(trace["timestamp"].as_f64().unwrap() + later_s);
+        t["icao"] = (*icao).into();
+        let day = fx.tmp.path().join("again").join(civil_date(fx.start + later_s));
+        std::fs::create_dir_all(day.join("42")).unwrap();
+        std::fs::write(day.join(format!("42/trace_full_{icao}.json")), t.to_string()).unwrap();
+        days.insert(day);
+    }
+    let opts = dp_core::adsb::IngestOptions { typedb_dir: Some(fx.cache.join("typedb")), ..Default::default() };
+    for day in days {
+        dp_core::adsb::ingest_day(&day, &fx.cache.join("adsb/store"), &opts).unwrap();
+    }
+}
+
+fn assert_both_days(rep: &app::Report, out: &std::path::Path, fx: &Fixture) {
+    assert_eq!((rep.status, rep.reasons[0].code), (Status::Inconclusive, app::report::Code::OtherTime), "{:?}", rep.message);
+    assert!(rep.location.is_none());
+    let mut days: Vec<f64> = rep.possible.iter().map(|p| ((p.clock.start_unix - fx.start) / 86_400.0).round()).collect();
+    days.sort_by(f64::total_cmp);
+    assert_eq!(days, [0.0, 1.0], "both are shown: {:?}", rep.possible);
+    for p in &rep.possible {
+        assert_eq!(p.aircraft[0].icao24, "a03a42");
+        assert!((p.clock.offset_from_given_s - (p.clock.start_unix - fx.start)).abs() < 1.5);
+        let json: serde_json::Value = serde_json::from_slice(&std::fs::read(out.join(format!("possible-{}/result.json", p.rank))).unwrap()).unwrap();
+        assert_eq!((json["status"].as_str(), json["location"].is_null()), (Some("inconclusive"), true));
+        assert!(out.join(format!("possible-{}/result.geojson", p.rank)).is_file());
+    }
+}
+
+/// The flight that puts the best one in doubt is always shown beside it, with either engine.
+#[test]
+fn the_same_flight_on_two_days_is_shown_twice() {
+    let fx = Fixture::build();
+    fly_again(&fx, &[(86_400.0, "a03a42")]);
+    let out = fx.tmp.path().join("two");
+    for engine in [Engine::Standard, Engine::Geodoppler] {
+        let req = LocateRequest {
+            audio: fx.audio.clone(),
+            start: Some(local_edt(fx.start)),
+            days: 2,
+            near: Some(fx.near()),
+            engine,
+            cache: Some(fx.cache.clone()),
+            config: Some(fx.config.clone()),
+            out: Some(out.clone()),
+            offline: true,
+            ..LocateRequest::default()
+        };
+        assert_both_days(&app::locate(&req, &QuietUi).unwrap(), &out, &fx);
+    }
+}
+
+/// Without a place there is nowhere to look closer, so the matches of the nationwide search itself are shown.
+#[test]
+fn nationwide_matches_on_two_days_are_shown() {
+    let fx = Fixture::build();
+    // A nationwide search needs two aircraft: the clip twice over is a second one two minutes behind the first.
+    let mut wav = hound::WavReader::open(&fx.audio).unwrap();
+    let once: Vec<i16> = wav.samples::<i16>().map(Result::unwrap).collect();
+    let mut twice = hound::WavWriter::create(fx.tmp.path().join("twice.wav"), wav.spec()).unwrap();
+    once.iter().chain(&once).for_each(|x| twice.write_sample(*x).unwrap());
+    twice.finalize().unwrap();
+    fly_again(&fx, &[(0.0, "a03a42"), (120.0, "a03a43"), (86_400.0, "a03a42"), (86_520.0, "a03a43")]);
+    let out = fx.tmp.path().join("two");
+    let req = LocateRequest {
+        audio: fx.tmp.path().join("twice.wav"),
+        start: Some(local_edt(fx.start)),
+        days: 2,
+        cache: Some(fx.cache.clone()),
+        config: Some(fx.config.clone()),
+        out: Some(out.clone()),
+        offline: true,
+        ..LocateRequest::default()
+    };
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    eprintln!("{}locate took {:.1} s", app::text::render(&rep), rep.runtime_s);
+    assert_both_days(&rep, &out, &fx);
 }
