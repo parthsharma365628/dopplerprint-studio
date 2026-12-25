@@ -587,6 +587,14 @@ const CHECKS = {
     assert.deepEqual(sent, [null, null, 1600].map((ground_m) => ({ near: "Denver", ground_m, source: "adsb.lol" }))); assert.ok(tiles.some((t) => t.endsWith("/10/213/388.png")), tiles.join()); assert.deepEqual(p.problems, []);
   },
 
+  async "Looking for planes goes on while another page is open"(b, base) {
+    let asked = 0; const p = await open(b, base, { "POST /api/overhead": () => { asked++; return { area: { label: "Marion, OH", lat: 40.58, lon: -83.13 }, planes: [] }; } });
+    await go(p, base, "new"); await p.fill("#near", "40.58, -83.13"); await p.click("#coming"); await p.waitForFunction(() => /Still looking/.test(document.querySelector("#coming-note").textContent));
+    await p.click('nav a:has-text("My recordings")'); await p.waitForFunction(() => !document.querySelector("#coming")); const before = asked;
+    await p.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 20000; }); for (let i = 0; i < 40 && asked === before; i++) await sleep(100);
+    assert.ok(asked > before, "it stopped asking"); await p.click('nav a:has-text("Locate")'); assert.equal(await p.textContent("#coming"), "Stop looking"); assert.deepEqual(p.problems, []);
+  },
+
   async "Older recordings can be loaded and searched"(b, base) {
     const one = (i) => ({ ...job("found"), id: `aaaaaaaaaaaa-${String(999 - i).padStart(6, "0")}`, file_name: `walk ${i}.wav`, outcome: { status: "found", summary: { best: { lat: 40 + i / 1000, lon: -83 } } } }), all = Array.from({ length: 250 }, (_, i) => one(i)), asked = [];
     const p = await open(b, base, { "GET /api/jobs": (q) => { const last = new URL(q.url()).searchParams.get("before"); asked.push(last); const from = last ? all.findIndex((j) => j.id === last) + 1 : 0; return { jobs: all.slice(from, from + 200), total: 250 }; } });
