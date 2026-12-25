@@ -65,6 +65,15 @@ pub struct Answer {
     pub from_peak_m: f64,
 }
 
+impl Posterior {
+    /// The same for several recordings of one spot. Two flights that flew along one line leave the mirror as open as one
+    /// flight does, so the side only counts as settled when the mirror has dropped out of the region.
+    pub fn of_several(mut self) -> Self {
+        self.side_resolved = self.modes.iter().all(|m| !m.mirror || m.region_km2 == 0.0);
+        self
+    }
+}
+
 /// Leaves inside the region, for the cell layer.
 pub struct Inside(pub HashSet<Cell>);
 
@@ -192,6 +201,13 @@ mod tests {
         assert!(mirrored(30.0, true).side_resolved);
         let p = mirrored(0.5, true);
         assert!(p.modes.iter().any(|m| m.mirror) && !p.side_resolved, "{p:?}");
+    }
+
+    #[test]
+    fn several_recordings_settle_the_side_only_without_a_mirror() {
+        let p = mirrored(0.5, false).of_several();
+        assert!(p.modes.iter().any(|m| m.mirror) && !p.side_resolved, "{p:?}");
+        assert!(mirrored(60.0, false).of_several().side_resolved);
     }
 
     #[test]

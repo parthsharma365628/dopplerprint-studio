@@ -87,6 +87,8 @@ pub enum Code {
     OtherTime,
     /// One of several possible matches, shown on its own.
     Possible,
+    /// The other recordings given with this one agree on a spot that it doesn't fit.
+    NotWithOthers,
     /// Too little ADS-B from other times to tell a match from chance.
     Unchecked,
 }
@@ -140,6 +142,9 @@ pub struct Report {
     /// only `status` says whether the first is trusted. Empty when nothing else came close.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub possible: Vec<super::possible::Possible>,
+    /// Every recording searched together, this one first; empty when it was searched alone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recordings: Vec<super::together::Part>,
     /// Where the search ran ("cpu" or "cuda (<name>)") and how long planning and scoring took.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub device: String,
@@ -181,6 +186,7 @@ impl Report {
             flight_logs: Vec::new(),
             days: None,
             possible: Vec::new(),
+            recordings: Vec::new(),
             device: String::new(),
             timing: Default::default(),
             engine: Engine::Standard,

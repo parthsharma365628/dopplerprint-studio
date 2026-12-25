@@ -21,6 +21,7 @@ use super::place::Area;
 use super::posterior;
 use super::report::{self, Check, Clock, Code, PassesFrom, Rejected, Report, Status, alternatives, location, matched};
 use super::results::{self, ResultInput};
+use super::together::{self, First, Together};
 use super::tracing::Heard;
 use super::ui::Ui;
 use super::watch::{Stopped, Watch};
@@ -95,6 +96,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     cfg.search.backend = req.backend.unwrap_or(cfg.search.backend);
     let cfg = cfg;
     let given = given_start(req)?;
+    together::refuse(req)?;
     let mut near = req.near.is_some().then(|| resolve_area(req, &cache, ui)).transpose()?;
     rep.area = near.clone();
     let claimed = claimed(req, &cache, ui)?;
@@ -204,6 +206,18 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         p.assoc.allow_unexplained_discovered(&specs);
         (p, air)
     };
+    let shifts = plan.shifts(&|w| flights.covers(w), decoy::REGIONAL_SHIFTS);
+    let together = if req.also.is_empty() {
+        None
+    } else {
+        let (p, first) = (params(&plan.windows[0]).0, &plan.windows[0]);
+        if many {
+            return Err(NeedsInput("recordings can only be searched together when the start of each is known to within 3 hours.".into()).into());
+        }
+        let first = First { audio: &audio, events: &events, prior: first, params: &p, shifts: &shifts, heard: rep.events_found };
+        let load = Box::new(|w| load_tracks(&flights, &area, w, ui));
+        Some(Together::new(req, &cache, &cfg, &area, dem.as_ref(), &first, load, &logs, &fo, ui)?)
+    };
     let heading = |air: &Air, rep: &mut Report| {
         rep.air = air.source.clone();
         ui.step("search", 0.5, &format!(
@@ -226,7 +240,6 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             }
         }
     };
-    let shifts = plan.shifts(&|w| flights.covers(w), decoy::REGIONAL_SHIFTS);
     let checks = if shifts.is_empty() && many { 0 } else { decoy::REGIONAL };
     let mut watch: Option<Watch<'_>> = None;
     let (mut hits, mut abstained): (Vec<Hit>, bool) = (Vec::new(), false);
@@ -244,7 +257,13 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             heading(&air, rep);
             Watch::new(ui, "search", "Searching", (0.5, 0.7), tracks.iter().filter(|t| !t.is_empty()).count()).warn(checks, shorter(&prior, &area, many))
         });
-        let (res, used) = search(&tracks[i], &params, watch)?;
+        let (res, used) = match &together {
+            Some(t) => (t.answer(watch)?, events.clone()),
+            None => search(&tracks[i], &params, watch)?,
+        };
+        if let Some(t) = &together {
+            (rep.tracks_considered, rep.recordings) = (t.flights.get(), t.parts(&cache));
+        }
         watch.round += 1;
         rep.cells_scored += res.cells_scored;
         rep.timing += res.timing;
@@ -292,7 +311,9 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     // Only a turn that was matched along the flight's path says anything about the region or the side.
     let turned = flown.iter().flatten().any(|f| f.turned_deg >= TURNED_DEG);
     // The 90% area is calibrated for the standard engine's scores only.
-    let calibrated = (req.engine == Engine::Standard).then(|| posterior::posterior(&res.ranked, &search_region(&area), hit.params.coarse_step_m, used.len(), turned)).flatten();
+    let calibrated = (req.engine == Engine::Standard).then(|| posterior::posterior(&res.ranked, &search_region(&area), hit.params.coarse_step_m, together.as_ref().map_or(used.len(), Together::passes), turned)).flatten();
+    let backed = together.as_ref().map_or(1, Together::count_backing);
+    let calibrated = calibrated.map(|(p, inside, rows)| (if backed > 1 { p.of_several() } else { p }, inside, rows));
     rep.posterior = calibrated.as_ref().map(|c| c.0.clone());
     rep.air = describe_used(&hit.air, best, &tracks[hit.window], dem.as_ref());
     let (alts, margin) = alternatives(&res.ranked, req.engine.window());
@@ -315,6 +336,12 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let explained = |i: &(usize, &search::score::EventScore)| best.track_ids[i.0] != UNEXPLAINED_ID;
     let weakest = best.events.iter().enumerate().filter(explained).min_by(|a, b| a.1.z.total_cmp(&b.1.z));
     match weakest {
+        _ if together.as_ref().is_some_and(|t| !t.first_counts()) => rep.doubt(
+            Code::NotWithOthers,
+            "this recording doesn't fit the spot the others agree on: its start time may be wrong, it may be from somewhere else, or its plane may be missing from the flight log. Search the others without it.",
+        ),
+        // Each of them already has a clear match.
+        _ if backed > 1 => rep.status = Status::Found,
         Some((i, w)) if w.z < req.engine.min_event() => {
             rep.doubt(Code::WeakFit, format!(
                 "the best spot explains pass {} only weakly (match {:.2} < {:.2}).",
@@ -339,6 +366,11 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         let mut watch = Watch::new(ui, "decoys", "Checking other times", (0.7, 0.97), decoy::REGIONAL * plan.windows.len());
         // One round repeats the whole search, so that searching more start times also gives chance more tries.
         let mut search_decoy = |d: f64| -> Result<Outcome> {
+            if let Some(t) = &together {
+                let o = t.moved(d, &mut watch)?;
+                if o == Outcome::Skipped { watch.skip() } else { watch.round += 1 }
+                return Ok(o);
+            }
             let moved: Vec<StartPrior> = (0..plan.windows.len()).map(|i| plan.moved(i, d)).collect();
             let decoys = moved
                 .iter()

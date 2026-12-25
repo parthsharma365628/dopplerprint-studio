@@ -24,6 +24,7 @@ pub mod report;
 pub mod results;
 mod run;
 pub mod text;
+pub mod together;
 pub mod tracing;
 pub mod ui;
 mod watch;
@@ -91,6 +92,8 @@ pub struct LocateRequest {
     pub tuning: Option<tracing::Tuning>,
     /// Passes picked or drawn by hand, used instead of the ones found.
     pub passes: Option<Vec<tracing::PassSpec>>,
+    /// Other recordings made at the same spot, searched together with this one.
+    pub also: Vec<together::Also>,
 }
 
 impl Default for LocateRequest {
@@ -120,6 +123,7 @@ impl Default for LocateRequest {
             max_events: 4,
             tuning: None,
             passes: None,
+            also: Vec::new(),
         }
     }
 }

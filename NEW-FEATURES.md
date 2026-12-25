@@ -380,3 +380,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   month are not tested** (`docs/research/many_days_2026-12-25.md`, with steps for testing on a GPU). Proof: `app::days::tests`,
   `app::many::tests`, `app::possible::tests`, `finds_the_day_when_only_the_time_of_day_is_known`,
   `a_whole_day_gives_possible_matches_and_no_answer`, and the web checks "An unknown date" and "Possible matches".
+- 2026-12-26 01:25 IST (Claude, same spot thread), new entry FEAT-20261226-S1, chosen by the owner from a list of ideas: `ACCEPTED`, `IN PROGRESS`.
+  Search several recordings made at one spot, at any times, as one: each keeps its own clock and flights, and their scores are added. A
+  recording that fits no better than flights from other times would is left out. This is the "same-site" idea in echolocate's `fuse-site`
+  ([note](docs/research/similar_projects_2026-11-05.md)); no code was taken, as it has to work on this engine's own scores.
