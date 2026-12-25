@@ -477,4 +477,7 @@ fn nationwide_matches_on_two_days_are_shown() {
     let rep = app::locate(&req, &QuietUi).unwrap();
     eprintln!("{}locate took {:.1} s", app::text::render(&rep), rep.runtime_s);
     assert_both_days(&rep, &out, &fx);
+    let first: serde_json::Value = serde_json::from_slice(&std::fs::read(out.join("possible-1/result.json")).unwrap()).unwrap();
+    let (one, all) = (first["tracks_considered"].as_u64().unwrap(), rep.tracks_considered as u64);
+    assert!(one >= 2 && all > one, "every flight compared counts, not only those that match: {one} of {all}");
 }

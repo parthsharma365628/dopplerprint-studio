@@ -36,7 +36,7 @@ pub fn show(rep: &mut Report, dir: &std::path::Path, cache: &Cache, flights: &Fl
         one.reasons = vec![Reason { code: Code::Possible, message: "one of several flights that fit; not confirmed.".into() }];
         one.rejected = Some(Rejected { lat: c.lat_deg, lon: c.lon_deg, score: c.score });
         (one.duration_s, one.engine, one.area) = (rep.duration_s, rep.engine, Some(area));
-        (one.events_found, one.events_used, one.tracks_considered) = (rep.events_found, used.len(), tracks.len());
+        (one.events_found, one.events_used, one.tracks_considered) = (rep.events_found, used.len(), r.flights);
         one.terrain = "as in the quick search of the whole country".into();
         one.air = "still air, as in the quick search of the whole country".into();
         (one.aircraft, one.clock) = (aircraft.clone(), Some(clock.clone()));
