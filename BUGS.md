@@ -1543,6 +1543,19 @@ seen_pos > 0 because in_s = -age.
   At most 30 MB is unpacked per file, and only as many files at once as there are processor cores; the longest of 6,100
   real traces has 6 MB, none is empty, and all are still recognised. Test `a_pool_with_files_missing_is_not_trusted`.
 
+### BUG-20261225-96 (P3, PR #33) — Map circle can exceed / contradict the searched circle
+
+- Status: RESOLVED (commit `0f4a2fd`)
+- Found: 2026-12-25 09:26 IST, at main 2d8a0ce
+- Where: crates/dp-serve/src/web/form.js:14-20 (searched())
+- Wrong result: node probe — claim-only 40,-83,60 draws km=60 while the
+    engine searches around() clamped to 50 km, so the map shows ground that
+    will not be searched (same for a claim box with half-diagonal >50 km).
+    Invalid input is also drawn: near 40,-83,-5 gives km=-5, near 140,-83
+    gives centre lat 140, an inverted box gives a positive circle — all cases
+    the engine rejects.
+- 2026-12-25 09:55 IST (Claude, interface): `searched()` now follows `area()` and `around()` in the engine, and draws nothing for a place the engine turns down. The hint under "Roughly where?" names the same distance. Web check "The map shows the circle that will be searched", with every case above.
+
 ### BUG-20261225-97 (P3, PR #31) — Garbage-typed fixes still count as a whole trace (residual BUG-94)
 
 - Status: RESOLVED (same commit as this entry)

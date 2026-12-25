@@ -10,13 +10,21 @@ import { coming } from "./coming.js";
 const size = (b) => (b >= 999.95e6 ? `${(b / 1e9).toFixed(1)} GB` : b > 999e3 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
 const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
 
-/** The circle a search covers, `{center: [lng, lat], km}`, when its place is given in numbers: lat,lon or lat,lon,radius or west,south,east,north. Null for a name. */
-export function searched({ near, claim, radius_km }) {
-  const n = (near || claim || "").split(",").map((x) => (x.trim() ? Number(x) : NaN));
+/** A place given in numbers as `{at: [lng, lat], km}`: lat,lon or lat,lon,radius or west,south,east,north. Null for a name or for numbers that make no place. */
+function placed(text) {
+  const n = (text || "").split(",").map((x) => (x.trim() ? Number(x) : NaN));
   if (n.length < 2 || n.length > 4 || !n.every(Number.isFinite)) return null;
-  const box = n.length === 4, [lat, lng] = box ? [(n[1] + n[3]) / 2, (n[0] + n[2]) / 2] : n;
-  const own = box ? Math.hypot((n[3] - n[1]) * 111, (n[2] - n[0]) * 111 * Math.cos(lat * Math.PI / 180)) / 2 : n[2];
-  return { center: [lng, lat], km: radius_km || (near ? own || 10 : Math.max(own || 0, 10)) };
+  if (n.length < 4) return Math.abs(n[0]) <= 90 && Math.abs(n[1]) <= 180 ? { at: [n[1], n[0]], km: n[2] ?? null } : null;
+  const [w, s, e, north] = n, lat = (s + north) / 2;
+  if (w >= e || s >= north || Math.max(-w, e) > 180 || Math.max(-s, north) > 90) return null;
+  return { at: [(w + e) / 2, lat], km: Math.hypot((north - s) * 111, (e - w) * 111 * Math.cos(lat * Math.PI / 180)) / 2 };
+}
+/** The circle a search covers, `{center, km}`, by the engine's rules (`area` and `around` in dp-core). Null for a name, or when the engine will turn the place down. */
+export function searched({ near, claim, radius_km }) {
+  const p = placed(near || claim);
+  if (!p || !covered(p.at) || (!near && p.km !== null && !(p.km > 0 && p.km <= 600))) return null;
+  const km = radius_km || (near ? p.km ?? 10 : Math.min(50, Math.max(p.km ?? 0, 10)));
+  return km > 0 && km <= 50 ? { center: p.at, km } : null;
 }
 
 export class LocateForm extends EventTarget {
@@ -87,27 +95,28 @@ export class LocateForm extends EventTarget {
   area() { this.dispatchEvent(new CustomEvent("area", { detail: searched(this.values()) || { center: null, km: 10 } })); }
 
   hints() {
-    const v = this.values(), c = this.center(), placed = v.near || v.claim;
+    const v = this.values(), c = this.center(), some = v.near || v.claim, said = placed(v.claim);
     $("start-hint").textContent = this.cut && !v.start ? "Needed when you use only part of the recording: the time saved in the file doesn't go with the part." : v.start ? `That is ${utcText(v.start)}. Check the time zone: an hour out is the most common reason for no answer.`
       : "Leave empty to use the time saved in the file, if it has one. A rough time is fine with a wider “give or take”.";
     const out = c && !covered(c);
     $("near-hint").textContent = out ? "That point is outside the covered area, so there is no flight match to be made there."
       : v.near ? "The true spot must be inside this distance. Smaller is faster and less likely to match by luck."
-        : v.claim ? `Leave empty to search the ${metresText(1000 * (v.radius_km || 10))} around the claimed place.`
+        : said && !covered(said.at) ? "The claimed place is outside the covered area, so fill in where to search instead."
+        : v.claim ? `Leave empty to search the ${metresText(1000 * (searched(v)?.km || v.radius_km || 10))} around the claimed place.`
         : "Leave empty to search the whole country. That takes 15 to 20 minutes and needs two separate aircraft in the clip.";
-    const pick = placed ? $("flights").value : "day";
-    $("flights-hint").textContent = !placed ? "A search of the whole country needs every flight that day, about 3.5 GB the first time."
+    const pick = some ? $("flights").value : "day";
+    $("flights-hint").textContent = !some ? "A search of the whole country needs every flight that day, about 3.5 GB the first time."
       : pick === "day" ? "About 3.5 GB once, then every search of that day is ready. Worth it for several recordings from one day."
         : "0.1 to 0.6 GB for most places, more near big cities. If that day is already on this computer, nothing is downloaded.";
     const other = $("method").value === "geodoppler";
     $("method-hint").textContent = !other ? "To double-check an answer, search again with the other engine and see if it picks the same spot."
-      : placed ? "A separate way to match the sound to flights. It gives a spot but no 90% area."
+      : some ? "A separate way to match the sound to flights. It gives a spot but no 90% area."
         : "This engine needs a place to search near. Fill in “Roughly where?” or choose the standard engine.";
-    $("method-hint").classList.toggle("error", other && !placed);
+    $("method-hint").classList.toggle("error", other && !some);
     $("claim-hint").textContent = other && v.claim ? "Only the standard engine gives the 90% area a claim is compared with. With this one the answer is always “can't tell”."
       : `Says whether the sound fits that place at the start time above, doesn't fit it, or can't tell. “Doesn't fit” needs a good match elsewhere, so search at least ${metresText(25000)} around to give one a chance. The usual answer to a false claim is still “can't tell”.`;
     $("near-hint").classList.toggle("error", !!out);
-    const lost = this.logs.length > 0 && !placed;
+    const lost = this.logs.length > 0 && !some;
     $("log-hint").textContent = this.badLog || (lost ? "Your own flight log needs a place to search near. Fill in “Roughly where?”."
       : "For a flight the public data misses. GPX, KML, a CSV from a tracking site, or a readsb trace, with times and heights. It stays on this computer.");
     $("log-hint").classList.toggle("error", !!this.badLog || lost);
