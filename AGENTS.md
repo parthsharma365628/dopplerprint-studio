@@ -35,6 +35,7 @@ cargo test --release --workspace                       # everything
 cargo test --release -p dp-serve                       # web server and embedded files
 node tools/web_e2e.js <url> <wav>                      # the site in a real browser, see docs/WEB.md
 node tools/web_checks.js [name]                          # the site alone, engine faked; a name runs matching checks
+node tools/readme_shots.js <url> [name]                 # takes the README pictures again, after `serve --demo`
 dopplerprint flights --near 40.5,-83.2 --start 2026-12-20T18:00Z --yes  # what flew over; a quick check of flight data
 python3 tools/bench_chance.py <bin> <cache> <date> <out>  # right and wrong start times on real traffic; see --help
 cargo run --release -p dp-core --example plane_from_mics -- 40 1  # the plane from 2-3 microphones, simulated
