@@ -75,13 +75,14 @@ fn upload_runs_to_a_found_result_with_artifacts() {
     let h = serve(tmp.path());
     assert!(request(&h, "GET", "/", &[], b"").body.starts_with(b"<!doctype html>"));
 
-    let r = upload(&h, "walk.wav", json!({ "start": START, "tolerance_s": 60, "near": "Livermore, CA" }), WAV);
+    let r = upload(&h, "walk.wav", json!({ "start": START, "tolerance_s": 60, "near": "Livermore, CA", "claim": " Tracy, CA " }), WAV);
     assert_eq!(r.status, 202, "{}", String::from_utf8_lossy(&r.body));
     let id = r.json()["id"].as_str().unwrap().to_string();
     let job = wait_done(&h, &id);
     assert_eq!(job["outcome"]["status"], "found");
     assert_eq!(job["file_name"], "walk.wav");
     assert_eq!(job["form"]["start"], START);
+    assert_eq!(job["form"]["claim"], "Tracy, CA");
     assert!(job["outcome"]["summary"]["best"]["lat"].is_f64());
     assert_eq!(job["events"].as_array().unwrap().len(), 4);
 

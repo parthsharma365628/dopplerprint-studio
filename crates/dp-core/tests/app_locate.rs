@@ -242,6 +242,19 @@ fn missing_inputs_and_offline_data_need_input() {
     assert!(no_near.message.as_deref().unwrap().contains("no aircraft pass"));
     assert!(app::missing_fields(&no_near_req, &no_near).is_empty());
 
+    // A claim stands in for --near; one that can't be read is asked for by its own name, whatever --near is.
+    let claim_req = |near: Option<&str>, claim: &str| LocateRequest { near: near.map(Into::into), claim: Some(claim.into()), ..no_near_req.clone() };
+    for near in [None, Some("40.41,-83.2")] {
+        let bad_req = claim_req(near, "140,-83.2");
+        let bad = run(&bad_req);
+        assert_eq!((bad.status, app::missing_fields(&bad_req, &bad)), (Status::NeedsInput, vec!["claim"]), "{:?}", bad.message);
+        assert!(!bad.message.unwrap().contains("--near"));
+        let quiet = run(&claim_req(near, "40.42,-83.2"));
+        assert_eq!((quiet.status, quiet.claim.unwrap().fit), (Status::Inconclusive, app::claim::Fit::CantTell));
+    }
+    let bad_near = claim_req(Some("140,-83.2"), "40.42,-83.2");
+    assert_eq!(app::missing_fields(&bad_near, &run(&bad_near)), ["near"]);
+
     let no_zone = run(&LocateRequest { start: Some("2026-09-08 13:00".into()), near: Some("40.41,-83.2".into()), ..base.clone() });
     assert!(no_zone.message.as_deref().unwrap().contains("UTC offset"));
 

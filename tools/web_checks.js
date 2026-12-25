@@ -169,6 +169,30 @@ const CHECKS = {
     assert.match(await p.innerText("#method-hint"), /double-check/);
   },
 
+  async "FEAT-20261225-04 a claimed place is sent, stands in for the place, and only a trusted answer speaks for or against it"(b, base) {
+    const place = { lat: 40.41, lon: -83.2, radius_km: 5, label: "Marion <b>" }, r = sample("one-pass").result, say = (fit) => ({ ...r, claim: { fit, place, distance_km: 0, message: `engine says ${fit}` } });
+    let result = say("consistent"), status = "found";
+    const form = { start: "2026-09-08T09:23:30-04:00", tolerance_s: 60, near: null, radius_km: null, claim: "Marion, OH" };
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: () => job(status, { form }), [`GET /api/jobs/${ID}/files/json`]: () => result, [`GET /api/jobs/${ID}/files/geojson`]: sample("one-pass").geojson });
+    for (const [fit, st, title] of [["consistent", "found", /place fits/], ["does_not_fit", "found", /doesn't fit/], ["cant_tell", "found", /Can't tell/], ["consistent", "inconclusive", /Can't tell/]]) {
+      status = st; result = { ...say(fit), status: st, ...(st === "found" ? {} : { location: null, posterior: null }) };
+      await p.goto(`${base}#new`); await go(p, base, `job-${ID}`);
+      await p.waitForSelector("#claim-result");
+      assert.match(await p.textContent("#claim-result h2"), title, `${fit} with ${st}`);
+      assert.match(await p.textContent("#claim-result"), /Claimed: Marion <b>/, "engine text is text");
+    }
+    await go(p, base, `again-${ID}`);
+    await p.waitForFunction(() => document.querySelector("#claim")?.value === "Marion, OH");
+    assert.ok(await p.isVisible("#claim"), "a claim given before is in sight");
+    assert.match(await p.innerText("#near-hint"), /around the claimed place/);
+    await p.click("text=Advanced"); await p.selectOption("#method", "geodoppler");
+    assert.match(await p.innerText("#claim-hint"), /Only the standard engine/);
+    assert.match(await p.innerText("#method-hint"), /separate way/, "the claim is a place to search near");
+    const [sent] = await Promise.all([p.waitForRequest((q) => q.method() === "POST" && /rerun/.test(q.url())), p.click("#submit")]);
+    assert.equal(sent.postDataJSON().claim, "Marion, OH");
+    assert.deepEqual(p.problems, []);
+  },
+
   async "a flight log says what it holds, needs a place, is sent, and comes back when searching again"(b, base) {
     const log = { id: "aaaaaaaaaaaa-000001", name: "mine.gpx" }, form = { start: null, tolerance_s: null, near: "40.4246, -83.2120", radius_km: null, engine: "geodoppler", logs: [log] };
     const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("needs_input", { form, files: {} }),
