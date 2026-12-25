@@ -29,6 +29,29 @@ Without `--start`, the file's own timestamp is used: MP4/M4A/MOV `creation_time`
 time and a UTC offset. Devices stamp either the start or the end of a recording, so the window then spans
 both. A tag without a time zone is not guessed at; dopplerprint asks for `--start` instead.
 
+<a id="days"></a>**When the date isn't known** (`--days N`, up to 31): searches N days from the one in `--start`, each around the same time
+of day, give or take `--start-tolerance`. `--start-tolerance 12h` around noon searches every hour of each day. Add `--estimate`
+to see the number of searches, the download, the disk space and a rough time without starting anything.
+
+```bash
+dopplerprint locate walk.m4a --start "2026-09-01 14:00 -04:00" --start-tolerance 30m --days 7 --near "Marion, OH" --estimate
+```
+
+- More days mean more flights that fit by luck. The chance check repeats the whole search, all days together, at nine other
+  times of day, so it stays as strict as for one day. A true match can fail it because of that.
+- It needs those other times of day. From about 1 hour either side upwards there are too few left, and the search can only
+  list possible matches. It never reports a location then.
+- When a flight at another of the times searched fits nearly as well, the result is inconclusive.
+- Days without published flight data are left out and listed. Every day uses the UTC offset of `--start`, so across a
+  clock change allow at least an hour.
+- Flights that fit about equally well are listed under `possible`, each with its own files in `possible-1/`, `possible-2/` and so
+  on. They are never an answer. A search of one day lists them too when two or more flights are that close.
+- Method, measurements and what hasn't been tested: docs/research/many_days_2026-12-25.md.
+
+<a id="gpu"></a>**On an NVIDIA GPU** the standard engine scores there by itself. `--backend cuda` insists on it and `--backend cpu` avoids it. The
+downloads and the preparation of each search don't get faster. **Searches over many days have not been tested on a GPU.** Steps to
+test them: docs/research/many_days_2026-12-25.md#testing-on-a-gpu.
+
 <a id="where"></a>**Where** (`--near`): a place name (`"Livermore, CA"`, looked up once on OpenStreetMap
 Nominatim and cached), `lat,lon`, coordinates with letters (`37°41'24"N 121°46'W`), `lat,lon,radius_km`, or a box `west,south,east,north`. The default radius is
 10 km (`--radius` to change, max 50): search time grows with the area (a 10 km radius is ~8,000 cells of
