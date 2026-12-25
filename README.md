@@ -134,10 +134,24 @@ Measured on the 40 phone clips of [Zenodo record 24075029](https://zenodo.org/re
 - With a start time that was wrong on purpose, 3 of the 40 clips still got an answer. Every one of those is a mistake.
 - Some of these clips were also used to tune the engine, so expect worse on new recordings.
 
+**On new recordings:** ten outdoor clips from NASA's Eclipse Soundscapes project, each from a different place and none used for tuning. All
+were cut around a moment when a propeller plane is known to have passed close by.
+
+| | Within 1 km | Over 1 km off | Can't tell |
+|---|---|---|---|
+| Time to 10 seconds, place to 2 km | **5** | 3 | 2 |
+| Time to 2 minutes, place to 5 km | **6** | 0 | 4 |
+
+- The three wrong answers are at sites where the recorder's clock seems to have been 25 to 78 seconds off. Unless you are sure of the clock, give a
+  2-minute window.
+- Ten clips are few, and the 2-minute runs were made after the first results were known. No wind data was used.
+- These clips were not tried with a wrong start time, so they don't show how often the app answers when it shouldn't.
+
 **Most ordinary recordings can't be located.** When the [AircraftWitness](https://arxiv.org/abs/2611.08791) study ran the original
 Dopplerprint on 73 clips, it answered 16, and 4 of those answers were within 1 km. This version hasn't been run on those clips.
 
-The method and limits of these figures are in the [research note](docs/research/logged_paths_2026-12-25.md).
+The methods and limits are in the research notes on the [phone clips](docs/research/logged_paths_2026-12-25.md) and the
+[outdoor clips](docs/research/outdoor_recordings_2026-12-25.md).
 
 ## Build it yourself
 
@@ -218,6 +232,8 @@ it to find or track people. **Before you share** on a result says whether a reco
 - **[geodoppler](https://github.com/dreamiurg/geodoppler)** by Dmytro Gaivoronsky (MIT) is the method the second engine follows.
 - **[adsb.lol](https://adsb.lol)** provides the flight data, under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
 - **Maps** use [MapLibre](https://maplibre.org), [OpenFreeMap](https://openfreemap.org) and [OpenStreetMap](https://www.openstreetmap.org/copyright), with terrain from Mapzen and USGS.
+- **[Eclipse Soundscapes](https://eclipsesoundscapes.org)** (ARISA Lab, supported by NASA award No. 80NSSC21M0008) and its volunteers made the outdoor test
+  recordings, under CC BY 4.0.
 - Other data credits are in the [upstream README](docs/UPSTREAM_README.md#credits-and-data).
 
 Dopplerprint Studio is made by [@parthsharma365628](https://github.com/parthsharma365628). Claude Code wrote much of its code and docs.
