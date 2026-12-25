@@ -30,6 +30,7 @@ export function coming(place) {
   const say = h("small", { id: "coming-note", role: "status" }, "Looks for propeller planes and helicopters about to pass, so you know when to record. It tells adsb.lol your place to about 10 km."), list = h("ul", { id: "coming-list", className: "logs" });
   let since = 0, turn = 0, asked = 0, planes = [], timer = null, near = null, ground = null, busy = false, source = LOL, heard = false, failed = 0;
   const stop = (why) => { clearInterval(timer); timer = null; planes = []; list.replaceChildren(); button.textContent = "Is a plane coming?"; say.textContent = why; };
+  const matters = () => ground > HIGH || ground < 0;
   const ask = async () => {
     busy = true; asked = Date.now(); const mine = turn;
     // Its place may have been changed since the last answer.
@@ -38,9 +39,9 @@ export function coming(place) {
     try {
       let got = await overhead(near, ground, source);
       if (timer && mine === turn && ground === null) {
-        ground = await heightAt(got.area.lat, got.area.lon).catch(() => 0);
-        if (ground > HIGH) await new Promise((go) => { setTimeout(go, 1100); }); // they allow one request a second
-        if (ground > HIGH && timer && mine === turn) got = await overhead(near, ground, source);
+        ground = await heightAt(got.area.lat, got.area.lon).catch(() => null); // asked again next time
+        if (matters()) await new Promise((go) => { setTimeout(go, 1100); }); // they allow one request a second
+        if (matters() && timer && mine === turn) got = await overhead(near, ground, source);
       }
       if (!timer || mine !== turn) return;
       heard = true; failed = 0;
@@ -50,8 +51,10 @@ export function coming(place) {
       planes = [...past, ...next];
       say.textContent = next.length ? `Near ${got.area.label}. Planes can turn away, so this isn't certain.` : `None in the next 5 minutes near ${got.area.label}. Still looking.`; credit();
     } catch (e) {
-      // One lost answer among many is no reason to stop.
-      if (timer && mine === turn && (!heard || ++failed >= PATIENCE)) { stop(e.message); if (source === LOL && e.message.includes(LOL)) say.append(" ", other); }
+      if (!timer || mine !== turn) return;
+      // One lost answer is no reason to stop, but until the first one came the person should know.
+      if (++failed >= PATIENCE) stop(e.message); else if (heard) return; else say.textContent = `${e.message}. Trying again in ${EVERY} seconds.`;
+      if (e.message.includes(source)) say.append(" ", source === LOL ? toFi : toLol);
     }
     finally { if (mine === turn) busy = false; }
   };
@@ -61,7 +64,9 @@ export function coming(place) {
     timer = setInterval(tick, 1000); ask();
   };
   // Its terms are the person's to accept.
-  const other = h("button", { type: "button", id: "coming-fi", onclick: () => { if (!timer) start(FI); } }, "Ask adsb.fi instead (for personal, non-commercial use only)");
+  const change = (to) => { if (timer) stop(""); near = place() || near; start(to); };
+  const toFi = h("button", { type: "button", id: "coming-fi", onclick: () => change(FI) }, "Ask adsb.fi instead (for personal, non-commercial use only)");
+  const toLol = h("button", { type: "button", id: "coming-lol", onclick: () => change(LOL) }, "Ask adsb.lol instead");
   const tick = () => {
     if (Date.now() - since > LONGEST * 1000) { stop("Stopped looking after half an hour. Press again to go on."); return; }
     planes = planes.filter((p) => p.at + AFTER * 1000 > Date.now());
