@@ -565,6 +565,14 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "BUG-20261225-78 a passing plane stays listed, and a changed place is asked about"(b, base) {
+    const sent = [], plane = { icao24: "a", name: "N1", type_code: "C172", engine: "piston", in_s: 2, distance_m: 800, altitude_m: 600 };
+    const p = await open(b, base, { "POST /api/overhead": (q) => { const { near } = q.postDataJSON(); sent.push(near); return { area: { label: near, lat: 40, lon: -83 }, planes: near === "Marion" && sent.length === 1 ? [plane] : [] }; } });
+    await go(p, base, "new"); await p.fill("#near", "Marion"); await p.click("#coming"); await p.waitForFunction(() => /^Keep recording for another 0:5\d\. N1/.test(document.querySelector("#coming-list li")?.textContent), null, { timeout: 8000 });
+    await p.fill("#near", "Akron"); await p.waitForFunction(() => /near Akron/.test(document.querySelector("#coming-note").textContent), null, { timeout: 20000 });
+    assert.deepEqual(sent, ["Marion", "Akron"]); await p.waitForFunction(() => !document.querySelector("#coming-list li")); assert.deepEqual(p.problems, []);
+  },
+
   async "Planes low over high ground are asked for with the height of the ground"(b, base) {
     const sent = [], p = await open(b, base, { "POST /api/overhead": (q) => { sent.push(q.postDataJSON()); return { area: { label: "Denver", lat: 39.74, lon: -104.99 }, planes: [] }; } });
     // A tile that is 1600 m high everywhere: 32768 + 1600 = 134 * 256 + 64.
