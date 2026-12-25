@@ -192,9 +192,11 @@ fn join_days(mut tracks: Vec<Track>) -> Vec<Track> {
     let mut out: Vec<Track> = Vec::with_capacity(tracks.len());
     for t in tracks {
         let day = |t: &Track| t.id.split_once('/').map(|d| d.0.to_string());
-        match out.last_mut() {
-            Some(last) if last.icao24 == t.icao24 && day(last) != day(&t) && goes_on(last, &t) => last.points.extend(t.points),
-            _ => out.push(t),
+        // Not always the last one: two aircraft can send the same address.
+        let mut same = out.iter_mut().rev().take_while(|a| a.icao24 == t.icao24);
+        match same.find(|a| day(a) != day(&t) && goes_on(a, &t)) {
+            Some(first) => first.points.extend(t.points),
+            None => out.push(t),
         }
     }
     out
@@ -277,6 +279,8 @@ mod tests {
         let ids = |v: Vec<Track>| join_days(v).into_iter().map(|t| (t.id, t.points.len())).collect::<Vec<_>>();
         let a = leg("2026-05-12/a-3", 1, 0.0, 40.0);
         assert_eq!(ids(vec![leg("2026-05-13/a-0", 1, 26.0, on), a.clone()]), [("2026-05-12/a-3".to_string(), 10)]);
+        let twin = leg("2026-05-12/a-4", 1, 2.0, 41.0);
+        assert_eq!(ids(vec![twin, leg("2026-05-13/a-0", 1, 26.0, on), a.clone()]), [("2026-05-12/a-3".to_string(), 10), ("2026-05-12/a-4".to_string(), 5)]);
         assert_eq!(ids(vec![a.clone(), leg("2026-05-13/b-0", 2, 26.0, on)]).len(), 2, "another aircraft");
         assert_eq!(ids(vec![a.clone(), leg("2026-05-12/a-4", 1, 26.0, on)]).len(), 2, "cut within a day for a reason");
         assert_eq!(ids(vec![a.clone(), leg("2026-05-13/a-0", 1, 26.0, on + 0.02)]).len(), 2, "elsewhere");

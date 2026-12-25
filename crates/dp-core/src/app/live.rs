@@ -180,7 +180,8 @@ pub fn overhead(req: &LocateRequest, ground_m: f64, source: Network, ui: &dyn Ui
     let slack = (0.05 * NM_PER_DEG * std::f64::consts::SQRT_2).ceil() as u32;
     let (url, name) = (source.url(area.lat, area.lon, REACH_NM + slack), source.name());
     let Fetched::Json(v) = get_json(&url, &[]).with_context(|| format!("asking {name} which planes are flying now"))? else { bail!("{name} has no live positions there") };
-    let planes = v["ac"].as_array().cloned().with_context(|| format!("{name} sent live positions in a form this version can't read"))?;
+    // Versions of this format differ in the name.
+    let planes = v["ac"].as_array().or(v["aircraft"].as_array()).cloned().with_context(|| format!("{name} sent live positions in a form this version can't read"))?;
     let planes = coming(planes, db, area.lat, area.lon, ground_m);
     Ok(Overhead { source, area, planes })
 }

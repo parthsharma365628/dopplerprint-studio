@@ -1405,3 +1405,13 @@ seen_pos > 0 because in_s = -age.
     press, not the place as now typed. No offer back to adsb.lol if adsb.fi
     is the one that fails.
 - 2026-12-25 IST (Claude, flight data): the first lost answer shows its reason and it tries again; only three in a row stop it (this replaces what bug 78 says about the first question). Each source offers the other, and the switch reads the place as typed now. Web check `FEAT-20261225-02`.
+
+### BUG-20261225-FD5 (P3) — Another aircraft with the same address keeps a flight cut at midnight
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 07:25 IST (Claude, flight data), from the reviewer's notes on PR #25
+- Where: `crates/dp-core/src/adsb/query.rs` (`join_days`)
+- Wrong result: the second half was compared only with the track of the same address that started last. When two aircraft
+  send one address, that can be the other one, and the flight stays in two halves.
+- Fix: every track of that address is compared, newest first. Test `a_flight_cut_at_midnight_is_whole_again`.
+- Also: live positions are read from a list named `aircraft` as well as `ac`, since versions of the format differ.
+  Not tried live.
