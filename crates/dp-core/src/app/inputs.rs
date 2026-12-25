@@ -62,10 +62,13 @@ pub fn missing_fields(req: &LocateRequest, rep: &Report) -> Vec<&'static str> {
     // Without --near the whole country is searched; it asks for --near only when that is ambiguous.
     let near_bad = match req.near.as_deref() {
         Some(s) => parse_near(s).is_err() || (!start_bad && rep.area.is_none()),
+        None if req.claim.is_some() => false,
         None => start_bad || rep.message.as_deref().is_some_and(|m| m.starts_with(super::nationwide::ASK_NEAR)),
     };
-    let tolerance_bad = !start_bad && (rep.area.is_some() || req.near.is_none()) && rep.start.is_none();
-    [("start", start_bad || tolerance_bad), ("near", near_bad)].into_iter().filter(|f| f.1).map(|f| f.0).collect()
+    // The claimed place is read after --near, or stands in for it, and is judged as soon as it is known.
+    let claim_bad = !start_bad && req.claim.is_some() && rep.claim.is_none() && (rep.area.is_some() || req.near.is_none());
+    let tolerance_bad = !start_bad && !claim_bad && (rep.area.is_some() || req.near.is_none()) && rep.start.is_none();
+    [("start", start_bad || tolerance_bad), ("near", near_bad), ("claim", claim_bad)].into_iter().filter(|f| f.1).map(|f| f.0).collect()
 }
 
 pub fn start_prior(given: &Given, tolerance: Option<&str>, duration_s: f64) -> Result<StartPrior, NeedsInput> {
@@ -91,7 +94,10 @@ pub fn start_prior(given: &Given, tolerance: Option<&str>, duration_s: f64) -> R
 /// The claimed place (`claim::judge`), if one was given; its radius is how exact the claim is.
 pub fn claimed(req: &LocateRequest, cache: &Cache, ui: &dyn Ui) -> Result<Option<Area>> {
     let Some(s) = req.claim.as_deref() else { return Ok(None) };
-    let (near, label) = named(s, req, cache, ui)?;
+    let (near, label) = named(s, req, cache, ui).map_err(|e| match e.downcast::<NeedsInput>() {
+        Ok(n) => NeedsInput(n.0.replace("--near", "--claim")).into(),
+        Err(e) => e,
+    })?;
     let exact = match near {
         Near::Point { radius_km: None, .. } => Some(if label.is_some() { claim::PLACE_KM } else { claim::POINT_KM }),
         _ => None,
