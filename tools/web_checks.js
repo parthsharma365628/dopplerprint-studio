@@ -600,6 +600,17 @@ const CHECKS = {
     assert.deepEqual(sent, ["Marion", "Akron"]); await p.waitForFunction(() => !document.querySelector("#coming-list li")); assert.deepEqual(p.problems, []);
   },
 
+  async "BUG-20261225-87 a plane still being recorded isn't contradicted, and an ended look isn't offered for an old recording"(b, base) {
+    let asked = 0; const plane = { icao24: "a", name: "N1", type_code: "C172", engine: "piston", in_s: 1, distance_m: 800, altitude_m: 600 };
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), "POST /api/overhead": () => ({ area: { label: "Marion", lat: 40, lon: -83 }, planes: asked++ ? [] : [plane] }) });
+    const later = (s) => p.evaluate((ms) => { const now = Date.now.bind(Date); Date.now = () => now() + ms; }, s * 1000), note = (re) => p.waitForFunction((t) => new RegExp(t).test(document.querySelector("#coming-note").textContent), re, { timeout: 8000 });
+    await go(p, base, "new"); await p.fill("#near", "Marion"); await p.click("#coming"); await p.waitForSelector("#coming-list li");
+    await later(20); await note("^No other plane in the next 5 minutes near Marion"); assert.match(await p.textContent("#coming-list li"), /^Keep recording/);
+    await later(60); await note("^None in the next 5 minutes near Marion"); assert.equal(await p.$("#coming-list li"), null);
+    await go(p, base, `again-${ID}`); assert.ok(await p.isVisible("#coming"), "it is still looking");
+    await p.click("#coming"); assert.ok(await p.isHidden("#coming")); await go(p, base, "new"); assert.deepEqual(p.problems, []);
+  },
+
   async "Planes low over high ground are asked for with the height of the ground"(b, base) {
     const sent = [], p = await open(b, base, { "POST /api/overhead": (q) => { sent.push(q.postDataJSON()); return { area: { label: "Denver", lat: 39.74, lon: -104.99 }, planes: [] }; } });
     // A tile that is 1600 m high everywhere: 32768 + 1600 = 134 * 256 + 64.

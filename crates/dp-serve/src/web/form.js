@@ -13,7 +13,7 @@ const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
 export class LocateForm extends EventTarget {
   constructor() {
     super();
-    Object.assign(this, { file: null, reuse: null, maxUpload: Infinity, logs: [] });
+    Object.assign(this, { file: null, reuse: null, fresh: true, maxUpload: Infinity, logs: [] });
     const opt = (rows, sel) => rows.map(([v, t]) => new Option(t, v, v === sel, v === sel));
     const change = () => { this.hints(); this.area(); };
     this.el = h("form", { noValidate: true, onsubmit: (e) => { e.preventDefault(); this.submit(); } },
@@ -24,7 +24,7 @@ export class LocateForm extends EventTarget {
         h("input", { id: "file", type: "file", className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.m4a,.aac", onchange: (e) => this.choose(e.target.files[0]) }),
         recorder((r) => this.recorded(r)),
         // Looking goes on while another page is open, when the form isn't in the document.
-        coming(() => this.el.querySelector("#near").value.trim() || null),
+        coming(() => this.el.querySelector("#near").value.trim() || null, () => this.making(this.fresh)),
         h("label", { className: "check", id: "spot-row", hidden: true }, h("input", { type: "checkbox", id: "spot-on", onchange: (e) => this.remember(e.target.checked) }), h("span", {}, "Remember where I am, to check the answer", h("small", { id: "spot-note" }, "Kept in this browser only. The search doesn't get it."))),
         h("div", { id: "part-row", hidden: true }, h("label", { className: "check" }, h("input", { type: "checkbox", id: "part-on", onchange: (e) => this.part(e.target.checked ? "ask" : null) }), h("span", {}, "Use only part of it", h("small", { id: "part-note" }, "To leave out long stretches with no plane, or with other loud sounds."))),
           h("p", { className: "row", id: "part-set", hidden: true }, ["Start", "End"].map((t, i) => h("button", { type: "button", onclick: () => this.dispatchEvent(new CustomEvent("partedge", { detail: i })) }, `${t} at the playhead`)))),
@@ -182,6 +182,7 @@ export class LocateForm extends EventTarget {
 
   /** Recording is offered for a new search only. A recording being made, or a look out for planes, stays in sight. */
   making(on) {
+    this.fresh = on;
     const at = (id) => this.el.querySelector(id);
     at("#rec-row").hidden = !on && at("#rec").textContent === "Record here";
     at("#coming-row").hidden = !on && at("#coming").textContent === "Is a plane coming?";
