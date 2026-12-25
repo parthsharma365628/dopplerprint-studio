@@ -37,7 +37,7 @@ pub fn listen(path: &Path, max_events: usize) -> Result<Look> {
     let h = Heard::load(path, &Tuning::default())?;
     let events = discover_refined(&h.audio, &h.spec, &h.cfg);
     let passes_s: Vec<f64> =
-        select(&events, max_events).into_iter().filter(|&i| usable(&events[i])).map(|i| events[i].fit.best.t_cpa_arrive).collect();
+        select(&events, max_events).into_iter().filter(|&i| usable(&events[i])).map(|i| events[i].fit.best.t_cpa_arrive.clamp(0.0, h.audio.duration_s())).collect();
     let verdict = match (events.is_empty(), passes_s.is_empty()) {
         (true, _) => Verdict::Nothing,
         (_, true) => Verdict::Doubtful,

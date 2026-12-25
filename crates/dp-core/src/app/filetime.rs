@@ -32,10 +32,12 @@ pub fn recording_time(path: &Path) -> FileTime {
         return FileTime::Found(t, "MP4 creation_time".into());
     }
     let mut no_zone = None;
-    for Written { date, key, value } in tags(path) {
-        if let Some(t) = audiomoth(&value).filter(|t| plausible(*t)) {
-            return FileTime::Started(t, "AudioMoth comment".into());
-        }
+    let tags = tags(path);
+    // First, whatever the order: a known start says more than a date.
+    if let Some(t) = tags.iter().filter_map(|w| audiomoth(&w.value)).find(|t| plausible(*t)) {
+        return FileTime::Started(t, "AudioMoth comment".into());
+    }
+    for Written { date, key, value } in tags {
         if !date {
             continue;
         }
@@ -81,14 +83,16 @@ fn wav_origination(path: &Path) -> Option<String> {
         let mut h = [0u8; 8];
         f.read_exact(&mut h).ok()?;
         let size = u32::from_le_bytes(h[4..].try_into().ok()?) as u64;
-        if &h[..4] == b"bext" {
+        if &h[..4] == b"bext" && size >= 338 {
             // Description 256, originator 32, reference 32; then the date 10 and the time 8.
             f.seek(SeekFrom::Start(at + 8 + 320)).ok()?;
             let mut v = [0u8; 18];
             f.read_exact(&mut v).ok()?;
             let part = |b: &[u8]| Some(std::str::from_utf8(b).ok()?.replace(|c: char| !c.is_ascii_digit(), "-"));
             let raw = format!("{} {}", part(&v[..10])?, part(&v[10..])?.replace('-', ":"));
-            return wall_clock(&raw).map(|_| raw);
+            if wall_clock(&raw).is_some() {
+                return Some(raw);
+            }
         }
         at += 8 + size + size % 2;
     }
@@ -227,6 +231,7 @@ mod tests {
         // 8 April, day first, not 4 August.
         assert_eq!(recording_time(f.path()), FileTime::Started(1_712_600_250.0, "AudioMoth comment".into()));
         assert_eq!(audiomoth("Recorded at 13:17:30.250 08/04/2024 (UTC+5:30) by AudioMoth 24F3"), Some(1_712_562_450.25));
+        assert_eq!(audiomoth("Recorded at 18:17:30 08/04/2024 (UTC) by AudioMoth 24F3"), Some(1_712_600_250.0));
         let other = wav(&[(b"LIST", note("Recorded at 13:17:30 08/04/2024 by my phone"))]);
         assert_eq!(recording_time(other.path()), FileTime::Unknown);
     }
@@ -238,6 +243,11 @@ mod tests {
         assert_eq!(recording_time(f.path()), FileTime::NoZone("2024-04-08 13:17:30".into()));
         // Some write other marks between the numbers.
         let f = wav(&[(b"bext", bext("2024:04:0813-17-30"))]);
+        assert_eq!(recording_time(f.path()), FileTime::NoZone("2024-04-08 13:17:30".into()));
+        // A chunk cut short must not borrow a time from what follows it, and a later one still counts.
+        let after = [vec![b' '; 312], b"2024-04-0813:17:30".to_vec(), vec![0; 40]].concat();
+        assert_eq!(recording_time(wav(&[(b"bext", vec![0; 0]), (b"junk", after)]).path()), FileTime::Unknown);
+        let f = wav(&[(b"bext", vec![0; 602]), (b"bext", bext("2024-04-0813:17:30"))]);
         assert_eq!(recording_time(f.path()), FileTime::NoZone("2024-04-08 13:17:30".into()));
         let unset = wav(&[(b"bext", [vec![0; 338], vec![0; 264]].concat())]);
         assert_eq!(recording_time(unset.path()), FileTime::Unknown);
