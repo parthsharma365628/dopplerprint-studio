@@ -2,6 +2,7 @@
 # Starts the packaged app as a person would, answers its question, opens a recording and searches for it among real
 # flights. usage: tools/mac/smoke.sh <Dopplerprint-Mac.zip> <one-pass.mp3> <screenshot folder>
 set -euo pipefail
+[ $# -eq 3 ] || { sed -n '2,3s/^# *//p' "$0" >&2; exit 2; }
 sw_vers -productVersion; uname -m
 zip=$1 audio=$2 shots=$3 here=$(cd "$(dirname "$0")" && pwd)
 url=http://127.0.0.1:8737 id=io.github.parthsharma365628.dopplerprint-studio

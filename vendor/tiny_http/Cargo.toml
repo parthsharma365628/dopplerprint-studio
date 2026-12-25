@@ -19,10 +19,7 @@ chunked_transfer = "1"
 httpdate = "1.0.2"
 log = "0.4.4"
 
-[features]
-ssl-openssl = []
-ssl-rustls = []
-
 [lints.rust]
 dead_code = "allow"
+unexpected_cfgs = "allow" # HTTPS is left out: its features and their libraries aren't declared
 unused_imports = "allow"
