@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       # A change to the launcher alone doesn't wait for the engine to compile again.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: program
         with:
           path: target/${{ matrix.target }}/release/dopplerprint
@@ -42,6 +42,11 @@ jobs:
           key: ${{ matrix.target }}
       - run: tools/mac/build.sh compile ${{ matrix.target }}
         if: steps.program.outputs.cache-hit != 'true'
+      - uses: actions/cache/save@v4  # now, because rust-cache empties target/ when the job ends
+        if: steps.program.outputs.cache-hit != 'true'
+        with:
+          path: target/${{ matrix.target }}/release/dopplerprint
+          key: ${{ steps.program.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
           name: program-${{ matrix.target }}

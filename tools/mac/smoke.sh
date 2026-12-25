@@ -12,11 +12,13 @@ ditto -x -k "$zip" "$folder"
 fail() { echo "FAILED: $1"; screencapture -x "$shots/failed.png" || true; pgrep -fl "Dopplerprint|dopplerprint" || true; cat "$data/server.log" 2>/dev/null || true; exit 1; }
 wait_for() { local n=$1; shift; for _ in $(seq "$n"); do "$@" >/dev/null 2>&1 && return; sleep 1; done; return 1; }
 up() { curl -sf -m 3 "$url/api/info"; }
+mine() { pgrep -f "/dopplerprint serve --cache $data "; }
 down() { ! pgrep -x dopplerprint; }
 gone() { ! pgrep -f "$app/Contents/MacOS/"; }
 press() { osascript -e "tell application \"System Events\" to tell (first process whose bundle identifier is \"$id\") to click button \"$1\" of window 1"; }
 start() { open "$app"; wait_for 30 press "$1" || fail "could not press $1"; wait_for 30 up || fail "the app did not start"; }
-stop() { osascript -e "tell application \"$app\" to quit"; wait_for 20 down || fail "the server outlived the app"; wait_for 20 gone || fail "the app did not quit"; }
+quit_app() { osascript -e "tell application \"$app\" to quit"; }
+stop() { quit_app; wait_for 20 down || fail "the server outlived the app"; wait_for 20 gone || fail "the app did not quit"; }
 job() { # <form>: sends the recording and leaves the finished job in $job
   local form; form=$(jq -rn --arg f "$1" '$f|@uri')
   job=$(curl -sf "$url/api/jobs" -H "Content-Type: application/octet-stream" -H "X-Filename: one-pass.mp3" -H "X-Locate: $form" --data-binary "@$audio")
@@ -50,23 +52,22 @@ open "$app"; sleep 5
 [ "$(pgrep -x dopplerprint | wc -l)" -eq 1 ] || fail "not exactly one copy is running"
 stop
 
-# After a forced quit the server stays, here on another port because 8737 is taken. The next start replaces it.
-python3 -m http.server 8737 --bind 127.0.0.1 >/dev/null 2>&1 & other=$!
+# After a forced quit the server stays, here on another port because 8737 is taken. The next start replaces it, and
+# leaves the server that has 8737 alone, as it isn't the app's own.
+"$app/Contents/Resources/dopplerprint" serve --cache "$folder/other" --port 8737 >/dev/null 2>&1 & other=$!
 sleep 2; url=http://127.0.0.1:8738
 start "Allow Downloads"
-old=$(pgrep -x dopplerprint)
+old=$(mine)
 pkill -9 -f "$app/Contents/MacOS/" || fail "the app was not running"
 wait_for 20 gone || fail "the app survived a forced quit"
 up >/dev/null || fail "expected the server to be left running"
-kill $other; url=http://127.0.0.1:8737
 start "No Downloads"
-[ "$(pgrep -x dopplerprint | wc -l)" -eq 1 ] || fail "the server left over is still running"
-[ "$(pgrep -x dopplerprint)" != "$old" ] || fail "the server left over was kept"
-# A server that isn't the app's own is left alone.
-"$app/Contents/Resources/dopplerprint" serve --cache "$(mktemp -d)" --port 8790 >/dev/null 2>&1 & other=$!
-sleep 2; osascript -e "tell application \"$app\" to quit"; wait_for 20 gone || fail "the app did not quit"
+[ "$(mine | wc -l)" -eq 1 ] || fail "the server left over is still running"
+[ "$(mine)" != "$old" ] || fail "the server left over was kept"
+quit_app; wait_for 20 gone || fail "the app did not quit"
 [ "$(pgrep -x dopplerprint)" = "$other" ] || fail "Quit must stop the app's server and no other"
 kill $other; wait_for 10 down || fail "the test's own server is still running"
+url=http://127.0.0.1:8737
 codesign --verify --strict --deep "$app" || fail "using the app broke its signature"
 echo "All start checks passed."
 
