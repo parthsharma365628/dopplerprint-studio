@@ -375,7 +375,8 @@ impl Pool {
     /// Whether the whole, undamaged trace of `id` is there.
     fn has(&self, id: u32) -> bool {
         let id = crate::adsb::model::format_icao(id);
-        File::open(self.traces().join(format!("trace_full_{id}.json"))).and_then(|f| whole_trace(f, &id)).unwrap_or(false)
+        let day = self.dir.file_name().and_then(|d| d.to_str()).map_or(f64::NAN, day0);
+        File::open(self.traces().join(format!("trace_full_{id}.json"))).and_then(|f| whole_trace(f, &id, day)).unwrap_or(false)
     }
 
     fn layout(&self, of: &str) -> Option<Layout> {
@@ -406,9 +407,11 @@ impl Pool {
 const MOST_UNPACKED: u64 = 30_000_000;
 /// A trace is one day; its last fix may come a little after.
 const MOST_S: f64 = 90_000.0;
+/// Real traces hold heights from -2,450 to 92,800 feet, wrong ones included, which are dealt with later.
+const HEIGHTS_FT: std::ops::RangeInclusive<f64> = -5_000.0..=200_000.0;
 
-/// Whether `f` holds a whole trace of `id`. Read to the end: only there does the checksum of the archive's gzip tell.
-fn whole_trace(f: File, id: &str) -> std::io::Result<bool> {
+/// Whether `f` holds a whole trace of `id` on the day that starts at `day`. Read to the end: only there does the checksum of the archive's gzip tell.
+fn whole_trace(f: File, id: &str, day: f64) -> std::io::Result<bool> {
     let mut f = BufReader::new(f);
     let packed = f.fill_buf()?.starts_with(&[0x1f, 0x8b]);
     let text: Box<dyn Read> = if packed { Box::new(MultiGzDecoder::new(f)) } else { Box::new(f) };
@@ -416,8 +419,9 @@ fn whole_trace(f: File, id: &str) -> std::io::Result<bool> {
     text.take(MOST_UNPACKED).read_to_end(&mut all)?;
     // Read as it will be when it is stored, so nothing passes here that is of no use there.
     let Ok(t) = parse_trace(&all) else { return Ok(false) };
-    let real = |p: &RawPoint| (0.0..=MOST_S).contains(&p.dt) && p.lat.abs() <= 90.0 && p.lon.abs() <= 180.0;
-    Ok(t.icao == id && t.timestamp > 0.0 && !t.trace.is_empty() && t.trace.iter().all(real) && t.trace.iter().any(|p| p.alt != Alt::Missing || p.alt_geom_ft.is_some()))
+    let height = |p: &RawPoint| if let Alt::Feet(h) = p.alt { HEIGHTS_FT.contains(&h) } else { true } && p.alt_geom_ft.is_none_or(|h| HEIGHTS_FT.contains(&h));
+    let real = |p: &RawPoint| height(p) && (0.0..=MOST_S).contains(&p.dt) && p.lat.abs() <= 90.0 && p.lon.abs() <= 180.0;
+    Ok(t.icao == id && (day..day + 86_400.0).contains(&t.timestamp) && !t.trace.is_empty() && t.trace.iter().all(real) && t.trace.iter().any(|p| p.alt != Alt::Missing || p.alt_geom_ft.is_some()))
 }
 
 /// Write through a temporary name, so that an interrupted run never leaves half a file.
@@ -694,7 +698,7 @@ mod tests {
         let trace = |id: u32| p.traces().join(format!("trace_full_{}.json", crate::adsb::model::format_icao(id)));
         std::fs::create_dir_all(p.traces()).unwrap();
         for id in [1, 2] {
-            std::fs::write(trace(id), format!(r#"{{"icao":"{id:06x}","timestamp":1,"trace":[[0,40.5,-83.2,1000]]}}"#)).unwrap();
+            std::fs::write(trace(id), format!(r#"{{"icao":"{id:06x}","timestamp":1797724800,"trace":[[0,40.5,-83.2,1000]]}}"#)).unwrap();
         }
         let s = Span { bbox: B, t0: 0.0, t1: 1.0, absent: Vec::new(), kept: 2 };
         write_whole(&p.dir.join("spans.json"), &serde_json::to_vec(&[s]).unwrap()).unwrap();
@@ -707,10 +711,10 @@ mod tests {
         std::fs::remove_file(trace(1)).unwrap();
         assert_eq!(known(), 0, "a trace is gone");
         assert!(p.has(2) && !p.has(1));
-        std::fs::write(trace(2), "{\"icao\":\"000002\",\"timestamp\":1,\"trace\":[[0,40.5,-83.2,1000]]}\n").unwrap();
+        std::fs::write(trace(2), "{\"icao\":\"000002\",\"timestamp\":1797724800,\"trace\":[[0,40.5,-83.2,1000]]}\n").unwrap();
         assert!(p.has(2));
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-        gz.write_all(format!(r#"{{"icao":"000002","timestamp":1,"trace":[{}[1,40.5,-83.2,1000]]}}"#, "[0,40.5,-83.2,1000],".repeat(500)).as_bytes()).unwrap();
+        gz.write_all(format!(r#"{{"icao":"000002","timestamp":1797724800,"trace":[{}[1,40.5,-83.2,1000]]}}"#, "[0,40.5,-83.2,1000],".repeat(500)).as_bytes()).unwrap();
         let gz = gz.finish().unwrap();
         std::fs::write(trace(2), &gz).unwrap();
         assert!(p.has(2), "gzip, as in the archive");
@@ -718,8 +722,9 @@ mod tests {
             std::fs::write(trace(2), &gz[..gz.len() - cut]).unwrap();
             assert!(!p.has(2), "cut short by {cut}");
         }
-        for other in ["xxx", r#"{"icao":"000003","timestamp":1,"trace":[[0,40.5,-83.2,1000]]}"#, r#"{"icao":"000002","timestamp":1,"trace":[]}"#, r#"{"icao":"000002","timestamp":1,"trace":[1,"x"]}"#,
-            r#"{"icao":"000002","timestamp":1,"trace":[[null,null,null,null]]}"#, r#"{"icao":"000002","timestamp":1,"trace":[[0,140.5,-83.2,1000]]}"#, r#"{"icao":"000002","timestamp":1,"trace":[[0,40.5,-83.2,null]]}"#] {
+        for other in ["xxx", r#"{"icao":"000003","timestamp":1797724800,"trace":[[0,40.5,-83.2,1000]]}"#, r#"{"icao":"000002","timestamp":1797724800,"trace":[]}"#, r#"{"icao":"000002","timestamp":1797724800,"trace":[1,"x"]}"#,
+            r#"{"icao":"000002","timestamp":1797724800,"trace":[[null,null,null,null]]}"#, r#"{"icao":"000002","timestamp":1797724800,"trace":[[0,140.5,-83.2,1000]]}"#, r#"{"icao":"000002","timestamp":1797724800,"trace":[[0,40.5,-83.2,null]]}"#,
+            r#"{"icao":"000002","timestamp":1797638400,"trace":[[0,40.5,-83.2,1000]]}"#, r#"{"icao":"000002","timestamp":1797724800,"trace":[[0,40.5,-83.2,1e308]]}"#] {
             let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
             z.write_all(other.as_bytes()).unwrap();
             std::fs::write(trace(2), z.finish().unwrap()).unwrap();
@@ -727,7 +732,7 @@ mod tests {
         }
         let mut worn = gz.clone();
         worn[gz.len() / 2] ^= 0x10;
-        for bad in [&worn[..], b"{}", b"{\"icao\":\"000002\",\"timestamp\":1,\"trace\":[[0,40.5,\0\0\0]]}"] {
+        for bad in [&worn[..], b"{}", b"{\"icao\":\"000002\",\"timestamp\":1797724800,\"trace\":[[0,40.5,\0\0\0]]}"] {
             std::fs::write(trace(2), bad).unwrap();
             assert!(!p.has(2), "damaged in the middle, or empty");
         }
