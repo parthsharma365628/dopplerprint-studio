@@ -1,14 +1,20 @@
 #!/bin/bash
-# Builds Dopplerprint-Mac.zip for Apple silicon and Intel. usage: tools/mac/build.sh <out folder>, on a Mac.
+# Builds Dopplerprint-Mac.zip for Apple silicon and Intel, on a Mac:
+#   build.sh compile aarch64-apple-darwin; build.sh compile x86_64-apple-darwin; build.sh pack <out folder>
 set -euo pipefail
-mkdir -p "$1"; out=$(cd "$1" && pwd); here=$(cd "$(dirname "$0")" && pwd); cd "$here/../.."
-export MACOSX_DEPLOYMENT_TARGET=13.0
-cargo build --release --locked -p dp-cli --target aarch64-apple-darwin --target x86_64-apple-darwin
+here=$(cd "$(dirname "$0")" && pwd)
+if [ "$1" = compile ]; then
+  cd "$here/../.."
+  MACOSX_DEPLOYMENT_TARGET=13.0 exec cargo build --release --locked -p dp-cli --target "$2"
+fi
+[ "$1" = pack ] || { echo "say compile or pack" >&2; exit 2; }
+mkdir -p "$2"; out=$(cd "$2" && pwd); cd "$here/../.."
 
 app="$out/Dopplerprint.app"; res="$app/Contents/Resources"; plist="$app/Contents/Info.plist"
 rm -rf "$app"
 osacompile -s -o "$app" "$here/Dopplerprint.applescript"
 lipo -create target/{aarch64,x86_64}-apple-darwin/release/dopplerprint -output "$res/dopplerprint"
+chmod 755 "$res/dopplerprint"
 cp LICENSE "$res/"
 
 icons=$(mktemp -d)/applet.iconset; mkdir "$icons"

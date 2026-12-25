@@ -18,15 +18,40 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: macos-15-intel  # Apple silicon runners are often full; this one builds for both
+  # Intel runners for both: Apple silicon ones are often full.
+  compile:
+    strategy:
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin, x86_64-apple-darwin
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
-      - run: tools/mac/build.sh out
+        with:
+          key: ${{ matrix.target }}
+      - run: tools/mac/build.sh compile ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: program-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/dopplerprint
+
+  build:
+    needs: compile
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: program-aarch64-apple-darwin
+          path: target/aarch64-apple-darwin/release
+      - uses: actions/download-artifact@v4
+        with:
+          name: program-x86_64-apple-darwin
+          path: target/x86_64-apple-darwin/release
+      - run: tools/mac/build.sh pack out
       - uses: actions/upload-artifact@v4
         with:
           name: Dopplerprint-Mac
