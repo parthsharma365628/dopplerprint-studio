@@ -23,19 +23,24 @@ pub enum Given {
     File(f64, String),
 }
 
+/// A start time that isn't in the future.
+pub fn past_start(s: &str) -> Result<ParsedStart, NeedsInput> {
+    let p = parse_start(s)?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(f64::INFINITY, |d| d.as_secs_f64());
+    if p.t > now + FUTURE_SLACK_S {
+        return Err(NeedsInput(format!(
+            "--start \"{}\" is {}, which is in the future; check the date and the UTC offset.",
+            s.trim(),
+            fmt_utc(p.t)
+        )));
+    }
+    Ok(p)
+}
+
 /// `--start`, else the file's own timestamp, else ask.
 pub fn given_start(req: &LocateRequest) -> Result<Given, NeedsInput> {
     if let Some(s) = &req.start {
-        let p = parse_start(s)?;
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(f64::INFINITY, |d| d.as_secs_f64());
-        if p.t > now + FUTURE_SLACK_S {
-            return Err(NeedsInput(format!(
-                "--start \"{}\" is {}, which is in the future; check the date and the UTC offset.",
-                s.trim(),
-                fmt_utc(p.t)
-            )));
-        }
-        return Ok(Given::User(p));
+        return Ok(Given::User(past_start(s)?));
     }
     match recording_time(&req.audio) {
         FileTime::Found(t, what) => Ok(Given::File(t, what)),

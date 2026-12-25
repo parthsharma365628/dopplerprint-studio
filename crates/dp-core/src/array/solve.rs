@@ -159,7 +159,7 @@ pub fn locate(rec: &Recording, trust: &Trust) -> Outcome {
     if misfit > MISFIT || model.strain(&fits[0].x) > STRAIN {
         return Outcome::CantTell(Why::NoStraightFlight, found);
     }
-    if rec.curves.iter().filter(|c| c.t.len() >= MIN_POINTS).count() < 3 && !rec.arrivals_check_clocks() && !trust.clocks_checked {
+    if rec.curves.iter().filter(|c| c.t.len() >= MIN_POINTS).count() < 3 && !rec.arrivals_check_clocks(MIN_POINTS) && !trust.clocks_checked {
         return Outcome::CantTell(Why::ClocksUnchecked, found);
     }
     match found.len() {

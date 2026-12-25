@@ -457,12 +457,13 @@ const CHECKS = {
         canyon: [tile((x, y) => wildAt(x, y, box(x, y, 10, 10, 10, 5) ? 700 : 2000)), 29],
         lake: [tile((x, y) => wildAt(x, y, y < 5 ? 0 : 1000)), 29],
         shore: [tile((x, y) => (x === 30 && y === 2 ? 32767 : y < 5 ? 0 : 1000)), 29],
+        river: [tile((x, y) => (x === 60 && y === 10 ? 32767 : y === 20 ? 0 : 1000)), 29],
         peak: [tile((x, y) => Math.max(0, 1080 - 154 * Math.hypot(x - 30, y - 30))), 115],
         butte: [tile((x, y) => (box(x, y, 30, 30, 3, 3) ? 1800 : 1500)), 115],
       };
       return { flat: [mend(flat, N, 29) > 0, ...range(flat)], cliff: [mend(cliff, N, 29), ...range(cliff)], ...Object.fromEntries(Object.entries(kept).map(([k, [d, px]]) => { mend(d, N, px); return [k, range(d)]; })) };
     });
-    assert.deepEqual(r, { flat: [true, 280, 280], cliff: [0, 300, 1200], island: [0, 800], canyon: [700, 2000], lake: [0, 1000], shore: [0, 1000], peak: [0, 1080], butte: [1500, 1800] });
+    assert.deepEqual(r, { flat: [true, 280, 280], cliff: [0, 300, 1200], island: [0, 800], canyon: [700, 2000], lake: [0, 1000], shore: [0, 1000], river: [0, 1000], peak: [0, 1080], butte: [1500, 1800] });
   },
 
   async "Save: a picture and a film come out with something in them"(b, base) {
@@ -550,8 +551,8 @@ const CHECKS = {
   },
 
   async "FEAT-20261225-02 a plane about to pass is announced, and looking stops when told"(b, base) {
-    let asked = 0, reply = { area: { label: "Marion, OH" }, planes: [{ icao24: "a", name: "N1<b>", type_code: "C172", engine: "piston", in_s: 78, distance_m: 800, altitude_m: 600 }, { icao24: "b", name: null, type_code: null, engine: "helicopter", in_s: 250, distance_m: 2000, altitude_m: 300 }] };
-    const p = await open(b, base, { "POST /api/overhead": () => { asked++; return reply; } });
+    let last, asked = 0, reply = { area: { label: "Marion, OH" }, planes: [{ icao24: "a", name: "N1<b>", type_code: "C172", engine: "piston", in_s: 78, distance_m: 800, altitude_m: 600 }, { icao24: "b", name: null, type_code: null, engine: "helicopter", in_s: 250, distance_m: 2000, altitude_m: 300 }] };
+    const p = await open(b, base, { "POST /api/overhead": (q) => { asked++; last = q.postDataJSON(); return reply; } });
     await go(p, base, "new"); await p.click("#coming"); assert.match(await p.textContent("#coming-note"), /where you are first/); assert.equal(asked, 0, "asked without a place");
     await p.fill("#near", "40.58, -83.13"); await p.click("#coming"); await p.waitForFunction(() => document.querySelectorAll("#coming-list li").length === 2);
     const [a, c] = await p.$$eval("#coming-list li", (x) => x.map((y) => y.textContent));
@@ -559,8 +560,29 @@ const CHECKS = {
     await p.waitForFunction(() => /^Record now/.test(document.querySelector("#coming-list li").textContent), null, { timeout: 8000 });
     reply = { status: 422, contentType: "application/json", body: '{"error":"asking adsb.lol which planes are flying now: no answer"}' };
     await p.click("#coming"); assert.equal(await p.$$eval("#coming-list li", (x) => x.length), 0); assert.equal(asked, 1);
-    await p.click("#coming"); await p.waitForFunction(() => /no answer/.test(document.querySelector("#coming-note").textContent)); assert.equal(await p.textContent("#coming"), "Is a plane coming?");
+    await p.click("#coming"); await p.waitForFunction(() => /no answer/.test(document.querySelector("#coming-note").textContent)); assert.match(await p.textContent("#coming-note"), /Trying again/); assert.equal(await p.textContent("#coming"), "Stop looking");
+    await p.fill("#near", "Marion"); reply = { status: 422, contentType: "application/json", body: '{"error":"asking adsb.fi which planes are flying now: no answer"}' }; await p.click("#coming-fi"); await p.waitForSelector("#coming-lol"); assert.deepEqual(last, { near: "Marion", ground_m: null, source: "adsb.fi" });
+    reply = { area: { label: "Marion, OH" }, planes: [] }; await p.click("#coming-lol"); await p.waitForFunction(() => /Flights: adsb.lol/.test(document.querySelector("#coming-note").textContent)); await p.click("#coming"); reply = { status: 422, contentType: "application/json", body: '{"error":"asking adsb.lol which planes are flying now: no answer"}' }; await p.click("#coming"); await p.waitForSelector("#coming-fi"); reply = { area: { label: "Marion, OH" }, planes: [] }; await p.click("#coming-fi"); await p.waitForFunction(() => /Flights: adsb.fi/.test(document.querySelector("#coming-note").textContent)); assert.equal(await p.getAttribute("#coming-note a", "href"), "https://adsb.fi");
     assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261225-78 a passing plane stays listed, and a changed place is asked about"(b, base) {
+    const sent = [], plane = { icao24: "a", name: "N1", type_code: "C172", engine: "piston", in_s: 2, distance_m: 800, altitude_m: 600 };
+    const p = await open(b, base, { "POST /api/overhead": (q) => { const { near } = q.postDataJSON(); sent.push(near); return { area: { label: near, lat: 40, lon: -83 }, planes: near === "Marion" && sent.length === 1 ? [plane] : [] }; } });
+    await go(p, base, "new"); await p.fill("#near", "Marion"); await p.click("#coming"); await p.waitForFunction(() => /^Keep recording for another 0:5\d\. N1/.test(document.querySelector("#coming-list li")?.textContent), null, { timeout: 8000 });
+    await p.fill("#near", "Akron"); await p.waitForFunction(() => /near Akron/.test(document.querySelector("#coming-note").textContent), null, { timeout: 20000 });
+    assert.deepEqual(sent, ["Marion", "Akron"]); await p.waitForFunction(() => !document.querySelector("#coming-list li")); assert.deepEqual(p.problems, []);
+  },
+
+  async "Planes low over high ground are asked for with the height of the ground"(b, base) {
+    const sent = [], p = await open(b, base, { "POST /api/overhead": (q) => { sent.push(q.postDataJSON()); return { area: { label: "Denver", lat: 39.74, lon: -104.99 }, planes: [] }; } });
+    // A tile that is 1600 m high everywhere: 32768 + 1600 = 134 * 256 + 64.
+    const png = await p.evaluate(async () => { const c = new OffscreenCanvas(256, 256), g = c.getContext("2d"); g.fillStyle = "rgb(134,64,0)"; g.fillRect(0, 0, 256, 256); return [...new Uint8Array(await (await c.convertToBlob()).arrayBuffer())]; });
+    const tiles = []; let down = true; await p.route("https://s3.amazonaws.com/**", (r) => { tiles.push(r.request().url()); if (down && r.request().url().endsWith("/10/213/388.png")) { down = false; return r.abort(); } return r.fulfill({ contentType: "image/png", headers: { "Access-Control-Allow-Origin": "*" }, body: Buffer.from(png) }); });
+    await go(p, base, "new"); await p.fill("#near", "Denver"); await p.click("#coming"); await p.waitForFunction(() => /Still looking/.test(document.querySelector("#coming-note").textContent));
+    for (let i = 0; i < 90 && sent.length < 3; i++) await sleep(250); // the first tile was lost, so the height is asked for again
+   
+    assert.deepEqual(sent, [null, null, 1600].map((ground_m) => ({ near: "Denver", ground_m, source: "adsb.lol" }))); assert.ok(tiles.some((t) => t.endsWith("/10/213/388.png")), tiles.join()); assert.deepEqual(p.problems, []);
   },
 
   async "Older recordings can be loaded and searched"(b, base) {

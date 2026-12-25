@@ -90,7 +90,8 @@ Every file is zstd (level 6) Parquet with page statistics and KV metadata
 (`alt_dm`), velocity in cm/s (`*_cms`). Integer columns are delta-encoded; only u8/string columns use
 dictionaries. Readers convert back to `f64` seconds/degrees/metres; callers never see the integers.
 
-One store can hold many days. A flight crossing midnight is two tracks, one per day.
+One store can hold many days. A flight crossing midnight UTC is stored as two tracks, one per day; `load_tracks` joins them when the second goes on
+where the first ended.
 
 ### points: cleaned samples, sorted (icao, t), row groups of 128k rows
 

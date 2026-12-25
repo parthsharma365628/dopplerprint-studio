@@ -168,8 +168,8 @@ pub trait LocateBackend: Send + Sync + 'static {
         anyhow::bail!("This engine can't use drawn curves.")
     }
 
-    /// Planes about to pass `near`: `{area, planes: [{name, type_code, engine, in_s, distance_m, altitude_m}]}`.
-    fn overhead(&self, _near: &str) -> anyhow::Result<serde_json::Value> {
+    /// Planes about to pass `near`, on ground `ground_m` above sea level, from `source` (adsb.lol or adsb.fi): `{source, area, planes: [{name, type_code, engine, in_s, distance_m, altitude_m}]}`.
+    fn overhead(&self, _near: &str, _ground_m: f64, _source: &str) -> anyhow::Result<serde_json::Value> {
         anyhow::bail!("This engine can't look for planes.")
     }
 

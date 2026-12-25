@@ -1,7 +1,7 @@
 //! `array::locate` on simulated passes, and the trick cases it must not be sure about.
 
 use dp_core::array::simulate::{Faults, Path, record};
-use dp_core::array::{Outcome, Recording, Trust, Why, solve::locate};
+use dp_core::array::{Curve, Outcome, Recording, Trust, Why, solve::locate};
 use dp_core::sim::noise::Pcg;
 
 const PASS: Path = Path { speed: 62.0, heading_deg: 75.0, height_m: 700.0, offset_m: 500.0, climb_mps: 0.0, turn_dps: 0.0, turn_from: 0.0 };
@@ -44,7 +44,28 @@ fn a_few_arrival_times_do_not_vouch_for_the_clocks() {
         rec.lags = few;
         assert!(matches!(locate(&rec, &Trust::default()), Outcome::CantTell(Why::ClocksUnchecked | Why::NoStraightFlight, _)));
     }
+    // Copies, times in a gap of a curve, and times against a microphone too sparse to use don't count either.
     let good = heard(&[Path { heading_deg: 150.0, ..PASS }], &THREE[..2], &[], true);
+    assert!(good.arrivals_check_clocks(20));
+    let refused = |f: &dyn Fn(&mut Recording)| {
+        let mut r = good.clone();
+        f(&mut r);
+        assert!(!r.arrivals_check_clocks(20));
+    };
+    refused(&|r| r.lags = [vec![r.lags[0]; 5], vec![r.lags[r.lags.len() - 1]; 5]].concat());
+    refused(&|r| {
+        let (first, last) = (r.lags[0].t, r.lags[r.lags.len() - 1].t);
+        let keep: Vec<bool> = r.curves[0].t.iter().map(|t| *t < first + 5.0 || *t > last - 5.0).collect();
+        let mut k = keep.iter();
+        r.curves[0].t.retain(|_| *k.next().unwrap());
+        let mut k = keep.iter();
+        r.curves[0].f_hz.retain(|_| *k.next().unwrap());
+    });
+    refused(&|r| {
+        r.mics.push([900.0, 900.0, 0.0]);
+        r.curves.push(Curve { t: (0..10).map(|i| -30.0 + 6.0 * i as f64).collect(), f_hz: vec![80.0; 10] });
+        r.lags.iter_mut().for_each(|l| l.b = 2);
+    });
     assert!(matches!(locate(&good, &Trust::default()), Outcome::Several(_)));
 }
 
