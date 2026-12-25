@@ -8,6 +8,7 @@
 //! - `POST /api/jobs/{id}/rerun` JobForm JSON → 202 Job, a new job on the same audio
 //! - `GET  /api/jobs/{id}/files/{html|geojson|json|gpkg|spectrogram}`
 //! - `GET  /api/jobs/{id}/files/possible-{rank}.{json|geojson}` → the values and map of one possible match
+//! - `POST /api/look` raw audio body, `X-Filename`, `X-Page` (a page's newer look replaces its older one) → what can be told before a search; nothing is kept
 //! - `POST /api/estimate` JobForm JSON → what that search would download and how long it might take
 //! - `POST /api/jobs/{id}/trace` `{settings}` → how passes are found, step by step, under those settings
 //! - `POST /api/jobs/{id}/fit` `{settings, points, snap}` → the pass a hand-drawn curve gives
@@ -22,7 +23,9 @@ use serde_json::{Value, json};
 use std::io::Read;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::time::Duration;
 use tiny_http::{Header, Method, Request, Response};
 
 /// How many recordings `GET /api/jobs` gives.
@@ -38,7 +41,80 @@ pub struct Ctx {
     /// Accepted `Host` header values; anything else is refused (DNS-rebinding guard). `None` when
     /// bound to all interfaces, where the LAN address is unknowable.
     pub hosts: Option<Vec<String>>,
+    pub looks: Looks,
 }
+
+/// Recordings being looked at. One is listened to at a time, and a page's newer file replaces its older one, so that
+/// choosing file after file takes neither all the memory nor all the disk.
+#[derive(Default)]
+pub struct Looks {
+    /// (page, number) of each look under way.
+    now: Mutex<Vec<(String, u64)>>,
+    next: AtomicU64,
+    listening: Mutex<()>,
+}
+
+/// Most looks under way at once, from all pages.
+const MOST_LOOKS: usize = 4;
+
+/// One look under way, until it is dropped.
+struct Turn<'a>(&'a Looks, u64);
+
+impl Looks {
+    fn list(&self) -> MutexGuard<'_, Vec<(String, u64)>> {
+        self.now.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Takes the place of the page's older look. `None` when too many others are waiting.
+    fn begin(&self, page: String) -> Option<Turn<'_>> {
+        let mut now = self.list();
+        now.retain(|(p, _)| page.is_empty() || *p != page);
+        if now.len() >= MOST_LOOKS {
+            return None;
+        }
+        let n = self.next.fetch_add(1, Ordering::Relaxed);
+        now.push((page, n));
+        Some(Turn(self, n))
+    }
+}
+
+impl Turn<'_> {
+    fn replaced(&self) -> bool {
+        !self.0.list().iter().any(|(_, n)| *n == self.1)
+    }
+
+    /// Waits until no other recording is listened to; `None` when this look was replaced meanwhile.
+    fn listen(&self) -> Option<MutexGuard<'_, ()>> {
+        while !self.replaced() {
+            match self.0.listening.try_lock() {
+                Ok(g) => return Some(g),
+                Err(TryLockError::Poisoned(e)) => return Some(e.into_inner()),
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
+            }
+        }
+        None
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.0.list().retain(|(_, n)| *n != self.1);
+    }
+}
+
+/// A body that stops with an error once its look was replaced.
+struct Body<'a>(&'a mut dyn Read, &'a Turn<'a>);
+
+impl Read for Body<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.1.replaced() {
+            return Err(std::io::Error::other(REPLACED));
+        }
+        self.0.read(buf)
+    }
+}
+
+const REPLACED: &str = "Another file was chosen.";
 
 pub fn handle(ctx: &Ctx, mut req: Request) {
     let resp = route(ctx, &mut req);
@@ -66,6 +142,7 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
         (Method::Get, ["api", "info"]) => ok(json!({ "max_upload_bytes": ctx.max_upload, "version": env!("CARGO_PKG_VERSION") })),
         (Method::Get, ["api", "jobs"]) => ok(library(ctx, before(req.url()).as_deref())),
         (Method::Post, ["api", "jobs"]) => create(ctx, req),
+        (Method::Post, ["api", "look"]) => look(ctx, req),
         (Method::Post, ["api", "logs"]) => flight_log(ctx, req),
         (Method::Post, ["api", "overhead"]) => overhead(ctx, req),
         (Method::Post, ["api", "estimate"]) => estimate(ctx, req),
@@ -103,18 +180,56 @@ fn create(ctx: &Ctx, req: &mut Request) -> Resp {
         Ok(r) => r,
         Err(e) => {
             ctx.store.discard(&id);
-            return match e {
-                UploadError::TooLarge => too_large(ctx),
-                UploadError::Empty => error(400, "The upload was empty."),
-                UploadError::NotAudio => error(
-                    415,
-                    "That doesn't look like an audio file. Try WAV, MP3, FLAC, OGG or M4A (from a phone's voice recorder).",
-                ),
-                UploadError::Io(e) => error(500, &format!("Saving the upload failed: {e}")),
-            };
+            return refused(ctx, e);
         }
     };
     enqueue(ctx, Job { source: id.clone(), attempt: 1, id, created: 0, updated: 0, file_name, audio, bytes, form, state: State::Queued, events: vec![], outcome: None })
+}
+
+fn refused(ctx: &Ctx, e: UploadError) -> Resp {
+    match e {
+        UploadError::TooLarge => too_large(ctx),
+        UploadError::Empty => error(400, "The upload was empty."),
+        UploadError::NotAudio => {
+            error(415, "That doesn't look like an audio file. Try WAV, MP3, FLAC, OGG or M4A (from a phone's voice recorder).")
+        }
+        UploadError::Io(e) => error(500, &format!("Saving the upload failed: {e}")),
+    }
+}
+
+/// `{saved, heard, error}` of a recording just chosen: when its metadata says it was made, and whether a plane that could
+/// place it is heard. `X-Filename` is required, which forces a preflight like `X-Locate` does.
+fn look(ctx: &Ctx, req: &mut Request) -> Resp {
+    if header(req, "X-Filename").is_none() {
+        return error(400, "Missing request details.");
+    }
+    if req.body_length().is_some_and(|n| n as u64 > ctx.max_upload) {
+        return too_large(ctx);
+    }
+    let Some(turn) = ctx.looks.begin(header(req, "X-Page").unwrap_or_default()) else {
+        return error(503, "Other recordings are being checked. Try again in a moment.");
+    };
+    let length = req.body_length();
+    let dir = match ctx.store.reserve_look() {
+        Ok(d) => d,
+        Err(e) => return error(500, &format!("{e:#}")),
+    };
+    let resp = match save_audio(&mut Body(req.as_reader(), &turn), ctx.max_upload, &dir) {
+        _ if turn.replaced() => error(409, REPLACED),
+        Err(e) => refused(ctx, e),
+        // The page went away or chose another file while sending.
+        Ok((_, n)) if length.is_some_and(|l| l as u64 != n) => error(400, "The file didn't arrive whole."),
+        Ok((name, _)) => {
+            let audio = dir.join(name);
+            let saved = catch_unwind(AssertUnwindSafe(|| ctx.backend.saved_time(&audio))).unwrap_or(Value::Null);
+            let one = turn.listen();
+            let heard = catch_unwind(AssertUnwindSafe(|| if one.is_some() { ctx.backend.listen(&audio) } else { anyhow::bail!(REPLACED) })).unwrap_or_else(|_| Err(anyhow::anyhow!("The recording couldn't be checked.")));
+            let (heard, wrong) = heard.map_or_else(|e| (Value::Null, json!(format!("{e:#}"))), |v| (v, Value::Null));
+            ok(json!({ "saved": saved, "heard": heard, "error": wrong }))
+        }
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    resp
 }
 
 /// What a search would take. A POST with JSON for the same reason as `overhead`: it can look up a place name.
@@ -405,4 +520,29 @@ fn not_found() -> Resp {
 fn too_large(ctx: &Ctx) -> Resp {
     let mb = ctx.max_upload / (1024 * 1024);
     error(413, &format!("That file is too large. The limit is {mb} MB; trim the recording to the part with aircraft."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_newer_look_replaces_the_pages_older_one_and_the_rest_are_limited() {
+        let looks = Looks::default();
+        let old = looks.begin("a".into()).unwrap();
+        let busy = old.listen().unwrap();
+        let waiting = looks.begin("b".into()).unwrap();
+        std::thread::scope(|s| {
+            let gave_up = s.spawn(|| waiting.listen().is_none());
+            let newer = looks.begin("b".into()).unwrap();
+            assert!(gave_up.join().unwrap(), "it left without waiting for the one being listened to");
+            assert!(Body(&mut &b"sound"[..], &waiting).read(&mut [0; 5]).is_err() && !newer.replaced());
+        });
+        drop(busy);
+        assert!(old.listen().is_some());
+        let others: Vec<_> = (0..9).filter_map(|_| looks.begin(String::new())).collect();
+        assert_eq!(others.len(), MOST_LOOKS - 1, "the newer look of b is over");
+        drop(others);
+        assert_eq!(looks.list().len(), 1);
+    }
 }

@@ -21,9 +21,11 @@ use crate::dem::{Dem, DemFetchOptions, DemProgress, ensure_dem};
 pub enum Given {
     User(ParsedStart),
     File(f64, String),
+    /// From a device that writes when it started.
+    FileStart(f64, String),
 }
 
-fn to_come(t: f64) -> bool {
+pub(super) fn to_come(t: f64) -> bool {
     t > SystemTime::now().duration_since(UNIX_EPOCH).map_or(f64::INFINITY, |d| d.as_secs_f64()) + FUTURE_SLACK_S
 }
 
@@ -46,11 +48,12 @@ pub fn given_start(req: &LocateRequest) -> Result<Given, NeedsInput> {
         return Ok(Given::User(past_start(s)?));
     }
     match recording_time(&req.audio) {
-        FileTime::Found(t, what) if to_come(t) => Err(NeedsInput(format!(
+        FileTime::Found(t, what) | FileTime::Started(t, what) if to_come(t) => Err(NeedsInput(format!(
             "The {what} in the file is {}, which is in the future, so the clock that wrote it was wrong; add --start.",
             fmt_utc(t)
         ))),
         FileTime::Found(t, what) => Ok(Given::File(t, what)),
+        FileTime::Started(t, what) => Ok(Given::FileStart(t, what)),
         FileTime::NoZone(raw) => Err(NeedsInput(format!(
             "The file says it was recorded at \"{raw}\" but not in which time zone; add --start \"{raw} -07:00\" with your UTC offset."
         ))),
@@ -90,6 +93,10 @@ pub fn start_prior(given: &Given, tolerance: Option<&str>, duration_s: f64) -> R
         Given::User(p) => {
             let t = tol(p.tolerance_s)?;
             StartPrior { lo: p.t - t, hi: p.t + t, nominal: p.t, source: "--start".into() }
+        }
+        Given::FileStart(ts, what) => {
+            let t = tol(None)?;
+            StartPrior { lo: ts - t, hi: ts + t, nominal: *ts, source: format!("{what} in the file") }
         }
         // Devices stamp either the start or the end of a recording, so allow both.
         Given::File(ts, what) => {

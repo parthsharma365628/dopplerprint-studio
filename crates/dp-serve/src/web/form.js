@@ -9,6 +9,7 @@ import { recorder } from "./record.js";
 import { sendLog } from "./api.js";
 import { coming } from "./coming.js";
 import { Scope, ANY_TIME } from "./scope.js";
+import { Look } from "./look.js";
 
 const size = (b) => (b >= 999.95e6 ? `${(b / 1e9).toFixed(1)} GB` : b > 999e3 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
 
@@ -27,12 +28,14 @@ export class LocateForm extends EventTarget {
     const opt = (rows, sel) => rows.map(([v, t]) => new Option(t, v, v === sel, v === sel));
     const change = () => { this.hints(); this.area(); };
     this.scope = new Scope(() => this.values(), change);
+    this.look = new Look(() => this.el, () => { this.saved(this.length); if (this.el.isConnected) this.hints(); });
     this.el = h("form", { noValidate: true, onsubmit: (e) => { e.preventDefault(); this.submit(); } },
       h("h1", {}, "Locate a recording"),
       h("p", {}, "You need a clip with a propeller plane or helicopter passing by, and a rough idea of when and where it was made. Coverage is the 48 connected US states for now."),
       h("fieldset", { id: "f-file" }, h("legend", {}, "Your recording"),
         h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A")),
         h("input", { id: "file", type: "file", className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.m4a,.aac", onchange: (e) => this.choose(e.target.files[0]) }),
+        this.look.heard,
         recorder((r) => this.recorded(r)),
         // Looking goes on while another page is open, when the form isn't in the document.
         coming(() => this.el.querySelector("#near").value.trim() || null, () => this.making(this.fresh)),
@@ -42,7 +45,8 @@ export class LocateForm extends EventTarget {
         h("label", { className: "check", id: "keep-row", hidden: true }, h("input", { type: "checkbox", id: "keep-curves", checked: true }), h("span", {}, "Keep my curves and settings", h("small", {}, "Untick to let the engine find the curves again.")))),
       h("fieldset", { id: "f-start" }, h("legend", {}, "When did it start?"),
         startField(change),
-        h("label", {}, "Time zone where it was recorded", h("select", { id: "tz", onchange: change })),
+        this.look.time,
+        h("label", {}, "Time zone where it was recorded", h("select", { id: "tz", onchange: () => { this.look.rezone(); change(); } })),
         this.scope.date,
         h("label", {}, "Give or take", h("select", { id: "tol", onchange: change }, opt([["10", "10 seconds"], ["30", "30 seconds"], ["60", "1 minute"], ["120", "2 minutes"], ["300", "5 minutes"], ["900", "15 minutes"], ["3600", "1 hour"], ["10800", "3 hours"], [String(ANY_TIME), "Any time of day"]], "120"))),
         h("p", { id: "saved-time", hidden: true }),
@@ -85,16 +89,17 @@ export class LocateForm extends EventTarget {
 
   values() {
     const num = (v) => (v === "" ? null : Number(v)), tol = num($("tol").value), near = $("near").value.trim() || null, claim = $("claim").value.trim() || null;
-    return { start: this.scope.start(tol === ANY_TIME ? $("start").day : $("start").value, $("tz").value, tol), tolerance_s: tol, ...this.scope.fields(), near, ...(claim ? { claim } : {}), radius_km: num($("radius").value), flights: ((near || claim) && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
+    return { start: (tol !== ANY_TIME && this.look.iso()) || this.scope.start(tol === ANY_TIME ? $("start").day : $("start").value, $("tz").value, tol), tolerance_s: tol, ...this.scope.fields(), near, ...(claim ? { claim } : {}), radius_km: num($("radius").value), flights: ((near || claim) && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
   }
   center() { return placed($("near").value)?.at || null; }
   setCenter([lng, lat]) { $("near").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; this.hints(); this.area(); }
   area() { this.dispatchEvent(new CustomEvent("area", { detail: searched(this.values()) || { center: null, km: 10 } })); }
 
   hints() {
+    this.look.refresh();
     const v = this.values(), c = this.center(), some = v.near || v.claim, said = placed(v.claim), wide = this.scope.days > 1 || v.tolerance_s === ANY_TIME;
     $("start-hint").textContent = this.cut && !v.start ? "Needed when you use only part of the recording: the time saved in the file doesn't go with the part." : v.start && this.scope.text($("start").value || $("start").day, $("tz").value, v.tolerance_s) || (v.start ? `That is ${utcText(v.start)}. Check the time zone: an hour out is the most common reason for no answer.`
-      : "Leave empty to use the time saved in the file, if it has one. A rough time is fine with a wider “give or take”.");
+      : `${this.look.none ? "This file's metadata has no start time, so fill it in." : "Leave empty to use the time saved in the file, if it has one."} A rough time is fine with a wider “give or take”.`);
     if (!v.start && wide) $("start-hint").textContent = v.tolerance_s === ANY_TIME ? "Fill in the first date it could have been." : "Fill in the first date it could have been, and a rough time of day.";
     $("clock").disabled = v.tolerance_s === ANY_TIME;
     const slip = $("start").problem(v.tolerance_s === ANY_TIME);
@@ -148,6 +153,7 @@ export class LocateForm extends EventTarget {
     this.file = f; this.making(true); this.keep(null); this.offer(false); this.whole = false; $("spot-row").hidden = true; $("spot-on").checked = false; this.spot = null; this.show(f.name, size(f.size));
     this.saved(0);
     this.dispatchEvent(new CustomEvent("file", { detail: f }));
+    this.look.check(f, () => this.file === f, () => this.whole);
   }
   /** A recording made here: its start is known to about a second. */
   recorded({ file, start }) {
@@ -164,14 +170,14 @@ export class LocateForm extends EventTarget {
   }
   /** Puts a moment into the start fields, in this computer's time zone. */
   starts(d) {
-    const pad = (n) => String(n).padStart(2, "0");
-    $("start").value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-    $("tz").value = this.zone; this.hints();
+    $("tz").value = this.zone; this.look.moment(Math.floor(d / 1000) * 1000); this.hints();
   }
   /** Phones save a recording when it stops, so its file time less its length is a fair guess at the start. Copying a file can change it. `seconds` is null when the length isn't known. */
   saved(seconds) {
-    const el = $("saved-time"), t = this.file?.lastModified;
-    el.hidden = !t || seconds === 0 || this.whole;
+    const el = this.look.$("saved-time"), t = this.file?.lastModified;
+    this.length = seconds; if (seconds) this.look.lasts(seconds);
+    // The metadata is the better source: copying a file doesn't change it.
+    el.hidden = !t || seconds === 0 || this.whole || !!this.look.meta;
     if (el.hidden) return;
     const when = stamp(t), fresh = Date.now() - t < 120e3;
     if (!seconds) { el.replaceChildren(`The file was saved ${when} your time. If that is when the recording stopped, it started earlier by its length.`); return; }
@@ -199,7 +205,7 @@ export class LocateForm extends EventTarget {
 
   /** Back to an empty file box once its recording has been handed over. The form must be on the page. */
   forget() {
-    this.reuse = null; this.making(true); this.logs = []; this.badLog = ""; this.listLogs(); this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
+    this.look.clear(); this.reuse = null; this.making(true); this.logs = []; this.badLog = ""; this.listLogs(); this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
     $("file-name").textContent = "Drop a file here, or choose one"; $("file-note").textContent = "WAV, MP3, FLAC, OGG or M4A";
   }
 
@@ -216,7 +222,7 @@ export class LocateForm extends EventTarget {
 
   fill(job) {
     const f = job.form;
-    this.file = null; this.reuse = job.id; this.making(false); this.offer(false); $("saved-time").hidden = true;
+    this.look.clear(); this.file = null; this.reuse = job.id; this.making(false); this.offer(false); $("saved-time").hidden = true;
     this.show(job.file_name, "Already uploaded");
     this.keep(f.settings || f.passes ? { settings: f.settings, passes: f.passes } : null);
     $("start").value = ""; $("tz").value = this.zone;

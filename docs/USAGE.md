@@ -27,7 +27,8 @@ expects to need more than 5 minutes. In the browser app it can be stopped.
 
 Without `--start`, the file's own timestamp is used: MP4/M4A/MOV `creation_time`, or a date tag that has a
 time and a UTC offset. Devices stamp either the start or the end of a recording, so the window then spans
-both. A tag without a time zone is not guessed at; dopplerprint asks for `--start` instead.
+both. An AudioMoth's own comment is used too, and is taken as the start. A tag without a time zone, or the
+origination time a field recorder writes in a WAV file, is not guessed at; dopplerprint asks for `--start` instead.
 
 <a id="days"></a>**When the date isn't known** (`--days N`, up to 31): searches N days from the one in `--start`, each around the same time
 of day, give or take `--start-tolerance`. `--start-tolerance 12h` around noon searches every hour of each day. Add `--estimate`

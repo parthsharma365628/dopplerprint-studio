@@ -11,20 +11,25 @@ export function fillZones(select) {
 }
 
 // "offset:<minutes>" values come from re-loading a stored job; anything else is an IANA zone.
-function offsetMinutes(zone, wallMs) {
+function offsetAt(zone, ms) {
   if (zone.startsWith("offset:")) return Number(zone.slice(7));
-  const fmt = new Intl.DateTimeFormat("en-US", {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
     timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit",
-  });
-  const at = (ms) => {
-    const p = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-    return (Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000) / 60000;
-  };
+  }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return Math.round((Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000) / 60000);
+}
+function offsetMinutes(zone, wallMs) {
   // The offset depends on the instant, which depends on the offset: two fixed-point steps settle DST edges.
-  let off = at(wallMs);
-  off = at(wallMs - off * 60000);
-  return Math.round(at(wallMs - off * 60000));
+  let off = offsetAt(zone, wallMs);
+  off = offsetAt(zone, wallMs - off * 60000);
+  return offsetAt(zone, wallMs - off * 60000);
+}
+
+/** A known moment as toIso gives it. When clocks go back an hour comes twice, and only the moment says which one is meant. */
+export function isoAt(ms, zone) {
+  const off = offsetAt(zone, ms);
+  return new Date(ms + off * 60000).toISOString().slice(0, 19) + offsetText(off);
 }
 
 const pad = (n) => String(Math.abs(Math.trunc(n))).padStart(2, "0");

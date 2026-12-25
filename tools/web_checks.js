@@ -567,6 +567,86 @@ const CHECKS = {
     await p.click("#save-picture"); await p.waitForFunction(() => globalThis.said.some((x) => /^Sample, not a recording of yours, One straight pass/.test(x))); assert.deepEqual(p.problems, []);
   },
 
+  async "FEAT-20261225-14 the start time is filled in from the audio's metadata, says so, and can be changed"(b, base) {
+    let saved = { t: Date.UTC(2026, 8, 8, 13, 25, 20) / 1000, wall: null, is_start: false };
+    const heard = { duration_s: 120, verdict: "usable", passes_s: [62], why: null };
+    const p = await open(b, base, { "POST /api/look": () => ({ saved, heard, error: null }) });
+    const choose = async (name) => { await p.setInputFiles("#file", { name, mimeType: "audio/mpeg", buffer: mp3 }); await p.waitForSelector("#heard strong"); };
+    await go(p, base, "new"); await choose("walk.mp3");
+    // The time can be the start or the end, so the middle is taken, with room for both.
+    assert.deepEqual([await startOf(p), await p.inputValue("#tol")], ["2026-09-08T09:24:20", "180"]);
+    assert.match(await p.textContent("#from-file"), /^Filled in from the audio's metadata\. You can change it\.It says 08\/09\/26, 09:25:20 your time\./);
+    assert.ok(!(await p.isVisible("#saved-time")), "one source is enough");
+    await p.click("#file-end"); assert.deepEqual([await startOf(p), await p.inputValue("#tol")], ["2026-09-08T09:23:20", "120"]);
+    await p.fill("#clock", "08:00:00"); assert.match(await p.textContent("#from-file"), /^The audio's metadata says 08\/09\/26, 09:25:20 your time\. Use that time$/);
+    await p.click("#use-file-time"); assert.equal(await startOf(p), "2026-09-08T09:24:20");
+    // The moment is known, so choosing the zone where it was recorded doesn't move it.
+    await p.selectOption("#tz", "America/Chicago"); assert.equal(await startOf(p), "2026-09-08T08:24:20"); assert.match(await p.textContent("#from-file"), /^Filled in/); assert.match(await p.textContent("#start-hint"), /08\/09\/26 13:24:20 UTC/);
+    // Another file: a time from the last one goes, and one that is a start is taken as it is.
+    saved = { ...saved, is_start: true }; await choose("moth.wav");
+    assert.deepEqual([await startOf(p), await p.inputValue("#tol"), await p.textContent("#from-file")], ["2026-09-08T08:25:20", "120", "Filled in from the audio's metadata. You can change it."]);
+    saved = { t: null, wall: "2026-09-08T07:25:20", is_start: false }; await choose("zoom.wav"); await p.selectOption("#tz", "America/Denver");
+    assert.equal(await startOf(p), "2026-09-08T07:24:20"); assert.match(await p.textContent("#from-file"), /You can change it\. The metadata has no time zone, so check the one below\.It says 08\/09\/26, 07:25:20\. /);
+    saved = null; await choose("plain.wav"); assert.equal(await startOf(p), ""); assert.ok(!(await p.isVisible("#from-file"))); assert.match(await p.textContent("#start-hint"), /^This file's metadata has no start time/);
+    // A time someone typed is never replaced.
+    await setStart(p, "2026-01-02T03:04:05"); saved = { t: 1788873920, wall: null, is_start: false }; await choose("walk.mp3");
+    assert.equal(await startOf(p), "2026-01-02T03:04:05"); assert.ok(await p.isVisible("#use-file-time")); assert.deepEqual(p.problems, []);
+  },
+
+  async "FEAT-20261225-15 a file just chosen is checked for a usable plane, and can be sent whatever the check says"(b, base) {
+    let answer, wait = 0;
+    const p = await open(b, base, { "POST /api/look": async () => { const a = answer; await sleep(wait); return a; } });
+    const say = async (heard, error = null) => { answer = { saved: null, heard: heard && { duration_s: 120, passes_s: [], why: null, ...heard }, error }; await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 }); await p.waitForSelector("#heard strong"); return p.textContent("#heard"); };
+    await go(p, base, "new"); assert.ok(!(await p.isVisible("#heard")));
+    assert.match(await say({ verdict: "usable", passes_s: [62.1] }), /^This recording looks usable\. .* goes by at 1:02\. With only one, .* not a promise/);
+    assert.match(await say({ verdict: "usable", passes_s: [62.1, 118] }), /goes by at 1:02 and 1:58\. This is a quick check/);
+    assert.match(await say({ verdict: "doubtful" }), /^This recording probably won't work\. /);
+    assert.match(await say({ verdict: "nothing", why: "The recording is silent." }), /^This recording probably won't work\. The recording is silent\. You can still try\.$/);
+    assert.ok(await p.isEnabled("#submit"));
+    assert.match(await say(null, "No sound in it."), /^This recording couldn't be checked\. No sound in it\.$/);
+    // The answer for a file that was replaced meanwhile is dropped.
+    wait = 1200; answer = { saved: null, heard: { duration_s: 1, verdict: "nothing", passes_s: [], why: "Old." }, error: null }; await p.setInputFiles("#file", { name: "old.mp3", mimeType: "audio/mpeg", buffer: mp3 }); await sleep(300); wait = 0;
+    await say({ verdict: "usable", passes_s: [5] }); await sleep(1300); assert.match(await p.textContent("#heard"), /looks usable/); assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261226-01 a time from the metadata keeps its moment in the hour that comes twice"(b, base) {
+    let sent, t = Date.UTC(2026, 10, 1, 7, 30) / 1000;
+    const p = await open(b, base, { "POST /api/look": () => ({ saved: { t, wall: null, is_start: true }, heard: null, error: null }), "POST /api/jobs": (q) => { sent = JSON.parse(decodeURIComponent(q.headers()["x-locate"])).start; return { status: 500, json: { error: "stop" } }; } });
+    await go(p, base, "new"); await p.selectOption("#tz", "America/Chicago");
+    await p.setInputFiles("#file", { name: "a.mp3", mimeType: "audio/mpeg", buffer: mp3 }); await p.waitForSelector("#from-file:not([hidden])");
+    const send = async () => { sent = null; await p.click("#submit"); await p.waitForFunction(() => document.querySelector("#form-error").textContent === "stop"); return sent; };
+    assert.equal(await send(), "2026-11-01T01:30:00-06:00");
+    await p.selectOption("#tz", "Europe/London"); assert.equal(await send(), "2026-11-01T07:30:00+00:00");
+    await p.selectOption("#tz", "America/Chicago"); assert.equal(await startOf(p), "2026-11-01T01:30:00");
+    t = Date.UTC(2026, 9, 25, 0, 30) / 1000; await p.selectOption("#tz", "Europe/London"); await p.setInputFiles("#file", { name: "b.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    await p.waitForFunction(() => document.querySelector("#start").value.startsWith("2026-10-25")); assert.equal(await send(), "2026-10-25T01:30:00+01:00"); assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261226-02 without a length the page doesn't say that both cases are covered"(b, base) {
+    const p = await open(b, base, { "POST /api/look": { saved: { t: 1788873920, wall: null, is_start: false }, heard: null, error: "Can't listen." } });
+    await go(p, base, "new");
+    // The browser can't read this one either.
+    await p.setInputFiles("#file", { name: "a.mp3", mimeType: "audio/mpeg", buffer: Buffer.from("nothing to hear") }); await p.waitForSelector("#from-file:not([hidden])");
+    assert.match(await p.textContent("#from-file"), /the length of this file isn't known/); assert.doesNotMatch(await p.textContent("#from-file"), /covers both/); assert.ok(!(await p.$("#file-end")));
+    // The browser's own length stands in for the engine's.
+    await p.setInputFiles("#file", { name: "b.mp3", mimeType: "audio/mpeg", buffer: mp3 }); await p.waitForFunction(() => /covers both/.test(document.querySelector("#from-file").textContent));
+    assert.deepEqual([await startOf(p), await p.inputValue("#tol")], ["2026-09-08T09:24:20", "180"]); assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261226-03 the check of a file that was replaced is called off"(b, base) {
+    const pages = [], off = [];
+    const p = await open(b, base, { "POST /api/look": async (q) => { pages.push(q.headers()["x-page"]); await sleep(pages.length === 1 ? 1500 : 0); return { saved: null, heard: null, error: "x" }; } });
+    p.on("requestfailed", (q) => { if (q.url().endsWith("/api/look")) off.push(q.failure().errorText); });
+    await go(p, base, "new"); for (const name of ["a.mp3", "b.mp3"]) { await p.setInputFiles("#file", { name, mimeType: "audio/mpeg", buffer: mp3 }); await sleep(300); }
+    assert.deepEqual(off, ["net::ERR_ABORTED"]); assert.ok(pages[0] && pages[0] === pages[1]); assert.deepEqual(p.problems, []);
+  },
+
+  async "without an engine nothing is said about a file"(b, base) {
+    const p = await open(b, base); await go(p, base, "new");
+    await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 }); await p.waitForFunction(() => document.querySelector("#heard").hidden);
+    assert.ok(!(await p.isVisible("#from-file"))); assert.deepEqual(p.problems, []);
+  },
+
   async "Locate offers the time the file was saved"(b, base) {
     const p = await open(b, base);
     await go(p, base, "new");
