@@ -1,8 +1,8 @@
-// Opens a recording's page of the running app in Edge and fails unless it shows up. usage: node page.js <url> <file name> <screenshot>
-const { chromium } = require("playwright-core");
+// Opens a recording's page of the running app in Edge (Windows) or Safari's engine (Mac) and fails unless it shows up. usage: node page.js <url> <file name> <screenshot>
+const { chromium, webkit } = require("playwright-core");
 const [url, name, shot] = process.argv.slice(2);
 (async () => {
-  const b = await chromium.launch(process.platform === "win32" ? { channel: "msedge" } : { executablePath: "/opt/pw-browsers/chromium" });
+  const b = process.platform === "darwin" ? await webkit.launch() : await chromium.launch(process.platform === "win32" ? { channel: "msedge" } : { executablePath: "/opt/pw-browsers/chromium" });
   const p = await b.newPage({ viewport: { width: 1400, height: 900 } }), wrong = [];
   p.on("pageerror", (e) => wrong.push(e.message));
   await p.goto(url);

@@ -1,0 +1,84 @@
+name: Mac app
+
+# A ready-to-run app for Apple silicon and Intel Macs, so nobody needs Rust or Xcode.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["tools/mac/**", "tools/windows/page.js", ".github/workflows/mac-app.yml"]
+
+concurrency:
+  group: mac-app-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: tools/mac/build.sh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dopplerprint-Mac
+          path: out/Dopplerprint-Mac.zip
+
+  # The same file on both kinds of Mac.
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: Dopplerprint-Mac
+          path: out
+      - run: |
+          npm install --no-save --no-package-lock --prefix tools/windows playwright-core@1.56.1
+          node tools/windows/node_modules/playwright-core/cli.js install webkit
+      - run: tools/mac/smoke.sh out/Dopplerprint-Mac.zip crates/dp-serve/src/web/samples/one-pass.mp3 "$RUNNER_TEMP/shots"
+      - name: TEMPORARY what a downloaded copy shows
+        if: always()
+        continue-on-error: true
+        run: |
+          spctl --status; mkdir -p ~/q "$RUNNER_TEMP/shots"; ditto -x -k out/Dopplerprint-Mac.zip ~/q
+          spctl -a -vv ~/q/Dopplerprint.app || true
+          xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" ~/q/Dopplerprint.app
+          open ~/q/Dopplerprint.app || true; sleep 12; screencapture -x "$RUNNER_TEMP/shots/q1.png"
+          open "x-apple.systempreferences:com.apple.preference.security?Security"; sleep 10; screencapture -x "$RUNNER_TEMP/shots/q2.png"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
+  # Only a build that passed on both is offered for download.
+  publish:
+    needs: try
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Dopplerprint-Mac
+      - run: |
+          gh release view mac-app >/dev/null 2>&1 || gh release create mac-app --prerelease --target "$SHA" \
+            --title "Dopplerprint for Mac" --notes "Building..."
+          gh release upload mac-app Dopplerprint-Mac.zip --clobber
+          gh release edit mac-app --notes "For Apple silicon and Intel, macOS 11 or newer. Unzip, then open Dopplerprint. The first time, macOS stops it because it has no Apple certificate: [how to open it](https://github.com/$GH_REPO#on-a-mac). Built from $SHA."
