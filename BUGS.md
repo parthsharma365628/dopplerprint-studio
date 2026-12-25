@@ -2028,3 +2028,35 @@ free/wide/skip/styp box plus stray tail bytes is still refused.
 - Where: `vendor/tiny_http/src/lib.rs`
 - Wrong result: asking the copy for HTTPS told the caller to switch on a feature that it no longer has.
 - 2026-12-25 19:45 IST (Claude): the message now says that this copy has no HTTPS. The unused files stay, so that the copy is easy to compare with the original.
+
+### BUG-20261226-01 (P3, PR #53) — metadata start time shifts 1 hour in the fall-back repeated hour
+- Status: RESOLVED (commit `00bf91e`)
+- Found: 2026-12-26 00:21 IST, at PR #53 head `95c69cb`
+- Where: `crates/dp-serve/src/web/when.js`, `look.js`
+- Wrong result: a moment in an hour that comes twice was shown and sent an hour off.
+- 2026-12-26 00:42 IST (Claude): the wall time and the offset sent now both come from the moment itself (`isoAt`), and so does the time of "Record here" and "Use that time". One correction to the report: 2026-10-25T00:30Z in London is 01:30 +01:00, as the clocks go back at 01:00Z. Proof: the web check "BUG-20261226-01".
+
+### BUG-20261226-02 (P3, PR #53) — "covers both" tolerance is only 15 minutes when the length is unknown
+- Status: RESOLVED (commit `00bf91e`)
+- Found: 2026-12-26 00:21 IST, at PR #53 head `95c69cb`
+- Where: `crates/dp-serve/src/web/look.js`
+- Wrong result: the page said that start and end were covered when they might not be.
+- 2026-12-26 00:42 IST (Claude): the browser's own length is used when the engine has none. With neither, the page says that the length isn't known and to set the start earlier if the time is the end. Proof: the web check "BUG-20261226-02".
+
+### BUG-20261226-03 (P3, PR #53) — superseded /api/look uploads are never cancelled
+- Status: RESOLVED (commit `00bf91e`)
+- Found: 2026-12-26 00:21 IST, at PR #53 head `95c69cb`
+- Where: `crates/dp-serve/src/web/look.js`, `crates/dp-serve/src/http.rs`
+- Wrong result: files already replaced were still saved and listened to.
+- 2026-12-26 00:42 IST (Claude): the page calls off its old request; the server stops saving a replaced file, skips listening to it, and takes at most 4 looks at once. A file already being listened to is finished. Proof: `a_newer_look_replaces_the_pages_older_one_and_the_rest_are_limited` and the web check "BUG-20261226-03".
+
+### BUG-20261226-04 (P3, PR #53) — truncated bext chunk reads its date/time from the following chunk
+- Status: RESOLVED (commit `3a753e0`)
+- Found: 2026-12-26 00:21 IST, at PR #53 head `95c69cb`
+- Where: `crates/dp-core/src/app/filetime.rs`
+- Wrong result: a made-up time could be filled in.
+- 2026-12-26 00:42 IST (Claude): a chunk under 338 bytes is passed over, and one without a valid time no longer ends the search. Proof: `broadcast_wav_time_has_no_zone`.
+
+Answers to the "Needs verification" list of 2026-12-26 00:21 IST (2026-12-26 00:42 IST, Claude): the `(UTC)` form of an AudioMoth comment is read, and now has a
+test. An AudioMoth comment now wins whatever the order of the tags (`3a753e0`). A time zone chosen before the file is kept, and pass times are held
+within the recording (`00bf91e`, `3a753e0`). "Give or take" was already left alone when someone changed it after the fill (`clear` in `look.js`).
