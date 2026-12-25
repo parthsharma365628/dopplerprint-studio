@@ -24,24 +24,44 @@ pub enum Fit {
     CantTell,
 }
 
+/// Where someone says it was.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Claimed {
+    /// Its radius is how exact the claim is. For a box, the circle around it.
+    pub place: Area,
+    /// West, south, east, north, when the claim is a box: that is what counts then, not the circle.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bbox: Option<[f64; 4]>,
+}
+
+impl Claimed {
+    /// How far (m) a point lies outside it; 0 inside.
+    fn outside_m(&self, lat: f64, lon: f64) -> f64 {
+        match self.bbox {
+            Some([w, s, e, n]) => distance_m(lat, lon, lat.clamp(s, n), lon.clamp(w, e)),
+            None => (distance_m(lat, lon, self.place.lat, self.place.lon) - self.place.radius_km * 1000.0).max(0.0),
+        }
+    }
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Claim {
     pub fit: Fit,
-    /// The claimed place; its radius is how exact the claim is.
-    pub place: Area,
+    #[serde(flatten)]
+    pub claimed: Claimed,
     /// From the claimed area to the 90% region (km); 0 when they overlap, `None` without a trusted answer.
     pub distance_km: Option<f64>,
     pub message: String,
 }
 
-pub fn judge(rep: &Report, region: Option<&Inside>, place: Area) -> Claim {
+pub fn judge(rep: &Report, region: Option<&Inside>, claimed: Claimed) -> Claim {
     let trusted = region.filter(|r| rep.status == Status::Found && !r.0.is_empty());
     let distance_km = trusted.map(|r| {
         let edge = |c: &albers::Cell| {
             let (lat, lon) = albers::inverse(c.center());
-            distance_m(lat, lon, place.lat, place.lon) - f64::from(c.step_m) * std::f64::consts::FRAC_1_SQRT_2
+            claimed.outside_m(lat, lon) - f64::from(c.step_m) * std::f64::consts::FRAC_1_SQRT_2
         };
-        (r.0.iter().map(edge).fold(f64::INFINITY, f64::min) / 1000.0 - place.radius_km).max(0.0)
+        (r.0.iter().map(edge).fold(f64::INFINITY, f64::min) / 1000.0).max(0.0)
     });
     let (fit, message) = match distance_km {
         Some(0.0) => (Fit::Consistent, "The aircraft heard fit the logged flights at the claimed place and time. This does not prove the claim: it only means nothing here speaks against it.".into()),
@@ -50,7 +70,7 @@ pub fn judge(rep: &Report, region: Option<&Inside>, place: Area) -> Claim {
         None if rep.status == Status::Found => (Fit::CantTell, "There is no measured 90% area to compare the claim with. The standard engine gives one.".into()),
         None => (Fit::CantTell, "No trusted match was found, and that alone says nothing about the claim: planes can be missing from the flight log, or too faint to hear.".into()),
     };
-    Claim { fit, place, distance_km, message }
+    Claim { fit, claimed, distance_km, message }
 }
 
 #[cfg(test)]
@@ -65,7 +85,20 @@ mod tests {
         let mut rep = Report::new("a.wav");
         rep.status = status;
         let place = Area { lat: lat + km / 111.0, lon, radius_km, label: String::new() };
-        judge(&rep, Some(&Inside([cell].into())), place)
+        judge(&rep, Some(&Inside([cell].into())), Claimed { place, bbox: None })
+    }
+
+    #[test]
+    fn a_box_counts_as_a_box() {
+        let cell = Cell { ix: -80_000, iy: 80_000, step_m: 25 };
+        let (lat, lon) = albers::inverse(cell.center());
+        let mut rep = Report::new("a.wav");
+        rep.status = Status::Found;
+        // A long box whose south side is 7 km north of the region, well inside the circle around it.
+        let south = lat + 7.0 / 111.0;
+        let bbox = [lon - 0.5, south, lon + 0.5, south + 0.1];
+        let place = Area { lat: south + 0.05, lon, radius_km: 45.0, label: String::new() };
+        assert_eq!(judge(&rep, Some(&Inside([cell].into())), Claimed { place, bbox: Some(bbox) }).fit, Fit::DoesNotFit);
     }
 
     #[test]
