@@ -2237,3 +2237,17 @@ within the recording (`00bf91e`, `3a753e0`). "Give or take" was already left alo
 - Where: `crates/dp-serve/src/lib.rs`
 - Wrong result: the second start marked the running search as broken off.
 - 2026-12-26 01:50 IST (Claude, robustness): one server per jobs folder, on a file lock; the second start opens the first. Proof: `a_second_server_on_the_same_recordings_says_where_the_first_is`.
+
+### BUG-20261226-05 (P3, PR #55) — dayFirst still renames filenames whose ending is 1, 6+ or all-digit characters
+- Status: RESOLVED (commit `50b6379`)
+- Found: 2026-12-26 01:44 IST, at main `47baaa9`
+- Where: `crates/dp-serve/src/web/when.js`
+- Wrong result: "2026-11-04 recording.backup", "2026-11-04 a.x" and "2026-11-04 recording.123456" were turned into 04/11/26.
+- 2026-12-26 02:00 IST (Claude, robustness): an ending may have any length. A word without a letter ("3.5"), one that ends in a full stop ("e.g.") and the websites named still count as text. Names of several words still turn. Proof: the web check "BUG-20261225-116 to 118", with the three names added.
+
+### BUG-20261226-06 (P3, PR #55) — nationwide rival message counts matches but says "times searched"
+- Status: RESOLVED (commit `5ee5b94`)
+- Found: 2026-12-26 01:44 IST, at main `47baaa9`
+- Where: `crates/dp-core/src/app/nationwide.rs`
+- Wrong result: "flights at 2 of the times searched" although three or more times fit.
+- 2026-12-26 02:00 IST (Claude, robustness): it now says "2 different matches". Proof: `the_same_flights_over_the_same_spot_are_one_match`.
