@@ -142,6 +142,20 @@ impl Store {
         }
     }
 
+    /// A folder for a recording that is only looked at. The caller removes it; one left by a crash goes after an hour.
+    pub fn reserve_look(&self) -> Result<PathBuf> {
+        let root = self.root.join("looks");
+        for e in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+            let made = e.file_name().to_str().and_then(|n| u64::from_str_radix(n.get(..12)?, 16).ok()).map(|ms| ms / 1000);
+            if made.is_some_and(|m| m + 3600 <= now()) {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+        let dir = root.join(new_id());
+        std::fs::create_dir_all(&dir).context("creating a folder for the recording")?;
+        Ok(dir)
+    }
+
     /// Where a log is kept: apart from the recordings, under its own name, since that may be all that names the aircraft.
     pub fn log(&self, l: &Log) -> Option<PathBuf> {
         (valid_id(&l.id) && l.name == crate::upload::display_name(&l.name)).then(|| self.root.join("logs").join(&l.id).join(&l.name))

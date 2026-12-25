@@ -42,7 +42,7 @@ export const guidePage = () =>
       ["Know when it started", "Check your phone's clock. Within a minute is good. You can also record from the Locate page, which fills in the time for you."]),
     h("h2", {}, "Fill in the form"),
     steps(["Choose the file", "WAV, MP3, FLAC, OGG or M4A. The sound is drawn straight away: look for lines that step down from left to right. Those are planes."],
-      ["Give the start time", "Write the date day first, dd/mm/yy. Use the time zone of the place where it was recorded. If you only know the day, choose “Any time of day” under “Give or take”. That takes longer and is easier to get wrong."],
+      ["Give the start time", "Write the date day first, dd/mm/yy. Use the time zone of the place where it was recorded. If the audio's metadata has a time, it is filled in for you and you can change it. If you only know the day, choose “Any time of day” under “Give or take”. That takes longer and is easier to get wrong."],
       ["Give a rough place", "Type a town or coordinates, or click the map. The search covers the circle you see."],
       ["Leave the rest alone", "The settings under “More options” are for when a first search didn't work."]),
     h("p", {}, h("a", { className: "button primary", href: "#new" }, "Locate a recording")),

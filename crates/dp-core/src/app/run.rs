@@ -47,7 +47,7 @@ pub(super) const TRACK_REACH_M: f64 = 15_000.0;
 /// Quieter than one step of 16-bit audio.
 const SILENT: f32 = 1.0 / 32768.0;
 /// Below this a recording without a pass is reported as too short.
-const SHORT_S: f64 = 15.0;
+pub(super) const SHORT_S: f64 = 15.0;
 
 /// Different best flights whose rankings are kept from a search of many windows. Only the best of them can hold an answer or a possible one.
 const KEPT: usize = 6;
@@ -465,7 +465,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
 }
 
 /// Why there is nothing to search with; a silent or very short file gets its own explanation.
-fn no_passes(audio: &Audio) -> String {
+pub(super) fn no_passes(audio: &Audio) -> String {
     let secs = audio.duration_s();
     // Rounded down, so that 14.96 s isn't called "15 s".
     let long = if secs < 0.1 { "less than 0.1".into() } else { format!("only {}", (secs * 10.0).floor() / 10.0) };

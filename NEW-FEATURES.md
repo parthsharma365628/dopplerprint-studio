@@ -380,6 +380,12 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   month are not tested** (`docs/research/many_days_2026-12-25.md`, with steps for testing on a GPU). Proof: `app::days::tests`,
   `app::many::tests`, `app::possible::tests`, `finds_the_day_when_only_the_time_of_day_is_known`,
   `a_whole_day_gives_possible_matches_and_no_answer`, and the web checks "An unknown date" and "Possible matches".
+- 2026-12-26 00:03 IST (Claude, thread "Check recordings and fill start time"), new entries FEAT-20261225-14 and FEAT-20261225-15, asked for by the
+  owner: `ACCEPTED` and `DONE` in the commits that name them. **14**: the start time is filled in from the audio's metadata, with a line that
+  says so and that it can be changed; it now also reads AudioMoth comments and the time field recorders write in WAV files. **15**: a file just
+  chosen is checked for a usable plane before any download. 14 of 14 plane recordings came out usable (one probably wrongly) and 14 of 15 everyday
+  sounds did not; passing cars and trains are untested (`docs/WEB.md`, "The first check"). No new outside code: both reuse the engine's own
+  listening and symphonia's tags. Proof: `app::filetime::tests`, `a_look_at_a_recording_keeps_nothing`, and the web checks with those two names.
 - 2026-12-26 01:25 IST (Claude, same spot thread), new entry FEAT-20261226-S1, chosen by the owner from a list of ideas: `ACCEPTED`, `IN PROGRESS`.
   Search several recordings made at one spot, at any times, as one: each keeps its own clock and flights, and their scores are added. A
   recording that fits no better than flights from other times would is left out. This is the "same-site" idea in echolocate's `fuse-site`

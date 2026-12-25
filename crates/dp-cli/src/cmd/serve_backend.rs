@@ -80,6 +80,16 @@ impl LocateBackend for AppBackend {
         Ok(self.heard(audio, settings)?.trace(app::LocateRequest::default().max_events))
     }
 
+    fn saved_time(&self, audio: &Path) -> Value {
+        serde_json::to_value(app::look::saved(audio)).unwrap_or(Value::Null)
+    }
+
+    fn listen(&self, audio: &Path) -> anyhow::Result<Value> {
+        let mut l = app::look::listen(audio, app::LocateRequest::default().max_events)?;
+        l.why = l.why.map(|w| plain(&w));
+        Ok(serde_json::to_value(l)?)
+    }
+
     fn fit(&self, audio: &Path, settings: &Value, draw: &Value) -> anyhow::Result<Value> {
         let points: Vec<[f64; 2]> = parse(&draw["points"], "points")?.unwrap_or_default();
         self.heard(audio, settings)?.fit(&points, draw["snap"].as_bool().unwrap_or(true))

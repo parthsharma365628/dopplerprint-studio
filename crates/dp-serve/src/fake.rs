@@ -25,6 +25,14 @@ const STAGES: [(&str, &str); 4] = [
 ];
 
 impl LocateBackend for FakeBackend {
+    fn saved_time(&self, _audio: &std::path::Path) -> serde_json::Value {
+        serde_json::json!({ "t": 1_777_669_380.0, "wall": null, "is_start": false })
+    }
+
+    fn listen(&self, _audio: &std::path::Path) -> anyhow::Result<serde_json::Value> {
+        Ok(serde_json::json!({ "duration_s": 120.0, "verdict": "usable", "passes_s": [41.0, 97.5], "why": null }))
+    }
+
     fn estimate(&self, req: &LocateRequest) -> anyhow::Result<serde_json::Value> {
         let days = req.options.days.unwrap_or(1);
         Ok(serde_json::json!({ "days": days, "windows": days, "checkable": true, "download_gb": 0.4 * f64::from(days), "disk_gb": 0.1 * f64::from(days),

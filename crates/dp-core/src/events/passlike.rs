@@ -72,12 +72,16 @@ pub const SAME_PASS_S: f64 = 10.0;
 /// nationwide form.
 pub const MAX_EVENT_D_RATIO: f64 = 1000.0;
 
+/// Whether an event is enough like an aircraft going by, and tells enough about its distance, to place anything.
+pub fn usable(e: &Event) -> bool {
+    e.pass_p >= MIN_PASS_P && e.fit.d_range.1 <= MAX_EVENT_D_RATIO * e.fit.d_range.0.max(1e-9)
+}
+
 /// Indices (CPA order) of the events to search: the `max_events` strongest by SNR among those with
 /// `pass_p ≥ MIN_PASS_P`, a d range within `MAX_EVENT_D_RATIO` and no stronger one within `SAME_PASS_S`, or the
 /// single most pass-like event when none qualifies.
 pub fn select(events: &[Event], max_events: usize) -> Vec<usize> {
-    let qualifies = |e: &Event| e.pass_p >= MIN_PASS_P && e.fit.d_range.1 <= MAX_EVENT_D_RATIO * e.fit.d_range.0.max(1e-9);
-    let mut idx: Vec<usize> = (0..events.len()).filter(|&i| qualifies(&events[i])).collect();
+    let mut idx: Vec<usize> = (0..events.len()).filter(|&i| usable(&events[i])).collect();
     if idx.is_empty() {
         idx.extend((0..events.len()).max_by(|&a, &b| events[a].pass_p.total_cmp(&events[b].pass_p)));
     }

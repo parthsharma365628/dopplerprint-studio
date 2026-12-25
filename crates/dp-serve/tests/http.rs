@@ -457,3 +457,19 @@ fn connections_opened_together_are_all_answered() {
         h.stop();
     }
 }
+
+#[test]
+fn a_look_at_a_recording_keeps_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let look = |headers: &[(&str, &str)], body: &[u8]| request(&h, "POST", "/api/look", headers, body);
+    let r = look(&[("X-Filename", "walk.wav")], WAV);
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!((r.json()["saved"]["is_start"].clone(), r.json()["heard"]["verdict"].clone()), (json!(false), json!("usable")));
+    assert_eq!(look(&[], WAV).status, 400, "a page elsewhere could send that");
+    assert_eq!(look(&[("X-Filename", "x.html")], b"<html><body></body></html>").status, 415);
+    assert_eq!(look(&[("X-Filename", "x.wav")], &[WAV, &vec![0; 2 << 20]].concat()).status, 413);
+    assert_eq!(std::fs::read_dir(tmp.path().join("looks")).unwrap().count(), 0);
+    assert_eq!(request(&h, "GET", "/api/jobs", &[], b"").json()["total"], 0);
+    h.stop();
+}

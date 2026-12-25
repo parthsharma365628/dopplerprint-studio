@@ -187,6 +187,16 @@ pub trait LocateBackend: Send + Sync + 'static {
         anyhow::bail!("This engine can't show how passes are traced.")
     }
 
+    /// When a file's metadata says it was made: `{t, wall, is_start}`, or null. Quick.
+    fn saved_time(&self, _audio: &Path) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+
+    /// Whether a plane that could place the recording is heard: `{duration_s, verdict, passes_s, why}`.
+    fn listen(&self, _audio: &Path) -> anyhow::Result<serde_json::Value> {
+        anyhow::bail!("This engine can't check a recording first.")
+    }
+
     /// The pass a hand-drawn curve gives: `draw` is `{points: [[s, Hz]], snap}`.
     fn fit(&self, _audio: &Path, _settings: &serde_json::Value, _draw: &serde_json::Value) -> anyhow::Result<serde_json::Value> {
         anyhow::bail!("This engine can't use drawn curves.")
