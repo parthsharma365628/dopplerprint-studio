@@ -1281,3 +1281,14 @@ The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight dat
 - Update 2026-12-25 07:00 IST (Claude, flight data): the halves are joined when they are at most 60 s apart and the second starts where the first was
   heading. Proof: `a_flight_cut_at_midnight_is_whole_again`. Three real flights over Livermore on 12 May 2026 with simulated sound, both
   engines: before 2 of 6 found, now 5 of 6, all within 0.1 km. Given a start time 41 minutes off, none of the 6 is answered.
+
+### BUG-20261225-86 (P3, PR #21) — Relief tile retries give up after ~2 minutes (residual BUG-60)
+- Status: RESOLVED
+- Found: 2026-12-25 06:38 IST, at main feaa48c
+- Where: crates/dp-serve/src/web/map.js (mendLater())
+- Wrong result: failed relief tiles are re-asked at most 7 times (1+2+4+...+64 s); after that nothing asks again for
+  that place, so a transient outage longer than ~2 minutes leaves missing() non-empty and landing at true 0 m blocked
+  until the map moves or a new place is chosen, even after the tile service recovers.
+- Update 2026-12-25 07:00 IST (Claude): fixed in `39564b5`. A failed tile in view is asked for until it comes, at
+  most once a minute. Proof: the web check "BUG-20261225-86". On the question about errors without a tile: the
+  heights have no list of their own to fetch, and MapLibre 5.24 always names the tile when one fails to load.
