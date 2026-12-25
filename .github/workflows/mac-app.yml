@@ -3,12 +3,16 @@ name: Mac app
 # A ready-to-run app for Apple silicon and Intel Macs, so nobody needs Rust or Xcode.
 on:
   workflow_dispatch:
+  # What the README links to follows main: every change to what the app is made of.
+  push:
+    branches: [main]
+    paths: ["crates/**", "assets/**", "Cargo.toml", "Cargo.lock", "tools/mac/**", "tools/windows/page.js", ".github/workflows/mac-app.yml"]
   pull_request:
     paths: ["tools/mac/**", "tools/windows/page.js", ".github/workflows/mac-app.yml"]
 
 concurrency:
   group: mac-app-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -62,17 +66,17 @@ jobs:
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
 
-  # Only a build that passed on both is offered for download.
+  # Only a build from main that passed on both is offered for download.
   publish:
     needs: try
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      SHA: ${{ github.sha }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -81,4 +85,4 @@ jobs:
           gh release view mac-app >/dev/null 2>&1 || gh release create mac-app --prerelease --target "$SHA" \
             --title "Dopplerprint for Mac" --notes "Building..."
           gh release upload mac-app Dopplerprint-Mac.zip --clobber
-          gh release edit mac-app --notes "For Apple silicon and Intel, macOS 11 or newer. Unzip, then open Dopplerprint. The first time, macOS stops it because it has no Apple certificate: [how to open it](https://github.com/$GH_REPO#on-a-mac). Built from $SHA."
+          gh release edit mac-app --notes "For Apple silicon and Intel, macOS 13 or newer. Unzip, then open Dopplerprint. The first time, macOS stops it because it has no Apple certificate: [how to open it](https://github.com/$GH_REPO#on-a-mac). Built from $SHA."
