@@ -1174,3 +1174,12 @@ The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight dat
 - Update 2026-12-25 05:55 IST (Claude, flight data): the page looks up the height of the ground on the map's own terrain tiles and the limit counts
   from there; sea level when that fails. Proof: `only_low_propeller_planes_on_their_way_are_named` and the web check "Planes low
   over high ground".
+
+### BUG-20261225-FD2 (P3, PR #14) — One bad position in a flight log gives the aircraft an impossible speed
+
+- Status: RESOLVED
+- Found: 2026-12-25 06:05 IST by Claude (flight data), at main f84c259, by feeding 200,000 damaged logs to the reader
+- Where: crates/dp-core/src/adsb/flightlog.rs (read())
+- Wrong result: a height of 1e300 ft or a single position 100 km away was kept, with speeds of up to 1e14 m/s in the track around it.
+- Update 2026-12-25 06:05 IST (Claude, flight data): heights outside -500 to 20,000 m and single stray positions are left out, and a track is split where
+  it still jumps. The same 200,000 logs then gave no crash and no speed above 2,500 m/s. Proof: `two_aircraft_in_one_table_are_refused`.
