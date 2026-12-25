@@ -252,10 +252,15 @@ fn missing_inputs_and_offline_data_need_input() {
         let quiet = run(&claim_req(near, "40.42,-83.2"));
         assert_eq!((quiet.status, quiet.claim.unwrap().fit), (Status::Inconclusive, app::claim::Fit::CantTell));
     }
-    // A claim isn't searched itself, so it can be anywhere and of any size; without --near its surroundings have to be searchable.
+    // A claim isn't searched itself, so it can be anywhere and wider than a search; without --near its surroundings have to be searchable.
     for far in ["48.85,2.35", "40.42,-83.2,60"] {
         let rep = run(&claim_req(Some("40.41,-83.2"), far));
         assert_eq!((rep.status, rep.claim.unwrap().fit), (Status::Inconclusive, app::claim::Fit::CantTell), "{far}");
+    }
+    for wide in ["40.42,-83.2,inf", "40.42,-83.2,1e9", "-179,-80,179,80"] {
+        let wide_req = claim_req(Some("40.41,-83.2"), wide);
+        let rep = run(&wide_req);
+        assert_eq!((rep.status, app::missing_fields(&wide_req, &rep)), (Status::NeedsInput, vec!["claim"]), "{wide}: {:?}", rep.message);
     }
     let paris_req = claim_req(None, "48.85,2.35");
     let paris = run(&paris_req);

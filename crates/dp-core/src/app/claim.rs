@@ -12,7 +12,9 @@ use super::posterior::Inside;
 /// How exact a claim given as coordinates, and one given as a place name, is taken to be (km).
 pub const POINT_KM: f64 = 0.25;
 pub const PLACE_KM: f64 = 5.0;
-/// A claim this far (km) outside the 90% region doesn't fit. No phone recording with the right start time was placed
+/// Largest claim (km) worth checking, about the size of Texas: nearly any answer fits a wider one.
+pub const MAX_KM: f64 = 600.0;
+/// A claim this far (km) outside the 90% region doesn't fit. No phone recording with the start time right to 10 s was placed
 /// more than 3 km off (docs/research/region_2026-12-25.md).
 const FAR_KM: f64 = 5.0;
 
