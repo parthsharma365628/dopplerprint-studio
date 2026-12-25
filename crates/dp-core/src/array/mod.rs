@@ -44,13 +44,24 @@ impl Recording {
             && self.lags.iter().all(|l| l.a != l.b && l.a.max(l.b) < self.mics.len() && l.t.is_finite() && l.lag_s.is_finite())
     }
 
-    /// Whether arrival times cover enough of the pass to show clocks that are seconds apart: at least 10, over 27 s or more
-    /// that both microphones' curves cover. Fewer were never measured.
-    pub fn arrivals_check_clocks(&self) -> bool {
-        let heard = |mic: usize, t: f64| self.curves[mic].t.first().is_some_and(|f| *f <= t) && self.curves[mic].t.last().is_some_and(|l| t <= *l);
-        let t: Vec<f64> = self.lags.iter().filter(|l| heard(l.a, l.t) && heard(l.b, l.t + l.lag_s)).map(|l| l.t).collect();
-        let (first, last) = (t.iter().copied().fold(f64::MAX, f64::min), t.iter().copied().fold(f64::MIN, f64::max));
-        t.len() >= 10 && last - first >= 27.0
+    /// Whether arrival times cover enough of the pass to show clocks that are seconds apart: between every curve with at
+    /// least `points` points and the first such, 10 of them a second or more apart, over 27 s or more, each while both
+    /// microphones traced the sound. Fewer were never measured.
+    pub fn arrivals_check_clocks(&self, points: usize) -> bool {
+        let traced = |mic: usize, t: f64| {
+            let c = &self.curves[mic].t;
+            let k = c.partition_point(|x| *x < t);
+            c[k.saturating_sub(1)..(k + 1).min(c.len())].iter().any(|x| (x - t).abs() <= 1.5)
+        };
+        let used: Vec<usize> = (0..self.curves.len()).filter(|i| self.curves[*i].t.len() >= points).collect();
+        used.len() > 1
+            && used[1..].iter().all(|&j| {
+                let pair = |l: &&Lag| (l.a, l.b) == (used[0], j) || (l.a, l.b) == (j, used[0]);
+                let mut t: Vec<f64> = self.lags.iter().filter(pair).filter(|l| traced(l.a, l.t) && traced(l.b, l.t + l.lag_s)).map(|l| l.t).collect();
+                t.sort_by(f64::total_cmp);
+                t.dedup_by(|next, kept| *next - *kept < 1.0);
+                t.len() >= 10 && t[t.len() - 1] - t[0] >= 27.0
+            })
     }
 
     /// Mean place of the microphones on the ground.
