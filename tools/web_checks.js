@@ -619,8 +619,12 @@ const CHECKS = {
 
   async "The map shows the circle that will be searched, for every way of writing a place"(b, base) {
     const p = await open(b, base); await go(p, base, "new");
-    const got = await p.evaluate(async () => { const { searched } = await import("./form.js"); return [{ near: "40, -83" }, { near: "40,-83,3" }, { near: "40,-83,3", radius_km: 5 }, { near: "-83.1,40,-82.9,40.2" }, { claim: "40,-83,3" }, { claim: "40,-83,20" }, { near: "Marion, OH", claim: "40,-83" }, { near: "40," }, {}].map((f) => { const s = searched(f); return s && [...s.center.map((x) => +x.toFixed(2)), Math.round(s.km)]; }); });
-    assert.deepEqual(got, [[-83, 40, 10], [-83, 40, 3], [-83, 40, 5], [-83, 40.1, 14], [-83, 40, 10], [-83, 40, 20], null, null, null]);
+    const got = await p.evaluate(async () => { const { searched } = await import("./form.js"); return [{ near: "40, -83" }, { near: "40,-83,3" }, { near: "40,-83,3", radius_km: 5 }, { near: "-83.1,40,-82.9,40.2" }, { claim: "40,-83,3" }, { claim: "40,-83,20" }, { near: "Marion, OH", claim: "40,-83" }, { near: "40," }, {},
+      { claim: "40,-83,60" }, { claim: "-85,39,-81,42" }, { near: "40,-83,60" }, { near: "40,-83,-5" }, { claim: "40,-83,-5", radius_km: 5 }, { claim: "40,-83,700" }, { near: "140,-83" }, { near: "-82,40,-83,41" }, { near: "48.85,2.35" }, { near: "40,-83,60", radius_km: 25 }].map((f) => { const s = searched(f); return s && [...s.center.map((x) => +x.toFixed(2)), Math.round(s.km)]; }); });
+    assert.deepEqual(got, [[-83, 40, 10], [-83, 40, 3], [-83, 40, 5], [-83, 40.1, 14], [-83, 40, 10], [-83, 40, 20], null, null, null,
+      [-83, 40, 50], [-83, 40.5, 50], null, null, null, null, null, null, null, [-83, 40, 25]], "no circle where the engine turns the place down");
+    await p.click("text=Check where someone says it was made");
+    for (const [claim, hint] of [["40,-83,30", /the 30 km around/], ["Marion, OH", /the 10 km around/], ["48.85,2.35", /outside the covered area/]]) { await p.fill("#claim", claim); assert.match(await p.textContent("#near-hint"), hint); }
     assert.deepEqual(p.problems, []);
   },
 
