@@ -1,0 +1,119 @@
+name: Mac app
+
+# A ready-to-run app for Apple silicon and Intel Macs, so nobody needs Rust or Xcode.
+on:
+  workflow_dispatch:
+  # What the README links to follows main: every change to what the app is made of.
+  push:
+    branches: [main]
+    paths: ["crates/**", "vendor/**", "assets/**", "Cargo.toml", "Cargo.lock", "tools/mac/**", "tools/windows/page.js", ".github/workflows/mac-app.yml"]
+  pull_request:
+    paths: ["tools/mac/**", "tools/windows/page.js", ".github/workflows/mac-app.yml"]
+
+concurrency:
+  group: mac-app-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Intel runners for both: Apple silicon ones are often full.
+  compile:
+    strategy:
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+      # A change to the launcher alone doesn't wait for the engine to compile again.
+      - uses: actions/cache/restore@v4
+        id: program
+        with:
+          path: target/${{ matrix.target }}/release/dopplerprint
+          key: mac-program-${{ matrix.target }}-${{ hashFiles('crates/**', 'vendor/**', 'assets/**', 'Cargo.toml', 'Cargo.lock', 'tools/mac/build.sh') }}
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.program.outputs.cache-hit != 'true'
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        if: steps.program.outputs.cache-hit != 'true'
+        with:
+          key: ${{ matrix.target }}
+      - run: tools/mac/build.sh compile ${{ matrix.target }}
+        if: steps.program.outputs.cache-hit != 'true'
+      - uses: actions/cache/save@v4  # now, because rust-cache empties target/ when the job ends
+        if: steps.program.outputs.cache-hit != 'true'
+        with:
+          path: target/${{ matrix.target }}/release/dopplerprint
+          key: ${{ steps.program.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: program-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/dopplerprint
+
+  build:
+    needs: compile
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: program-aarch64-apple-darwin
+          path: target/aarch64-apple-darwin/release
+      - uses: actions/download-artifact@v4
+        with:
+          name: program-x86_64-apple-darwin
+          path: target/x86_64-apple-darwin/release
+      - run: tools/mac/build.sh pack out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dopplerprint-Mac
+          path: out/Dopplerprint-Mac.zip
+
+  # The same file on both kinds of Mac.
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: Dopplerprint-Mac
+          path: out
+      - run: |
+          npm install --no-save --no-package-lock --prefix tools/windows playwright-core@1.56.1
+          node tools/windows/node_modules/playwright-core/cli.js install webkit
+      - run: tools/mac/smoke.sh out/Dopplerprint-Mac.zip crates/dp-serve/src/web/samples/one-pass.mp3 "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
+  # Only a build from main that passed on both is offered for download.
+  publish:
+    needs: try
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Dopplerprint-Mac
+      - run: |
+          gh release view mac-app >/dev/null 2>&1 || gh release create mac-app --prerelease --target "$SHA" \
+            --title "Dopplerprint for Mac" --notes "Building..."
+          gh release upload mac-app Dopplerprint-Mac.zip --clobber
+          gh release edit mac-app --notes "For Apple silicon and Intel, macOS 13 or newer. Unzip, then open Dopplerprint. The first time, macOS stops it because it has no Apple certificate: [how to open it](https://github.com/$GH_REPO#on-a-mac). Built from $SHA."

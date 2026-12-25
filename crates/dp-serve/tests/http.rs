@@ -310,10 +310,16 @@ fn deleting_a_recording_being_analysed_stops_the_search() {
     let h = dp_serve::start(&args, Box::new(FakeBackend { step_delay: Duration::from_millis(300) })).unwrap();
     let new = |n: &str| upload(&h, n, json!({ "start": START }), WAV).json()["id"].as_str().unwrap().to_string();
     let (running, waiting) = (new("a.wav"), new("b.wav"));
-    std::thread::sleep(Duration::from_millis(100));
+    let state = || request(&h, "GET", &format!("/api/jobs/{running}"), &[], b"").json()["state"].as_str().unwrap().to_string();
+    let limit = Instant::now() + Duration::from_secs(10);
+    while state() != "running" {
+        assert!(Instant::now() < limit, "the first recording is still {}", state());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // The waiting one first: it starts as soon as the other has stopped.
+    assert_eq!(request(&h, "DELETE", &format!("/api/jobs/{waiting}"), &[], b"").status, 200);
     let r = request(&h, "DELETE", &format!("/api/jobs/{running}"), &[], b"");
     assert_eq!((r.status, r.json()["stopping"].as_str()), (202, Some(running.as_str())));
-    assert_eq!(request(&h, "DELETE", &format!("/api/jobs/{waiting}"), &[], b"").status, 200);
     let outcome = &wait_done(&h, &running)["outcome"];
     assert!(outcome["status"] == "error" && outcome["message"].as_str().unwrap().contains("You stopped this search"), "{outcome}");
     assert_eq!(request(&h, "GET", "/api/jobs", &[], b"").json()["jobs"].as_array().unwrap().len(), 1);
@@ -406,4 +412,26 @@ fn older_recordings_come_in_pages() {
     assert_eq!(same("?before=".into()), first, "an empty one is as good as none");
     assert_eq!(same(format!("?before={}", last.replace('-', "%2D"))), rest);
     h.stop();
+}
+
+/// A browser opens several connections at once and keeps them. Each must be answered while the others stay open:
+/// one that waited for them left the page at "Loading the map".
+#[test]
+fn connections_opened_together_are_all_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    for round in 0..40 {
+        let h = serve(dir.path());
+        let mut open: Vec<TcpStream> = (0..24).map(|_| TcpStream::connect(h.addr).unwrap()).collect();
+        for s in &mut open {
+            s.write_all(format!("GET /api/info HTTP/1.1\r\nHost: {}\r\n\r\n", h.addr).as_bytes()).unwrap();
+        }
+        for (i, s) in open.iter_mut().enumerate() {
+            s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let mut head = [0; 12];
+            s.read_exact(&mut head).unwrap_or_else(|e| panic!("round {round}, connection {i} got no answer: {e}"));
+            assert_eq!(&head, b"HTTP/1.1 200");
+        }
+        drop(open);
+        h.stop();
+    }
 }

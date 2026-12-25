@@ -43,8 +43,9 @@ cargo run --release -p dp-core --example plane_from_mics -- 40 1  # the plane fr
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
-CI runs clippy with `-D warnings` and the full test suite on Linux and Windows. The Windows app workflow also searches for
-an example among downloaded flights. On Windows, rename and remove files through `files.rs`: a virus scanner may hold them.
+CI runs clippy with `-D warnings` and the full test suite on Linux and Windows. The Windows and Mac app workflows (`tools/windows`, `tools/mac`) also
+search for an example among downloaded flights, and publish what passed on `main`. GitHub's Apple silicon runners are often full: a job
+that was "not acquired by Runner" needs a re-run, not a fix. On Windows, rename and remove files through `files.rs`: a virus scanner may hold them.
 
 ## Rules
 

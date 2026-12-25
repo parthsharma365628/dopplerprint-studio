@@ -1913,3 +1913,118 @@ free/wide/skip/styp box plus stray tail bytes is still refused.
   searches. Centres are metres from the place in the clip's Zenodo record, so the volunteers' coordinates are not copied here.
   Proof: all 20 searches, run again from the table with the clips as cut before and a newly ingested flight log, gave the
   same answers. The clips themselves were not cut again.
+
+### BUG-20261225-122 (P2, PR #48) — Download published from an unmerged PR
+- Status: RESOLVED (commit `c9b52fb`)
+- Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
+- Where: `.github/workflows/mac-app.yml` and `windows-app.yml` (`publish.if`)
+- Wrong result: a passing PR replaced the public pre-release zip before review and merge.
+- 2026-12-25 17:25 IST (Claude): both workflows publish from `main` only. On this PR every `publish` job was skipped.
+
+### BUG-20261225-123 (P2, PR #48) — App download goes stale after engine changes
+- Status: RESOLVED (commit `c9b52fb`)
+- Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
+- Where: the same workflows (`paths`)
+- Wrong result: only launcher changes led to a rebuild, so merged engine and site fixes never reached the downloads.
+- 2026-12-25 17:25 IST (Claude): a push to `main` that touches the engine, site, assets, dependencies or launcher rebuilds, tests and publishes both. It can only be seen working after the merge.
+
+### BUG-20261225-124 (P3, PR #48) — TEMPORARY quarantine screenshot step left in workflow
+- Status: RESOLVED (commit `87fd8df`)
+- Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
+- Where: `.github/workflows/mac-app.yml` (`try`)
+- Wrong result: every run opened a second copy and the Security settings, for pictures only used while the app was written.
+- 2026-12-25 17:25 IST (Claude): removed. It showed that macOS 15 and 26 stop a downloaded copy with "Apple could not verify", as the README says, and that a copy marked as approved starts and serves the page on both.
+
+### BUG-20261225-125 (P2, PR #48) — Takeover only checks port 8737, alternate-port server orphaned
+- Status: RESOLVED (commit `b9dbef2`)
+- Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
+- Where: `tools/mac/Dopplerprint.applescript`
+- Wrong result: after a forced quit with the server on another port, a second server started on the same data folder and the first could no longer be stopped.
+- 2026-12-25 17:25 IST (Claude): the app looks for its server by program and data folder, not by port, and stops one left over before it starts. `tools/mac/smoke.sh` forces a quit with the server on 8738 (another has 8737) and checks that one new server remains.
+
+### BUG-20261225-126 (P3, PR #48) — Pid file adoption can claim and kill an unrelated dopplerprint
+- Status: RESOLVED (commit `b9dbef2`)
+- Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
+- Where: `tools/mac/Dopplerprint.applescript`
+- Wrong result: a reused pid was adopted and killed on Quit, and a foreign server on 8737 was shown as the app's own.
+- 2026-12-25 17:25 IST (Claude): there is no pid file any more, and a foreign server on 8737 makes the app use the next port. `tools/mac/smoke.sh` runs another `dopplerprint` beside the app and checks that Quit leaves it running.
+
+### BUG-20261225-127 (P3, PR #48) — Quit kills without waiting and deletes the pid file first
+- Status: RESOLVED (commit `b9dbef2`)
+- Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
+- Where: `tools/mac/Dopplerprint.applescript` (`on quit`)
+- Wrong result: a server that was slow to stop was left running and could not be found again.
+- 2026-12-25 17:25 IST (Claude): Quit waits up to 5 seconds and then forces it. `tools/mac/smoke.sh` checks that no server is left after Quit.
+
+### BUG-20261225-128 (P3, PR #48) — macOS 11 claim vs newer-macOS-only first-open steps
+- Status: RESOLVED (commit `8075521`)
+- Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
+- Where: README "On a Mac", `tools/mac/build.sh`
+- Wrong result: the steps name settings that macOS 11 and 12 don't have, and neither was tested.
+- 2026-12-25 17:25 IST (Claude): the app asks for macOS 13 or newer, where these steps apply. The README says that 15 and 26 are the ones tested.
+
+### BUG-20261225-130 (P3, PR #48) — build.sh resolves a relative out folder after cd to repo root
+- Status: RESOLVED (commit `8075521`)
+- Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
+- Where: `tools/mac/build.sh`
+- Wrong result: run from another directory, it built into the repository instead of the caller's folder.
+- 2026-12-25 17:25 IST (Claude): the folder is resolved before changing directory.
+
+### BUG-20261225-140 (P3, PR #48) — PR description still claims macOS test-suite CI
+- Status: RESOLVED (commit `96231a2`)
+- Found: 2026-12-25 16:33 IST, at PR #48 head `7ecbded`
+- Where: PR #48 description
+- Wrong result: it said that CI runs the test suite on macOS, which `701e0f0` had dropped.
+- 2026-12-25 17:25 IST (Claude): the description is corrected. The suite passed once on macOS, at `8075521`.
+
+### BUG-20261225-141 (P3, PR #48) — build.sh missing arguments crash on unbound variable
+- Status: RESOLVED (commit `96231a2`)
+- Found: 2026-12-25 16:33 IST, at PR #48 head `7ecbded`
+- Where: `tools/mac/build.sh`
+- Wrong result: missing arguments ended in "unbound variable" instead of the usage message.
+- 2026-12-25 17:25 IST (Claude): anything but two arguments prints the usage. Tried without any and with `compile` alone.
+
+### BUG-20261225-142 (P3, PR #48) — smoke.sh missing arguments crash on unbound variable
+- Status: RESOLVED (commit `8e43ce2`)
+- Found: 2026-12-25 17:33 IST, at PR #48 head `4045cf6`
+- Where: `tools/mac/smoke.sh`
+- Wrong result: missing arguments ended in "unbound variable" instead of the usage line.
+- 2026-12-25 18:45 IST (Claude): anything but three arguments prints the usage. Tried with none and with one.
+
+### BUG-20261225-143 (P3, PR #48) — vendored tiny_http SSL features cannot compile
+- Status: RESOLVED (commit `8e43ce2`)
+- Found: 2026-12-25 17:33 IST, at PR #48 head `4045cf6`
+- Where: `vendor/tiny_http/Cargo.toml`
+- Wrong result: it declared two HTTPS features without the libraries they need, so switching one on could not compile.
+- 2026-12-25 18:45 IST (Claude): the features are gone, as the app doesn't use them. The dp-serve tests pass.
+
+### BUG-20261225-W3 (P2) — Now and then the page never gets one of its files and stays at "Loading the map"
+- Status: RESOLVED (commit `4045cf6`)
+- Found: 2026-12-25 16:52 and 17:21 IST, by the Windows app check on PR #48 (`map.js` still loading after 60 seconds)
+- Where: tiny_http 0.12, `src/util/task_pool.rs` (`spawn`)
+- Wrong result: a thread woken for one connection still counted as free for the next one. The second connection then waited until
+  another closed, and browsers keep theirs open. On all systems, in every version since the first web server.
+- 2026-12-25 17:25 IST (Claude): a copy of the library in `vendor/tiny_http` counts the tasks already queued. New test
+  `connections_opened_together_are_all_answered`: without the fix it stops in the 2nd of 40 rounds, with it all 40 pass, 8 runs of 8.
+
+### BUG-20261225-W4 (P3) — The test for stopping a search fails on a slow computer
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 18:48 IST, by CI on Windows, PR #48
+- Where: `crates/dp-serve/tests/http.rs` (`deleting_a_recording_being_analysed_stops_the_search`)
+- Wrong result: it stopped the running search and then deleted the waiting one, which could have started by then (202, not 200).
+  The server was right.
+- 2026-12-25 18:52 IST (Claude): the test deletes the waiting one first, while the other still runs.
+
+### BUG-20261225-144 (P3, PR #48) — W4 test still assumes the first job starts within 100 ms
+- Status: RESOLVED (commit `6829d53`)
+- Found: 2026-12-25 19:33 IST, at PR #48 head `9d4add8`
+- Where: `crates/dp-serve/tests/http.rs` (`deleting_a_recording_being_analysed_stops_the_search`)
+- Wrong result: on a slow computer the first job could still be queued after 100 ms, and deleting it answered 200, not 202.
+- 2026-12-25 19:45 IST (Claude): the test waits, up to 10 seconds, until the job is running.
+
+### BUG-20261225-145 (P3, PR #48) — vendored tiny_http still advertises a nonexistent ssl feature
+- Status: RESOLVED (commit `6829d53`)
+- Found: 2026-12-25 19:33 IST, at PR #48 head `9d4add8`
+- Where: `vendor/tiny_http/src/lib.rs`
+- Wrong result: asking the copy for HTTPS told the caller to switch on a feature that it no longer has.
+- 2026-12-25 19:45 IST (Claude): the message now says that this copy has no HTTPS. The unused files stay, so that the copy is easy to compare with the original.

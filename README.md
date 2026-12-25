@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/Dopplerprint-Windows.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows%20app-14508c?style=for-the-badge"></a>
+  <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/mac-app/Dopplerprint-Mac.zip"><img alt="Download for Mac" src="https://img.shields.io/badge/Download-Mac%20app-14508c?style=for-the-badge"></a>
   <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/parthsharma365628/dopplerprint-studio/total?color=b0124f&style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/Licence-MIT-12263f?style=for-the-badge"></a>
 </p>
@@ -18,7 +19,7 @@
 </p>
 
 <p align="center">
-  <b><a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/Dopplerprint-Windows.zip">Download the Windows app</a></b>
+  <b>Download for <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/Dopplerprint-Windows.zip">Windows</a> or <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/mac-app/Dopplerprint-Mac.zip">Mac</a></b>
   &nbsp;·&nbsp; <a href="#try-it">Try it</a>
   &nbsp;·&nbsp; <a href="#how-often-it-is-right">How often it is right</a>
   &nbsp;·&nbsp; <a href="docs/USAGE.md">Command line guide</a>
@@ -36,17 +37,34 @@ matches the two, shows the spot on a map, and says "can't tell" when the match c
 
 ## Try it
 
-1. Download **[Dopplerprint-Windows.zip](https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/Dopplerprint-Windows.zip)**
-   (about 14 MB) and unzip it. Nothing else needs installing. On Mac or Linux, [build it](#build-it-yourself) instead.
-2. Double-click **Start Dopplerprint.bat**. Type **Y** to allow flight log downloads, or **N** to only look around. Your browser opens.
+1. Download **[Dopplerprint-Windows.zip](https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/Dopplerprint-Windows.zip)** or
+   **[Dopplerprint-Mac.zip](https://github.com/parthsharma365628/dopplerprint-studio/releases/download/mac-app/Dopplerprint-Mac.zip)** and unzip it. Nothing else
+   needs installing. On Linux, [build it](#build-it-yourself) instead.
+2. **Windows:** double-click **Start Dopplerprint.bat**. Type **Y** to allow flight log downloads, or **N** to only look around.
+   **Mac:** open **Dopplerprint** ([the first time needs a few more clicks](#on-a-mac)) and choose **Allow Downloads** or
+   **No Downloads**. Your browser opens.
 3. Pick **See samples**. The three samples need no recording and no downloads.
 4. To use your own recording, choose **Locate a recording**, drop in the file, and give the start time and a rough place.
    Then press **Locate**.
 
-Keep the black window open while you use the app, and close it to stop. Your recordings stay on your computer.
+To stop, close the black window on Windows, or quit Dopplerprint from the Dock on a Mac. Your recordings stay on your computer.
 [What leaves it](docs/WEB.md#what-leaves-the-computer) is listed in the docs.
 
 <p align="center"><img src="docs/img/readme/locate.jpg" alt="The Locate a recording form with a file chosen, its sound drawn below, and a circle on the map around the rough place" width="85%"></p>
+
+### On a Mac
+
+The app runs on Apple silicon and Intel, on macOS 13 or newer, and is tested on 15 and 26. It isn't registered with Apple, so macOS stops it the first time:
+
+1. Move **Dopplerprint** to your Applications folder and open it. macOS says Apple could not verify it. Click **Done**,
+   not **Move to Trash**.
+2. Open **System Settings**, then **Privacy & Security**, and scroll down to **Security**. Next to the message about
+   Dopplerprint, click **Open Anyway**. The button is there for about an hour after you tried to open the app.
+3. Click **Open Anyway** again and enter your password.
+
+After that it opens normally, until you replace it with a newer download. These are [Apple's own steps](https://support.apple.com/guide/mac-help/mh40616/mac);
+only follow them for a file you got from this page. Recordings, results and flight logs are kept in
+`~/Library/Application Support/Dopplerprint`. In Finder, choose **Go > Go to Folder** to get there.
 
 ### What your recording needs
 

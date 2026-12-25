@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/dp-core", "crates/dp-cli", "crates/dp-py", "crates/dp-serve"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
