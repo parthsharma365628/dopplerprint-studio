@@ -18,8 +18,6 @@ pub struct AppBackend {
     pub max_cache_gb: f64,
     pub config: Option<PathBuf>,
     pub last: Mutex<Option<(PathBuf, Arc<Heard>)>>,
-    /// Held while a recording is checked, so that choosing file after file doesn't take all the memory.
-    pub listening: Mutex<()>,
 }
 
 impl AppBackend {
@@ -75,7 +73,6 @@ impl LocateBackend for AppBackend {
     }
 
     fn listen(&self, audio: &Path) -> anyhow::Result<Value> {
-        let _one = self.listening.lock().unwrap_or_else(|e| e.into_inner());
         let mut l = app::look::listen(audio, app::LocateRequest::default().max_events)?;
         l.why = l.why.map(|w| plain(&w));
         Ok(serde_json::to_value(l)?)

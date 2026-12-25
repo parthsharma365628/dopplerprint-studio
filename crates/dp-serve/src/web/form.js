@@ -28,7 +28,7 @@ export class LocateForm extends EventTarget {
     const opt = (rows, sel) => rows.map(([v, t]) => new Option(t, v, v === sel, v === sel));
     const change = () => { this.hints(); this.area(); };
     this.scope = new Scope(() => this.values(), change);
-    this.look = new Look(() => this.el, () => this.zone, () => { this.saved(this.length); if (this.el.isConnected) this.hints(); });
+    this.look = new Look(() => this.el, () => { this.saved(this.length); if (this.el.isConnected) this.hints(); });
     this.el = h("form", { noValidate: true, onsubmit: (e) => { e.preventDefault(); this.submit(); } },
       h("h1", {}, "Locate a recording"),
       h("p", {}, "You need a clip with a propeller plane or helicopter passing by, and a rough idea of when and where it was made. Coverage is the 48 connected US states for now."),
@@ -89,7 +89,7 @@ export class LocateForm extends EventTarget {
 
   values() {
     const num = (v) => (v === "" ? null : Number(v)), tol = num($("tol").value), near = $("near").value.trim() || null, claim = $("claim").value.trim() || null;
-    return { start: this.scope.start(tol === ANY_TIME ? $("start").day : $("start").value, $("tz").value, tol), tolerance_s: tol, ...this.scope.fields(), near, ...(claim ? { claim } : {}), radius_km: num($("radius").value), flights: ((near || claim) && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
+    return { start: (tol !== ANY_TIME && this.look.iso()) || this.scope.start(tol === ANY_TIME ? $("start").day : $("start").value, $("tz").value, tol), tolerance_s: tol, ...this.scope.fields(), near, ...(claim ? { claim } : {}), radius_km: num($("radius").value), flights: ((near || claim) && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
   }
   center() { return placed($("near").value)?.at || null; }
   setCenter([lng, lat]) { $("near").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; this.hints(); this.area(); }
@@ -169,14 +169,12 @@ export class LocateForm extends EventTarget {
   }
   /** Puts a moment into the start fields, in this computer's time zone. */
   starts(d) {
-    const pad = (n) => String(n).padStart(2, "0");
-    $("start").value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-    $("tz").value = this.zone; this.hints();
+    $("tz").value = this.zone; this.look.moment(Math.floor(d / 1000) * 1000); this.hints();
   }
   /** Phones save a recording when it stops, so its file time less its length is a fair guess at the start. Copying a file can change it. `seconds` is null when the length isn't known. */
   saved(seconds) {
     const el = this.look.$("saved-time"), t = this.file?.lastModified;
-    this.length = seconds;
+    this.length = seconds; if (seconds) this.look.lasts(seconds);
     // The metadata is the better source: copying a file doesn't change it.
     el.hidden = !t || seconds === 0 || this.whole || !!this.look.meta;
     if (el.hidden) return;

@@ -33,7 +33,7 @@ pub fn run(mut a: Args) -> anyhow::Result<u8> {
     let backend: Box<dyn dp_serve::LocateBackend> = if a.demo {
         Box::new(dp_serve::FakeBackend::default())
     } else {
-        Box::new(AppBackend { allow_download: a.allow_download, cache: a.cache, max_cache_gb: a.max_cache_gb, config: a.config, last: Default::default(), listening: Default::default() })
+        Box::new(AppBackend { allow_download: a.allow_download, cache: a.cache, max_cache_gb: a.max_cache_gb, config: a.config, last: Default::default() })
     };
     dp_serve::run(a.serve, backend)?;
     Ok(0)
