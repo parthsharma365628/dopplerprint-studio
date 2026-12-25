@@ -1443,3 +1443,16 @@ seen_pos > 0 because in_s = -age.
     (only place change clears them).
 - 2026-12-25 08:25 IST (Claude, interface): the note now says "No other plane in the next 5 minutes" while a past one is listed. The second part doesn't happen: every switch of source goes through `stop()`, which empties the list. Web check `BUG-20261225-87`.
 - Also, from the notes on PR #27: "Is a plane coming?" is hidden again when looking is stopped while an old recording is being changed (same commit and check), and `tools/windows/page.js` no longer hides why it failed. If a recording made there fails, its button stays so that the reason can be read.
+
+### BUG-20261225-93 (P3, PR #30) — Looking that ends by itself stays offered on a reused recording
+
+- Status: RESOLVED (commit `70b0c36`)
+- Found: 2026-12-25 08:37 IST, at main 49e99b2
+- Where: crates/dp-serve/src/web/coming.js (stop() callers), form.js (making())
+- Wrong result: PR #30 hides "Is a plane coming?" again on a reused
+    recording only when the person presses Stop (stopped() callback). The
+    half-hour limit and the lost-answers stop call stop() without it, so
+    the row stays visible on the reused-recording form until navigation,
+    contrary to "recording is offered for a new search only".
+- 2026-12-25 08:55 IST (Claude, interface): every start and end of looking now tells the form. The reason it ended can still be read under "Locate a recording". Web check `BUG-20261225-87`, extended with the half-hour limit.
+- Also, from the notes on PR #30: the map draws the searched circle for a claimed place alone, for lat,lon,radius and for a box (same commit, web check "The map shows the circle that will be searched").
