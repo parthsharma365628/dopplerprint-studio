@@ -48,5 +48,6 @@ export function searched(d) {
   const gone = d.skipped || [];
   return h("section", { id: "days" }, h("h2", {}, "What was searched"),
     h("p", {}, dayFirst(`${d.windows.toLocaleString()} search${d.windows === 1 ? "" : "es"} between ${d.from_utc} and ${d.to_utc}${d.empty ? `. In ${d.empty} of them no logged flight was near` : ""}.`)),
+    d.future_from_utc && h("p", { className: "note" }, dayFirst(`Times from ${d.future_from_utc} on are still to come and were not searched.`)),
     gone.length > 0 && h("p", { className: "note" }, `Flight data was missing for ${dayFirst(gone.join(", "))}. The recording could be from then. New days are published a day or two later.`));
 }

@@ -17,10 +17,11 @@ pub fn estimate(e: &super::Estimate) -> String {
         "no other times are left for the chance check, so it can only list possible matches".into()
     };
     format!(
-        "Searches:    {} over {} day{}\nDownload:    about {:.1} GB, up to {:.1} GB of disk space ({:.1} GB in use, limit {:.0} GB)\nTime:        very roughly {} on this processor; {checks}\nRuns on:     {}",
+        "Searches:    {} over {} day{}{}\nDownload:    about {:.1} GB, up to {:.1} GB of disk space ({:.1} GB in use, limit {:.0} GB)\nTime:        very roughly {} on this processor; {checks}\nRuns on:     {}",
         e.windows,
         e.days,
-        plural(e.days as usize, "s"),
+        plural(e.days, "s"),
+        e.future_from_utc.as_ref().map_or_else(String::new, |t| format!("; from {t} on nothing has happened yet")),
         e.download_gb,
         e.disk_gb,
         e.used_gb,
@@ -116,6 +117,9 @@ pub fn render(r: &Report) -> String {
             let _ = writeln!(s, "             no flight data for {}, so the recording may be from then", d.skipped.join(", "));
         }
     }
+    if let Some(t) = r.days.as_ref().and_then(|d| d.future_from_utc.as_ref()) {
+        let _ = writeln!(s, "             not searched from {t} on, which is still to come");
+    }
     if r.engine == Engine::Geodoppler {
         s.push_str("Engine:      geodoppler method\n");
     }
@@ -124,6 +128,7 @@ pub fn render(r: &Report) -> String {
     }
     if let Some(f) = &r.flights {
         let what = match f.source {
+            _ if f.mixed => "whole days, and only the flights nearby on others",
             super::flights::Source::Area => "only the flights nearby",
             _ => "whole day",
         };

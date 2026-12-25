@@ -27,6 +27,9 @@ pub struct Days {
     pub empty: usize,
     /// Dates, or parts of one, without flight data, which could not be searched. The recording may be from one of them.
     pub skipped: Vec<String>,
+    /// When the part that hasn't happened yet begins; it was not searched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub future_from_utc: Option<String>,
     /// Whether other times were left to compare with. Without them no answer can be trusted.
     pub checkable: bool,
 }
@@ -37,8 +40,10 @@ pub struct Plan {
     /// Which day (from 0) each window belongs to.
     pub day: Vec<usize>,
     pub days: u32,
-    /// The start window of one day, uncut.
+    /// The start window of one day, uncut. When days overlap, all of them together.
     first: StartPrior,
+    /// Start of the first window left out because it is still to come.
+    future: Option<f64>,
     duration_s: f64,
     margin_s: f64,
 }
@@ -50,22 +55,25 @@ impl Plan {
             return Err(NeedsInput(format!("--days must be between 1 and {MAX_DAYS}.")));
         }
         let mut first = prior.clone();
-        if days > 1 {
-            first.hi = first.hi.min(first.lo + DAY_S);
+        // Windows of a day or more run into each other: search from the first to the last without a break.
+        let joined = days > 1 && first.hi - first.lo >= DAY_S;
+        if joined {
+            first.hi += (days - 1) as f64 * DAY_S;
         }
         let width = first.hi - first.lo;
         let n = if days == 1 && width <= WHOLE_S + duration_s { 1 } else { (width / SLICE_S).ceil().max(1.0) as usize };
         let step = width / n as f64;
-        let mut p = Plan { windows: Vec::new(), day: Vec::new(), days, first, duration_s, margin_s };
-        for d in 0..days as usize {
+        let mut p = Plan { windows: Vec::new(), day: Vec::new(), days, first, future: None, duration_s, margin_s };
+        for d in 0..if joined { 1 } else { days as usize } {
             for i in 0..n {
                 let lo = p.first.lo + d as f64 * DAY_S + i as f64 * step;
-                if d > 0 && lo > now {
+                if lo > now && !p.windows.is_empty() {
+                    p.future.get_or_insert(lo);
                     break;
                 }
                 let hi = if n == 1 { p.first.hi + d as f64 * DAY_S } else { lo + step };
                 p.windows.push(StartPrior { lo, hi, nominal: p.first.nominal + d as f64 * DAY_S, source: p.first.source.clone() });
-                p.day.push(d);
+                p.day.push(if joined { (i as f64 * step / DAY_S) as usize } else { d });
             }
         }
         Ok(p)
@@ -142,7 +150,14 @@ impl Plan {
         StartPrior { lo: w.lo + by, hi: w.hi + by, nominal: w.nominal + by, source: w.source.clone() }
     }
 
-    /// Keeps only the windows there are flights for. Returns what was left out: dates, or parts of one.
+    /// How many days have a window.
+    pub fn searched_days(&self) -> usize {
+        let mut d = self.day.clone();
+        d.dedup();
+        d.len()
+    }
+
+    /// Keeps only the windows there are flights for. Returns what was left out, in UTC: dates, or parts of one or two.
     pub fn keep(&mut self, covered: &dyn Fn((f64, f64)) -> bool) -> Vec<String> {
         let keep: Vec<bool> = self.windows.iter().map(|w| covered(self.load(w))).collect();
         let mut gone: Vec<String> = Vec::new();
@@ -152,7 +167,9 @@ impl Plan {
             if !keep[from] {
                 let (w, last) = (&self.windows[from], &self.windows[to - 1]);
                 let whole = self.day.iter().filter(|d| **d == self.day[from]).count() == to - from;
-                gone.push(if whole { civil_date(w.nominal) } else { format!("{} to {}", fmt_utc(w.lo), fmt_utc(last.hi)) });
+                let date = civil_date(w.lo);
+                // Midnight at the end belongs to the day before.
+                gone.push(if whole && date == civil_date(last.hi - 1e-3) { format!("{date} UTC") } else { format!("{} to {}", fmt_utc(w.lo), fmt_utc(last.hi)) });
             }
             from = to;
         }
@@ -170,6 +187,7 @@ impl Plan {
             from_utc: a.map(|w| fmt_utc(w.lo)).unwrap_or_default(),
             to_utc: b.map(|w| fmt_utc(w.hi)).unwrap_or_default(),
             windows: self.windows.len(),
+            future_from_utc: self.future.map(fmt_utc),
             checkable: self.shifts(&|_| true, decoy::REGIONAL).len() >= decoy::REGIONAL,
             ..Days::default()
         }
@@ -201,13 +219,13 @@ mod tests {
 
     #[test]
     fn windows_cover_every_start_once() {
-        for (tol, days, n) in [(600.0, 7, 7), (H, 7, 14), (12.0 * H, 31, 744), (12.0 * H, 1, 24), (40.0 * H, 3, 72)] {
+        for (tol, days, n) in [(600.0, 7, 7), (H, 7, 14), (12.0 * H, 31, 744), (12.0 * H, 1, 24), (40.0 * H, 3, 128)] {
             let p = plan(tol, days);
             assert_eq!(p.windows.len(), n);
-            assert_eq!(p.blocks().len(), days as usize);
+            assert_eq!(p.blocks().len(), if tol > 12.0 * H { 6 } else { days as usize });
             assert!(p.windows.iter().all(|w| w.hi - w.lo <= SLICE_S + 1e-3));
             let span: f64 = p.windows.iter().map(|w| w.hi - w.lo).sum();
-            assert!((span - (2.0 * tol).min(if days > 1 { DAY_S } else { f64::MAX }) * f64::from(days)).abs() < 1.0);
+            assert!((span - if tol > 12.0 * H { 2.0 * tol + 2.0 * DAY_S } else { 2.0 * tol * f64::from(days) }).abs() < 1.0);
             assert!(p.windows.windows(2).all(|w| w[1].lo >= w[0].hi - 1e-3));
         }
         assert!(Plan::new(&plan(60.0, 1).windows[0], 32, 1.0, 1.0, T).is_err() && Plan::new(&plan(60.0, 1).windows[0], 0, 1.0, 1.0, T).is_err());
@@ -242,7 +260,7 @@ mod tests {
     fn a_day_without_flights_is_jumped_over() {
         let mut p = plan(120.0, 4);
         let second = T + DAY_S;
-        assert_eq!(p.keep(&|w| w.1 < second - 2000.0 || w.0 > second + 2000.0), ["2026-09-09"]);
+        assert_eq!(p.keep(&|w| w.1 < second - 2000.0 || w.0 > second + 2000.0), ["2026-09-09 UTC"]);
         assert_eq!(p.day, [0, 2, 3]);
         for d in p.shifts(&|_| true, 19) {
             let mut days: Vec<i64> = (0..3).map(|i| (p.moved(i, d).nominal / DAY_S).floor() as i64 - (T / DAY_S).floor() as i64).collect();
@@ -257,6 +275,31 @@ mod tests {
         let gone = p.keep(&|w| w.1 <= T + 10.0 * H);
         assert_eq!((p.windows.len(), gone.len()), (21, 1));
         assert!(gone[0].contains(" to "), "{gone:?}");
+    }
+
+    #[test]
+    fn days_still_to_come_are_named() {
+        let prior = StartPrior { lo: T - 600.0, hi: T + 600.0, nominal: T, source: String::new() };
+        let p = Plan::new(&prior, 7, 120.0, 900.0, T + DAY_S).unwrap();
+        assert_eq!((p.windows.len(), p.searched_days()), (2, 2));
+        assert_eq!(p.report().future_from_utc.as_deref(), Some("2026-09-10 13:10:00 UTC"));
+        assert_eq!(plan(600.0, 7).report().future_from_utc, None);
+    }
+
+    #[test]
+    fn a_missing_day_across_midnight_is_named_by_its_times() {
+        let midnight = T - 13.0 * H - 1200.0;
+        let prior = StartPrior { lo: midnight - 1200.0, hi: midnight + 1200.0, nominal: midnight + 60.0, source: String::new() };
+        let mut p = Plan::new(&prior, 2, 120.0, 900.0, f64::INFINITY).unwrap();
+        assert_eq!(p.keep(&|w| w.0 > T), ["2026-09-07 23:40:00 UTC to 2026-09-08 00:20:00 UTC"]);
+    }
+
+    #[test]
+    fn days_that_overlap_are_searched_without_a_break_to_the_very_end() {
+        let p = plan(20.0 * H, 7);
+        assert_eq!((p.windows.len(), p.windows[0].lo, p.searched_days()), (184, T - 20.0 * H, 8));
+        assert!((p.windows[183].hi - (T + 164.0 * H)).abs() < 1e-3);
+        assert!(p.windows.windows(2).all(|w| (w[0].hi - w[1].lo).abs() < 1e-3));
     }
 
     #[test]

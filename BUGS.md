@@ -1607,6 +1607,159 @@ seen_pos > 0 because in_s = -age.
   -5,000 to 200,000 ft. Test `a_pool_with_files_missing_is_not_trusted` has the day before and 1e308 ft. All 6,199 real
   stored traces are still recognised (theirs run from -2,450 to 92,800 ft).
 
+### BUG-20261225-100 (P2, PR #41) — Disk allowance sent can exceed the labelled amount
+
+- Status: RESOLVED (commit `bd2381a`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/scope.js (show()/fields())
+- Wrong result: needs = ceil(used+disk+1) and the box auto-checks when a
+    prior allowed >= used+disk, but allowed is never clamped and
+    fields() sends max_gb: this.allowed. Allow 100 GB for one search, then
+    change to a search needing 34 GB: label says "up to 34 GB", form still
+    sends max_gb: 100, backend permits up to 100 GB.
+- 2026-12-25 15:03 IST (Claude, many days): the allowance goes out only while its box is in sight and ticked, and is
+  the number on the label. A smaller search keeps the yes, a bigger one asks again, an ordinary one sends none. The
+  web check "An unknown date: what the search takes…".
+
+### BUG-20261225-101 (P3, PR #41) — Future part of a multi-day range silently unreported
+
+- Status: RESOLVED (commit `d88e494`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/days.rs (Plan::new), run.rs (rep.days)
+- Wrong result: windows after now are dropped (d > 0 && lo > now) but not
+    listed as skipped. Start today --days 7 ±10 min: one window, rep.days
+    is None, estimate says "1 search over 7 days". Start yesterday: report
+    days:7, windows:2, skipped:[] — five future days nowhere listed.
+- 2026-12-25 15:03 IST (Claude, many days): the time from which nothing has happened yet is in `days.future_from_utc`
+  and in the estimate, the text output and the page. The estimate counts only days searched. `days` is there whenever
+  several were asked for. Unit test `days_still_to_come_are_named`; the web check "An unknown date: any time of day
+  needs the date…".
+
+### BUG-20261225-102 (P3, PR #41) — Close rival can doubt the answer but get no possible tab
+
+- Status: RESOLVED (commit `9413910`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/run.rs, possible.rs (pick())
+- Wrong result: doubt uses rival_margin(best) but tabs only list
+    candidates within engine.window(), skip subset/superset flight sets,
+    and only KEPT = 6 hit rankings are kept. E.g. geodoppler rival 2 points
+    behind best 20 (margin 3, window 1) → inconclusive, rival omitted; best
+    {a,b} vs rival {a} omitted; distinct close flight in 7th hit omitted.
+    "A tab for each possible plane" is false in these cases.
+- 2026-12-25 15:03 IST (Claude, many days): the match behind an `other_time` doubt is always listed, whatever its gap,
+  its flights or the number of tabs, and the six rankings kept are of six different sets of flights. Unit test
+  `what_puts_the_best_in_doubt_is_always_listed`; `the_same_flight_on_two_days_is_shown_twice` runs both engines.
+
+### BUG-20261225-103 (P3, PR #41) — offset_from_given_s is not from the given start
+
+- Status: RESOLVED (commit `9413910`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/run.rs (details())
+- Wrong result: offset is computed from the hit window's nominal time, not
+    the given start. The added test starts two days early and asserts offset
+    ≈ -20 s, not ≈ +2 days -20 s. start_utc is correct; the JSON offset
+    (and possible[].clock) semantics mislead in multi-day searches.
+- 2026-12-25 15:03 IST (Claude, many days): measured from the start given.
+  `finds_the_day_when_only_the_time_of_day_is_known` now expects 2 days less 20 s.
+
+### BUG-20261225-104 (P3, PR #41) — Search can start before estimate/allowance is shown
+
+- Status: RESOLVED (commit `bd2381a`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/scope.js (refresh()/blocked()), form.js (submit())
+- Wrong result: estimate is debounced 400 ms and awaited; blocked() only
+    blocks when scope+disk row are already visible and unchecked, and submit
+    does not wait for a pending estimate. Fast submit, or an estimate error
+    (disk row stays hidden), sends the job without the promised pre-search
+    download/time display. Backend gate still refuses over-limit downloads.
+- 2026-12-25 15:03 IST (Claude, many days): Locate shows what the search takes first when that isn't in sight yet, and
+  starts it on the next press. An estimate that fails shows why and doesn't block. The first two "An unknown date" web
+  checks, with a slow estimate.
+
+### BUG-20261225-105 (P3, PR #41) — "Any time of day" with no start has no estimate UI
+
+- Status: RESOLVED (commit `bd2381a`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/form.js, scope.js (refresh())
+- Wrong result: any-time + days=1 + empty start submits (file time ±12 h)
+    but scope hides when !v.start, so no estimate/disk-allowance checkbox.
+    If the backend refuses for disk space, the rerun form still has no start
+    and the allowance stays unavailable until a start is typed manually.
+- 2026-12-25 15:03 IST (Claude, many days): any time of day needs the date, as several days do. A search turned down
+  for lack of space without a start says to fill it in, and then offers the space. Web checks "An unknown date: any
+  time of day needs the date…" and "An unknown date comes back…".
+
+### BUG-20261225-106 (P3, PR #41) — Estimate device/engine claims can be wrong
+
+- Status: RESOLVED (commit `d88e494`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/many.rs (estimate()), search/backend.rs (device())
+- Wrong result: estimate ignores req.engine; geodoppler + GPU present
+    says the NVIDIA card "will do the scoring" though geodoppler stays on
+    CPU. --backend cuda with no usable GPU estimates "Runs on: cpu" for a
+    search the CLI help says would fail.
+- 2026-12-25 15:03 IST (Claude, many days): the estimate names the processor for the geodoppler engine and for scoring
+  that has no GPU version. `--backend cuda` without a usable GPU stops there too. Unit test
+  `the_device_named_is_the_one_that_scores`; the case with a GPU is not tested, for want of one.
+
+### BUG-20261225-107 (P3, PR #41) — Skipped whole-day label can name the wrong date
+
+- Status: RESOLVED (commit `d88e494`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/days.rs (keep())
+- Wrong result: whole skipped days are listed as civil_date(w.nominal)
+    while windows are nominal ± tolerance. Start 00:10 UTC ±1 h spans the
+    previous UTC date too; if dropped, only the nominal date is listed. The
+    bare date also has no "UTC" marker, unlike partial ranges.
+- 2026-12-25 15:03 IST (Claude, many days): a stretch left out is named by its date only when it lies within one UTC
+  date, else by its times, with "UTC" on both. Unit test `a_missing_day_across_midnight_is_named_by_its_times`.
+
+### BUG-20261225-108 (P3, PR #41) — Tolerance over 12 h with --days > 1 silently capped
+
+- Status: RESOLVED (commit `d88e494`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/days.rs (Plan::new)
+- Wrong result: first.hi = first.hi.min(first.lo + DAY_S).
+    --start-tolerance 20h --days 7 should union to nominal+164 h; windows
+    tile only to nominal+148 h. CLI/API only (web any-time is exactly 12 h).
+- 2026-12-25 15:03 IST (Claude, many days): windows of a day or more are searched as one stretch to the end of the
+  last. Unit test `days_that_overlap_are_searched_without_a_break_to_the_very_end` has this case: 184 hours, to +164
+  h.
+
+### BUG-20261225-109 (P3, PR #41) — Possible-tab clicks race
+
+- Status: RESOLVED (commit `c613859`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-serve/src/web/app.js (choose())
+- Wrong result: choose() awaits api.loadPossible() with no sequence
+    token, only a route check. Click tab 2 then tab 3; if tab 2's fetch
+    resolves last it overwrites chosen/map/panel back to tab 2.
+- 2026-12-25 15:03 IST (Claude, many days): the newest click wins. Web check "Possible matches have a tab each…" holds
+  the first tab's file back until the second is on show.
+
+### BUG-20261225-110 (P3, PR #41) — Mixed flight sources reported as whole-day
+
+- Status: RESOLVED (commit `d88e494`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/many.rs (Fleet::info())
+- Wrong result: all.source = Source::Day if any day used Day, even if
+    other days used area downloads; web details then say "every flight that
+    day" for a mixed search.
+- 2026-12-25 15:03 IST (Claude, many days): `flights.mixed` is true then, and the page and the text output say so.
+  Unit test `whole_days_and_areas_together_are_called_mixed`.
+
+### BUG-20261225-111 (P3, PR #41) — Nationwide close rival gets no possible tabs
+
+- Status: RESOLVED (commit `9413910`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/app/nationwide.rs (find_area())
+- Wrong result: another window's best within AMBIGUITY_MARGIN returns
+    NeedsInput asking for --near before possible-pick runs; the rival
+    plane/day appears only as a time in the message, no tab/map.
+- 2026-12-25 15:03 IST (Claude, many days): the close matches of the nationwide search get a tab and map each, with
+  the reason `other_time` and the advice to give a rough place. They come from the coarse nationwide search (still
+  air, sea-level ground), which their page says. Test `nationwide_matches_on_two_days_are_shown`.
+
 ### BUG-20261225-116 (P3, PR #44) — Years under 1000 produce malformed ISO
 
 - Status: RESOLVED (same commit as this entry)

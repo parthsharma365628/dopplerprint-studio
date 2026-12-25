@@ -30,8 +30,8 @@ const timeline = new Timeline($("spectrum"), $("scrub"));
 const profile = new Profile($("profile"));
 const hud = new Hud($("hud"));
 const player = new Player();
-globalThis.dopplerprint = { map, player }; // for the browser checks
 const form = new LocateForm();
+globalThis.dopplerprint = { map, player, form }; // for the browser checks
 const tracer = new TraceView($("trace"));
 let engine = null;      // /api/info, or null when the page has no engine behind it
 let cur = null;         // what is on the map: {result, geojson, flights, mic, ground, ...}
@@ -395,10 +395,12 @@ async function finish(job, mine) {
   // Without an answer the first possible match is on show, else the answer.
   let chosen = null;
   const open = async (rank) => { const d = await api.loadPossible(job, rank); return { ...whole, ...d, possible: rank }; };
+  let picks = 0; // the newest choice wins, however long an earlier one takes to load
   const choose = async (rank, focus) => {
+    const me = ++picks, stale = () => mine !== route || me !== picks;
     let next = whole;
-    try { if (rank) next = await open(rank); } catch (e) { toast(e.message); return; }
-    if (mine !== route) return;
+    try { if (rank) next = await open(rank); } catch (e) { if (!stale()) toast(e.message); return; }
+    if (stale()) return;
     chosen = rank ? { rank, report: next.result } : null; player.pause();
     const drawn = show(next); repaint(); if (focus) $(`possible-tab-${rank}`)?.focus();
     await drawn;
