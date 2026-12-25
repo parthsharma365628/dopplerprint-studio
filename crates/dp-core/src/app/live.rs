@@ -20,7 +20,7 @@ use crate::track::EngineClass;
 
 /// Looked for this far ahead. Planes turn, so a longer look is mostly wrong (docs/research/live_passes_2026-12-25.md).
 pub const AHEAD_S: f64 = 300.0;
-/// Heard well enough to use within about this distance on the ground, and below this height.
+/// Heard well enough to use within about this distance on the ground, and below this height above it.
 pub const NEAR_M: f64 = 2_500.0;
 const LOW_M: f64 = 2_500.0;
 /// Asked for around the place: 5 minutes at 250 knots.
@@ -85,7 +85,8 @@ struct Live {
     seen_pos: Option<f64>,
 }
 
-fn coming(planes: Vec<serde_json::Value>, db: &TypeDb, lat: f64, lon: f64) -> Vec<Coming> {
+/// `ground_m` is above sea level.
+fn coming(planes: Vec<serde_json::Value>, db: &TypeDb, lat: f64, lon: f64, ground_m: f64) -> Vec<Coming> {
     let one = |v: serde_json::Value| -> Option<Coming> {
         let a: Live = serde_json::from_value(v).ok()?;
         let feet = a.alt_geom.or_else(|| a.alt_baro.as_ref()?.as_f64())?;
@@ -99,7 +100,7 @@ fn coming(planes: Vec<serde_json::Value>, db: &TypeDb, lat: f64, lon: f64) -> Ve
         let (t, distance_m) = closest(&m, lat, lon);
         let (in_s, altitude_m) = (t - age, feet * 0.3048);
         let heard = matches!(kind.engine, EngineClass::Piston | EngineClass::Turboprop | EngineClass::Helicopter) && !kind.non_aircraft;
-        let fits = heard && age <= STALE_S && (0.0..=AHEAD_S).contains(&in_s) && distance_m <= NEAR_M && altitude_m <= LOW_M;
+        let fits = heard && age <= STALE_S && (0.0..=AHEAD_S).contains(&in_s) && distance_m <= NEAR_M && altitude_m <= ground_m + LOW_M;
         let name = [a.r, a.flight].into_iter().flatten().map(|s| s.trim().to_string()).find(|s| !s.is_empty());
         fits.then_some(Coming { icao24: a.hex, name, type_code: kind.type_code, engine: kind.engine, in_s, distance_m, altitude_m })
     };
@@ -120,8 +121,8 @@ fn types(cache: &Cache, ui: &dyn Ui) -> Result<&'static TypeDb> {
     Ok(TYPES.get_or_init(|| db))
 }
 
-/// Planes about to pass `req.near`. Tells adsb.lol roughly where that is.
-pub fn overhead(req: &LocateRequest, ui: &dyn Ui) -> Result<Overhead> {
+/// Planes about to pass `req.near`, where the ground is `ground_m` above sea level. Tells adsb.lol roughly where that is.
+pub fn overhead(req: &LocateRequest, ground_m: f64, ui: &dyn Ui) -> Result<Overhead> {
     let cache = Cache::resolve(req.cache.as_deref())?;
     let area = resolve_area(req, &cache, ui)?;
     let db = types(&cache, ui)?;
@@ -131,7 +132,7 @@ pub fn overhead(req: &LocateRequest, ui: &dyn Ui) -> Result<Overhead> {
     let url = format!("https://api.adsb.lol/v2/point/{:.1}/{:.1}/{}", round(area.lat), round(area.lon), REACH_NM + slack);
     let Fetched::Json(v) = get_json(&url, &[]).context("asking adsb.lol which planes are flying now")? else { bail!("adsb.lol has no live positions there") };
     let planes = v["ac"].as_array().cloned().context("adsb.lol sent live positions in a form this version can't read")?;
-    let planes = coming(planes, db, area.lat, area.lon);
+    let planes = coming(planes, db, area.lat, area.lon, ground_m);
     Ok(Overhead { area, planes })
 }
 
@@ -161,7 +162,10 @@ mod tests {
             c
         };
         let all = vec![but("t", json!("B738")), but("track", json!(180.0)), but("alt_baro", json!("ground")), but("alt_geom", json!(20_000)), but("seen_pos", json!(50.0)), but("gs", json!(30.0)), but("lat", json!(null)), json!({ "hex": "a1" }), json!(7), c172.clone()];
-        let got = coming(all, &db, 40.0, -83.0);
+        let high = but("alt_geom", json!(12_000));
+        assert!(coming(vec![high.clone()], &db, 40.0, -83.0, 0.0).is_empty());
+        assert_eq!(coming(vec![high], &db, 40.0, -83.0, 1600.0).len(), 1, "low over high ground");
+        let got = coming(all, &db, 40.0, -83.0, 0.0);
         assert_eq!(got.len(), 1, "{got:?}");
         assert_eq!((got[0].name.as_deref(), got[0].engine), (Some("N1134F"), EngineClass::Piston));
         assert!((got[0].in_s - (5551.6 / 51.44 - 4.0)).abs() < 0.5 && got[0].distance_m < 1.0, "{got:?}");
