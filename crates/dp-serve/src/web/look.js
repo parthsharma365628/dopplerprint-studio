@@ -9,6 +9,10 @@ const at = (t) => `${Math.floor(t / 60)}:${pad(Math.floor(t % 60))}`;
 const wallIso = (ms) => new Date(ms).toISOString().slice(0, 19);
 /** Seconds a clock may be out when nothing better is known, the form's usual "give or take". */
 const USUAL = 120;
+/** Seconds to wait before asking again while the engine checks as many recordings as it can. */
+const BUSY_S = [1, 2, 4, 8, 15];
+/** Answers of the engine itself, which say what is wrong. */
+const SAID = [400, 413, 415, 422, 500, 503, 507];
 
 /** The verdict in words: [lead, rest]. */
 export function verdict({ verdict: v, passes_s: p, why }) {
@@ -39,9 +43,15 @@ export class Look {
     this.clear(); this.file = file;
     this.heard.hidden = false; this.heard.replaceChildren("Checking whether a usable plane can be heard…");
     let r;
-    // Without an engine behind the page there is nothing to say.
-    try { r = await look(file, (this.asking = new AbortController()).signal); } catch (e) { r = [413, 415, 422].includes(e.status) ? { error: e.message } : null; }
-    if (this.file !== file || !current()) return;
+    for (const wait of [...BUSY_S, null]) {
+      // Without an engine behind the page there is nothing to say.
+      try { r = await look(file, (this.asking = new AbortController()).signal); } catch (e) { r = SAID.includes(e.status) ? { error: e.message, busy: e.status === 503 } : null; }
+      if (this.file !== file || !current()) return;
+      if (!r?.busy || !wait) break;
+      this.heard.replaceChildren("Waiting for other recordings to be checked…");
+      await new Promise((done) => setTimeout(done, wait * 1000));
+      if (this.file !== file || !current()) return;
+    }
     this.heard.hidden = !r?.heard && !r?.error;
     if (r?.heard) { const [lead, rest] = verdict(r.heard); this.heard.replaceChildren(h("strong", {}, lead), ` ${rest}`); }
     else if (r?.error) this.heard.replaceChildren(h("strong", {}, "This recording couldn't be checked."), ` ${r.error}`);

@@ -655,6 +655,17 @@ const CHECKS = {
     assert.deepEqual(off, ["net::ERR_ABORTED"]); assert.ok(pages[0] && pages[0] === pages[1]); assert.deepEqual(p.problems, []);
   },
 
+  async "BUG-20261226-07 a file chosen while others are checked gets its turn, and a full disk is told"(b, base) {
+    let n = 0;
+    const p = await open(b, base, { "POST /api/look": () => (++n < 3 ? { status: 503, json: { error: "Other recordings are being checked." } } : n === 3 ? { saved: { t: 1788873800, wall: null, is_start: true }, heard: { duration_s: 40, verdict: "usable", passes_s: [20], why: null }, error: null }
+      : { status: 507, json: { error: "The disk is full." } }) });
+    await go(p, base, "new"); await p.setInputFiles("#file", { name: "a.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    await p.waitForFunction(() => /Waiting for other/.test(document.querySelector("#heard").textContent));
+    await p.waitForFunction(() => /looks usable/.test(document.querySelector("#heard").textContent)); assert.equal(n, 3); assert.ok(await p.isVisible("#from-file"));
+    await p.setInputFiles("#file", { name: "b.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    await p.waitForFunction(() => /couldn't be checked. The disk is full/.test(document.querySelector("#heard").textContent));
+  },
+
   async "without an engine nothing is said about a file"(b, base) {
     const p = await open(b, base); await go(p, base, "new");
     await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 }); await p.waitForFunction(() => document.querySelector("#heard").hidden);
