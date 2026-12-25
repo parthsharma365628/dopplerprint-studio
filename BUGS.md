@@ -2251,3 +2251,10 @@ within the recording (`00bf91e`, `3a753e0`). "Give or take" was already left alo
 - Where: `crates/dp-core/src/app/nationwide.rs`
 - Wrong result: "flights at 2 of the times searched" although three or more times fit.
 - 2026-12-26 02:00 IST (Claude, robustness): it now says "2 different matches". Proof: `the_same_flights_over_the_same_spot_are_one_match`.
+
+### BUG-20261226-07 (P3, PR #53) — a look refused with 503 silently fills nothing and says nothing
+- Status: RESOLVED (commit `af08db0`)
+- Found: 2026-12-26 01:44 IST, at main `47baaa9`
+- Where: `crates/dp-serve/src/web/look.js`
+- Wrong result: with four other checks under way, no start time was filled in and nothing said why.
+- 2026-12-26 02:00 IST (Claude, robustness): the page says that it waits, asks again for up to 30 seconds, and then shows the engine's reason. Other answers of the engine, such as a full disk, are shown too. Proof: the web check "BUG-20261226-07".
