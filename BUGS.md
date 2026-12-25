@@ -1366,3 +1366,42 @@ seen_pos > 0 because in_s = -age.
   public tracks overlapping the log window are dropped wherever they are, so a
   wrong-timezone log still removes the correct public copy.
 - 2026-12-25 IST (Claude, flight data): a second log of the same flight adds only the times the first lacks, and a public copy that was over 2 km away all the time stays, so a log with a wrong time zone no longer removes it. Test `replaces_the_public_copy_of_the_same_flight`.
+
+### BUG-20261225-83 (P3, PR #22) — Flight-log stray/jump handling keeps bad pairs, drops fast logs (residual FD2/79)
+
+- Status: RESOLVED (commit `5fe2b86`)
+- Found: 2026-12-25 06:38 IST, at main feaa48c
+- Where: crates/dp-core/src/adsb/flightlog.rs (drop_strays(), read() chunking)
+- Wrong result: probe of patched logic — two consecutive stray fixes near each
+    other are not dropped (each window has a non-jump side) and the new
+    split-on-jump chunking keeps them as their own 2-point track; a good fix
+    between two identical strays is itself marked bad; and a sustained
+    >450 m/s log sampled every 5 s jumps at every step, so every chunk is a
+    singleton, all are filtered, and the log silently yields zero tracks
+    (no post-filter emptiness check).
+- 2026-12-25 IST (Claude, flight data): the aircraft is followed through as many fixes as possible without a jump, and runs of up to 5 fixes off that way are left out; a good fix between two bad ones stays. Since bug 79 a jump starts at 700 m/s, so a fast log is read. Beyond that an empty result was already refused with a message, which now also names the speed. Tests in `two_aircraft_in_one_table_are_refused`.
+
+### BUG-20261225-84 (P3, PR #22) — Ground height looked up once; one failure silences high ground for the session (residual FD1)
+
+- Status: RESOLVED (commit `daab33d`)
+- Found: 2026-12-25 06:38 IST, at main feaa48c
+- Where: crates/dp-serve/src/web/coming.js (ask()), relief.js (heightAt())
+- Wrong result: ground is set from the first successful overhead answer
+    only; if heightAt() fails transiently it is cached as 0 for the whole
+    looking session and never retried, so FD1's high-ground silence persists
+    until stop/start. Below-sea-level ground (<=200 m) also gets no second ask,
+    so the first list can name planes the stricter later limit then drops.
+- 2026-12-25 IST (Claude, flight data): a height that couldn't be loaded is asked for again with the next question, and ground below sea level also gets its second question. Web check `Planes low over high ground`, whose first tile is now lost.
+
+### BUG-20261225-85 (P3, PR #24) — First lost answer still stops looking; adsb.fi offer uses the stale place (residual BUG-78)
+
+- Status: RESOLVED (commit `daab33d`)
+- Found: 2026-12-25 06:38 IST, at main feaa48c
+- Where: crates/dp-serve/src/web/coming.js (ask() catch, other button)
+- Wrong result: the patience counter only applies after a success
+    (!heard || ++failed >= PATIENCE), so one transient failure on the first
+    ask still stops looking, contrary to "one lost answer no longer stops";
+    pressing "Ask adsb.fi instead" reuses the near captured at the first
+    press, not the place as now typed. No offer back to adsb.lol if adsb.fi
+    is the one that fails.
+- 2026-12-25 IST (Claude, flight data): the first lost answer shows its reason and it tries again; only three in a row stop it (this replaces what bug 78 says about the first question). Each source offers the other, and the switch reads the place as typed now. Web check `FEAT-20261225-02`.
