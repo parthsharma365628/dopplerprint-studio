@@ -23,8 +23,8 @@ export function welcome(latest) {
     h("p", { className: "lead" }, "A passing plane's engine note falls in a way that depends on where you stand. Compare that with public flight logs and the recording gives away its spot."),
     h("div", { className: "ways" },
       way("#new", "Locate a recording", "Use a clip of your own with a plane passing by.", true),
-      way("#samples", "See samples", "Open three finished results. Nothing to download."),
-      way("#guide", "How to use it", "What to record, what to fill in, and how to read the answer.")),
+      way("#samples", "See samples", "Open three finished results, no download."),
+      way("#guide", "How to use it", "From recording to reading the answer.")),
     latest.length > 0 && h("section", { id: "latest" }, h("h2", {}, "Your latest recordings"),
       h("ul", { className: "list" }, latest.map((j) => h("li", {}, h("a", { href: `#job-${j.id}` }, h("strong", {}, j.file_name), h("em", { className: `tag ${statusOf(j)}` }, STATUS[statusOf(j)] || statusOf(j)))))),
       h("p", {}, h("a", { href: "#recordings" }, "See all my recordings")))];
