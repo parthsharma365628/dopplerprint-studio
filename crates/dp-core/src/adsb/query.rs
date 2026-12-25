@@ -22,6 +22,11 @@ use crate::track::{EngineClass, Track};
 /// Track key: (icao, track_no).
 type Key = (u32, u32);
 
+/// Halves of a flight at most this far apart in time are joined, when the place fits to `JOIN_M` and this share of the way.
+const MAX_JOIN_S: f64 = 60.0;
+const JOIN_M: f64 = 150.0;
+const JOIN_SHARE: f64 = 0.2;
+
 struct Want {
     engine: EngineClass,
     type_code: Option<String>,
@@ -180,6 +185,29 @@ pub fn load_tracks(store: &Path, q: &TrackQuery) -> anyhow::Result<Vec<Track>> {
     load_tracks_with(store, q, &LoadOptions::default())
 }
 
+/// The archive cuts every flight at midnight UTC. Puts the two halves together under the first one's id where the second
+/// goes on from the first; otherwise a pass at that moment has half a curve.
+fn join_days(mut tracks: Vec<Track>) -> Vec<Track> {
+    tracks.sort_by(|a, b| a.icao24.cmp(&b.icao24).then(a.t_start().total_cmp(&b.t_start())));
+    let mut out: Vec<Track> = Vec::with_capacity(tracks.len());
+    for t in tracks {
+        let day = |t: &Track| t.id.split_once('/').map(|d| d.0.to_string());
+        match out.last_mut() {
+            Some(last) if last.icao24 == t.icao24 && day(last) != day(&t) && goes_on(last, &t) => last.points.extend(t.points),
+            _ => out.push(t),
+        }
+    }
+    out
+}
+
+/// Whether `b` starts about where `a` would be by then.
+fn goes_on(a: &Track, b: &Track) -> bool {
+    let (Some(p), Some(q)) = (a.points.last(), b.points.first()) else { return false };
+    let dt = q.t - p.t;
+    let there = p.pos + (p.vel + q.vel) * (0.5 * dt);
+    dt > 0.0 && dt <= MAX_JOIN_S && (q.pos - there).norm() <= JOIN_M + JOIN_SHARE * p.vel.norm().max(q.vel.norm()) * dt
+}
+
 /// Tracks with any segment piece inside the query window, bbox, altitude ceiling and engine filter.
 /// Points are not clipped to the bbox; they are clipped to the time window plus one point either side.
 pub fn load_tracks_with(store: &Path, q: &TrackQuery, opts: &LoadOptions) -> anyhow::Result<Vec<Track>> {
@@ -222,6 +250,7 @@ pub fn load_tracks_with(store: &Path, q: &TrackQuery, opts: &LoadOptions) -> any
             })
         }));
     }
+    let mut tracks = join_days(tracks);
     tracks.sort_by(|a, b| a.t_start().total_cmp(&b.t_start()).then_with(|| a.id.cmp(&b.id)));
     Ok(match &opts.dedup {
         Some(p) => drop_shadow_tracks(tracks, p).0,
@@ -231,6 +260,29 @@ pub fn load_tracks_with(store: &Path, q: &TrackQuery, opts: &LoadOptions) -> any
 
 #[cfg(test)]
 mod tests {
+    use super::{Track, enu_to_track_point, join_days};
+    use crate::track::EngineClass;
+
+    #[test]
+    fn a_flight_cut_at_midnight_is_whole_again() {
+        // North at 50 m/s from `lat`, a fix each 5 s.
+        let leg = |id: &str, icao24, t0: f64, lat: f64| Track {
+            id: id.into(),
+            icao24,
+            type_code: None,
+            engine: EngineClass::Piston,
+            points: (0..5).map(|i| f64::from(i) * 5.0).map(|s| enu_to_track_point(t0 + s, lat + 50.0 * s / 111_035.0, -83.0, 500.0, [0.0, 50.0, 0.0])).collect(),
+        };
+        let on = 40.0 + 50.0 * 26.0 / 111_035.0;
+        let ids = |v: Vec<Track>| join_days(v).into_iter().map(|t| (t.id, t.points.len())).collect::<Vec<_>>();
+        let a = leg("2026-05-12/a-3", 1, 0.0, 40.0);
+        assert_eq!(ids(vec![leg("2026-05-13/a-0", 1, 26.0, on), a.clone()]), [("2026-05-12/a-3".to_string(), 10)]);
+        assert_eq!(ids(vec![a.clone(), leg("2026-05-13/b-0", 2, 26.0, on)]).len(), 2, "another aircraft");
+        assert_eq!(ids(vec![a.clone(), leg("2026-05-12/a-4", 1, 26.0, on)]).len(), 2, "cut within a day for a reason");
+        assert_eq!(ids(vec![a.clone(), leg("2026-05-13/a-0", 1, 26.0, on + 0.02)]).len(), 2, "elsewhere");
+        assert_eq!(ids(vec![a, leg("2026-05-13/a-0", 1, 200.0, on)]).len(), 2, "long after");
+    }
+
     #[test]
     fn trim_keeps_bracketing_points() {
         let mut v: Vec<super::Pt> = (0..10).map(|i| [i as f64 * 10.0, 0., 0., 0., 0., 0., 0.]).collect();

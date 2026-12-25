@@ -104,6 +104,7 @@ mod imp {
         match req.call() {
             Ok(mut r) => Ok(Fetched::Json(serde_json::from_str(&r.body_mut().read_to_string()?)?)),
             Err(ureq::Error::StatusCode(404)) => Ok(Fetched::NotFound),
+            Err(ureq::Error::StatusCode(code @ (403 | 429))) => Err(super::Refused(code)).with_context(|| format!("GET {url}")),
             Err(e) => Err(e).with_context(|| format!("GET {url}")),
         }
     }
@@ -207,6 +208,11 @@ pub const MAX_PARALLEL: usize = 16;
 /// Cap for a download whose size isn't listed in advance.
 #[cfg(feature = "net")]
 const MAX_UNSIZED: u64 = 100_000_000;
+
+/// The server won't answer now, mostly because it was asked too often.
+#[derive(Debug, thiserror::Error)]
+#[error("the server refused (HTTP {0}); it may have been asked too often, so try again in an hour")]
+pub struct Refused(pub u16);
 
 /// GET a JSON document; 404 is `Fetched::NotFound`, other failures are errors.
 pub fn get_json(url: &str, query: &[(&str, &str)]) -> Result<Fetched> {
