@@ -3,14 +3,16 @@
 //! §Recommended locate (a point only for ≥ 2 agreeing passes, an unambiguous margin and a passed nationwide
 //! decoy check; else candidates).
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 
 use super::NeedsInput;
 use super::cache::Cache;
 use super::decoy;
-use super::fetch::dates_between;
 use super::place::Area;
-use super::when::StartPrior;
+use super::days::Plan;
+use super::ui::Ui;
+use super::watch::Stopped;
+use super::when::{StartPrior, fmt_utc};
 use crate::audio::{Audio, log_spectrogram};
 use crate::config::Config;
 use crate::dem::Dem;
@@ -27,15 +29,16 @@ const SHOWN: usize = 5;
 /// Start of the `NeedsInput` message asking for `--near` (`inputs::missing_fields` keys on it).
 pub const ASK_NEAR: &str = "Searched the whole country:";
 
-/// The area and the indices of `events` it was found from (`GlobalResult::events_used`). `window` = the
-/// ADS-B time window of the real search; decoys run only on days already cached.
+/// The area and the indices of `events` it was found from (`GlobalResult::events_used`). Every window of `plan` is
+/// searched; decoys run only where flights are `covered`, that is on days already cached.
 pub fn find_area(
     cache: &Cache,
     audio: &Audio,
     events: &[Event],
-    prior: &StartPrior,
-    window: (f64, f64),
+    plan: &Plan,
+    covered: &dyn Fn((f64, f64)) -> bool,
     cfg: &Config,
+    ui: &dyn Ui,
 ) -> Result<(Area, Vec<usize>)> {
     let specs: Vec<EventSpec> = events.iter().map(EventSpec::straight).collect();
     let plane = ScoringPlane::new(&log_spectrogram(audio, &cfg.spec), &cfg.search.score);
@@ -45,12 +48,15 @@ pub fn find_area(
     let national = national_path.exists().then(|| Dem::open(&national_path)).transpose()?;
     let mut sp = cfg.search.clone();
     sp.assoc.silence.measure_recording(audio, &cfg.spec);
-    let run = |shift: f64| {
+    let run = |w: &StartPrior| {
+        if ui.stopped() {
+            bail!(Stopped);
+        }
         let inp = GlobalInput {
             scorer: &scorer,
             events: &specs,
             source: &source,
-            prior: (prior.lo + shift, prior.hi + shift),
+            prior: (w.lo, w.hi),
             duration_s: audio.duration_s(),
             dem: None,
             national: national.as_ref(),
@@ -58,13 +64,45 @@ pub fn find_area(
         };
         locate_global(&inp, &sp, &cfg.global)
     };
-    let res = run(0.0)?;
+    let score = |r: &GlobalResult| r.best.as_ref().map_or(f64::NEG_INFINITY, |b| b.score);
+    let n = plan.windows.len();
+    let mut found: Option<GlobalResult> = None;
+    // Best score of the windows other than the best one, and when that was.
+    let mut rival: Option<(f64, f64)> = None;
+    for (i, w) in plan.windows.iter().enumerate() {
+        if n > 1 {
+            ui.step("nationwide", 0.3 + 0.15 * i as f64 / n as f64, &format!("Searching the whole country, {} of {n}: {}", i + 1, fmt_utc(w.lo)));
+        }
+        let r = run(w)?;
+        let clock = |r: &GlobalResult| r.best.as_ref().map(|b| (b.score, b.clock));
+        let beaten = match &found {
+            Some(f) if score(f) >= score(&r) => clock(&r),
+            Some(f) => clock(f),
+            None => None,
+        };
+        rival = rival.into_iter().chain(beaten).reduce(|a, b| if a.0 >= b.0 { a } else { b });
+        if found.as_ref().is_none_or(|f| score(&r) > score(f)) {
+            found = Some(r);
+        }
+    }
+    let res = found.expect("a plan has a window");
     let Some(b) = res.best.as_ref().filter(|_| !res.ambiguous) else {
         return Err(NeedsInput(ambiguous_message(&res, &why_ambiguous(&res, events.len()))).into());
     };
+    if let Some((s, at)) = rival.filter(|r| b.score - r.0 < AMBIGUITY_MARGIN) {
+        let why = format!("flights at another of the times searched ({}) fit about as well as the best match (margin {:.1})", fmt_utc(at), b.score - s);
+        return Err(NeedsInput(ambiguous_message(&res, &why)).into());
+    }
     // A nationwide match is the best of thousands of flights; the regional decoy only replays one area.
-    let shifts = decoy::shifts(prior, audio.duration_s(), window, &|w| dates_between(w.0, w.1).iter().all(|d| cache.has_day(d)), decoy::NATIONWIDE);
-    let check = decoy::check(b.score, &shifts, decoy::NATIONWIDE, false, &mut |d| Ok(decoy::Outcome::Searched(run(d)?.best.map(|c| c.score))))?;
+    let shifts = plan.shifts(covered, decoy::NATIONWIDE);
+    let mut again = |d: f64| {
+        let mut top: Option<f64> = None;
+        for i in 0..n {
+            top = top.into_iter().chain(run(&plan.moved(i, d))?.best.map(|c| c.score)).reduce(f64::max);
+        }
+        Ok(decoy::Outcome::Searched(top))
+    };
+    let check = decoy::check(b.score, &shifts, decoy::NATIONWIDE, false, &mut again)?;
     // A decoy is one more distinct rival, so it must be beaten by the same margin as a rival region.
     if let Some(d) = check.filter(|d| !d.passed_by(AMBIGUITY_MARGIN)) {
         let why = format!(

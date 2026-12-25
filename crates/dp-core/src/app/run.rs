@@ -7,21 +7,24 @@ use anyhow::{Context, Result, bail, ensure};
 
 use super::cache::Cache;
 use super::claim;
+use super::days::Plan;
 use super::decoy::{self, Outcome, Verdict};
-use super::fetch::{FetchOptions, dates_between};
-use super::flights::{self, Flights, MAX_ALT_M, Wanted};
+use super::fetch::FetchOptions;
+use super::flights::{self, MAX_ALT_M};
+use super::many::{self, Fleet};
+use super::possible::{self, Possible};
 use super::engine::Engine;
 use super::flown::{TURNED_DEG, flown};
 use super::inputs::{around, claimed, given_start, registrations, resolve_area, start_prior, terrain};
 use super::nationwide;
 use super::place::Area;
 use super::posterior;
-use super::report::{Check, Clock, Code, PassesFrom, Report, Status, alternatives, location, matched};
+use super::report::{self, Check, Clock, Code, PassesFrom, Rejected, Report, Status, alternatives, location, matched};
 use super::results::{self, ResultInput};
 use super::tracing::Heard;
 use super::ui::Ui;
 use super::watch::{Stopped, Watch};
-use super::weather::{describe_used, model_atmosphere};
+use super::weather::{Air, describe_used, model_atmosphere};
 use super::when::{fmt_utc, StartPrior};
 use super::{LocateRequest, NeedsInput};
 use crate::adsb::flightlog::{self, FlightLog, merge};
@@ -32,17 +35,43 @@ use crate::dem::{Dem, geoid_undulation};
 use crate::events::{DiscoverConfig, Event, discover_refined, select};
 use crate::search::global::AMBIGUITY_MARGIN;
 use crate::search::hypothesis::UNEXPLAINED_ID;
+use crate::search::pipeline::Candidate;
 use crate::search::{self, EventSpec, Region, SearchParams, SearchResult};
 use crate::track::Track;
 
 /// ADS-B loaded beyond the start prior and the recording, so passes at the edges have whole tracks.
 const TRACK_MARGIN_S: f64 = 900.0;
 /// Tracks loaded this far beyond the search radius (audibility plus margin).
-const TRACK_REACH_M: f64 = 15_000.0;
+pub(super) const TRACK_REACH_M: f64 = 15_000.0;
 /// Quieter than one step of 16-bit audio.
 const SILENT: f32 = 1.0 / 32768.0;
 /// Below this a recording without a pass is reported as too short.
 const SHORT_S: f64 = 15.0;
+
+/// Rankings kept from a search of many windows. Only the best of them can hold an answer or a possible one.
+const KEPT: usize = 6;
+
+/// One window's search that matched something.
+struct Hit {
+    /// Which window of the plan.
+    window: usize,
+    res: SearchResult,
+    used: Vec<Event>,
+    params: SearchParams,
+    air: Air,
+}
+
+impl Hit {
+    fn best(&self) -> &Candidate {
+        &self.res.ranked[0]
+    }
+}
+
+/// The windows `req` asks for.
+pub(super) fn plan(req: &LocateRequest, prior: &StartPrior, duration_s: f64) -> Result<Plan, NeedsInput> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(f64::INFINITY, |d| d.as_secs_f64());
+    Plan::new(prior, req.days, duration_s, TRACK_MARGIN_S, now)
+}
 
 pub fn run(req: &LocateRequest, ui: &dyn Ui) -> Result<Report> {
     let started = Instant::now();
@@ -59,10 +88,12 @@ pub fn run(req: &LocateRequest, ui: &dyn Ui) -> Result<Report> {
 fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -> Result<()> {
     ensure!(req.audio.is_file(), "no such file: {}", req.audio.display());
     let cache = Cache::resolve(req.cache.as_deref())?;
-    let cfg = match &req.config {
+    let mut cfg = match &req.config {
         Some(path) => Config::from_toml(&std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?)?,
         None => Config::default(),
     };
+    cfg.search.backend = req.backend.unwrap_or(cfg.search.backend);
+    let cfg = cfg;
     let given = given_start(req)?;
     let mut near = req.near.is_some().then(|| resolve_area(req, &cache, ui)).transpose()?;
     rep.area = near.clone();
@@ -90,6 +121,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     rep.duration_s = audio.duration_s();
     let prior = start_prior(&given, req.start_tolerance.as_deref(), rep.duration_s)?;
     rep.start = Some(prior.clone());
+    let mut plan = plan(req, &prior, rep.duration_s)?;
 
     ui.step("passes", 0.15, "Listening for aircraft passes...");
     let spec = dcfg.front.spectrogram(&audio);
@@ -110,53 +142,72 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         None => select(&events, req.max_events).into_iter().map(|i| events[i].clone()).collect(),
     };
 
-    let window = (prior.lo - TRACK_MARGIN_S, prior.hi + rep.duration_s + TRACK_MARGIN_S);
     let fo = FetchOptions { offline: req.offline, yes: req.yes, keep_raw: req.keep_raw, max_cache_gb: req.max_cache_gb };
-    let today = dates_between(window.0, window.1);
-    let shifts = decoy::shifts(&prior, rep.duration_s, window, &|w| dates_between(w.0, w.1).iter().all(|d| today.contains(d)), decoy::REGIONAL_SHIFTS);
-    let others: Vec<(f64, f64)> = shifts.iter().map(|d| (window.0 + d, window.1 + d)).collect();
     let reach = near.as_ref().map(|a| flights::bbox(a, TRACK_REACH_M));
-    let flights = flights::ensure(&cache, &Wanted { source: req.flights, near: reach, max_alt_m: MAX_ALT_M, window, others: &others }, &fo, ui)?;
-    rep.flights = Some(flights.info.clone());
+    let (flights, skipped) = many::gather(&cache, req, reach, &mut plan, &fo, ui)?;
+    rep.flights = flights.info();
+    let many = plan.many() || !skipped.is_empty();
+    rep.days = many.then(|| super::days::Days { skipped, ..plan.report() });
     let nationwide = near.is_none();
     let (area, events) = match near {
         Some(a) => (a, events),
         None => {
             ui.step("nationwide", 0.3, "No --near given: searching the whole country for flights that fit...");
-            let (a, used) = nationwide::find_area(&cache, &audio, &events, &prior, window, &cfg)?;
+            let (a, used) = nationwide::find_area(&cache, &audio, &events, &plan, &|w| flights.covers(w), &cfg, ui)?;
             ui.info(&format!("nationwide match near {:.4}, {:.4}; refining there", a.lat, a.lon));
             rep.area = Some(a.clone());
             // Refine on the passes the nationwide answer was built from; dropping by SNR would shed a faint real one.
             (a, used.into_iter().map(|i| events[i].clone()).collect())
         }
     };
-    let mut tracks = load_tracks(&flights, &area, window, ui)?;
-    let flew = merge(&mut tracks, &logs, window);
+    let mut flew = vec![false; logs.len()];
+    let mut load = |w: (f64, f64)| -> Result<Vec<Track>> {
+        let mut tracks = load_tracks(&flights, &area, w, ui)?;
+        flew.iter_mut().zip(merge(&mut tracks, &logs, w)).for_each(|(all, now)| *all |= now);
+        Ok(tracks)
+    };
+    let tracks = plan.windows.iter().map(|w| load(plan.load(w))).collect::<Result<Vec<_>>>()?;
     for ((l, name), _) in logs.iter().zip(&mut rep.flight_logs).zip(&flew).filter(|(_, flew)| !**flew) {
         ui.info(&format!("{}: no positions around the time of the recording; check that its times are in UTC", l.name));
         name.push_str(" (not used: no positions at that time)");
     }
-    rep.tracks_considered = tracks.len();
-    if tracks.is_empty() {
-        let msg = format!("no aircraft in the ADS-B data near {} between {} and {}.", area.label, fmt_utc(window.0), fmt_utc(window.1));
+    rep.tracks_considered = tracks.iter().map(Vec::len).sum();
+    if let Some(d) = &mut rep.days {
+        d.empty = tracks.iter().filter(|t| t.is_empty()).count();
+    }
+    let (from, to) = (plan.windows[0].lo, plan.windows[plan.windows.len() - 1].hi);
+    if rep.tracks_considered == 0 {
+        let msg = format!(
+            "no aircraft in the ADS-B data near {} between {} and {}.",
+            area.label,
+            fmt_utc(from - TRACK_MARGIN_S),
+            fmt_utc(to + rep.duration_s + TRACK_MARGIN_S)
+        );
         return stop(rep, Code::NoFlights, &msg);
     }
 
     let (dem, terrain_note) = terrain(req, &cache, &area, ui)?;
     rep.terrain = terrain_note;
-    let mut p = search_params(&cfg, &prior, &area);
-    let air = model_atmosphere(req, &cache, &area, dem.as_ref(), prior.nominal + 0.5 * rep.duration_s, p.atmosphere, ui);
-    p.atmosphere = air.atmosphere;
-    p.assoc.allow_unexplained_discovered(&events.iter().map(EventSpec::from_event).collect::<Vec<_>>());
-    rep.air = air.source.clone();
-    ui.step("search", 0.5, &format!(
-        "Matching {} pass{} against {} flights within {:.0} km of {}...",
-        events.len(),
-        if events.len() == 1 { "" } else { "es" },
-        tracks.len(),
-        area.radius_km,
-        area.label
-    ));
+    let specs: Vec<EventSpec> = events.iter().map(EventSpec::from_event).collect();
+    let params = |w: &StartPrior| {
+        let mut p = search_params(&cfg, w, &area);
+        let air = model_atmosphere(req, &cache, &area, dem.as_ref(), if many { 0.5 * (w.lo + w.hi) } else { w.nominal } + 0.5 * audio.duration_s(), p.atmosphere, if w.lo == plan.windows[0].lo { ui } else { &super::QuietUi });
+        p.atmosphere = air.atmosphere;
+        p.assoc.allow_unexplained_discovered(&specs);
+        (p, air)
+    };
+    let heading = |air: &Air, rep: &mut Report| {
+        rep.air = air.source.clone();
+        ui.step("search", 0.5, &format!(
+            "Matching {} pass{} against {} flights within {:.0} km of {}{}...",
+            events.len(),
+            if events.len() == 1 { "" } else { "es" },
+            rep.tracks_considered,
+            area.radius_km,
+            area.label,
+            if many { format!(", in {} searches from {} to {}", plan.windows.len(), fmt_utc(from), fmt_utc(to)) } else { String::new() }
+        ));
+    };
     let search = |tracks: &[Track], p: &SearchParams, watch: &mut Watch<'_>| match req.engine {
         Engine::Standard => search_dropping_weakest(&audio, events.clone(), tracks, &area, dem.as_ref(), &cfg, p, watch),
         Engine::Geodoppler => {
@@ -167,49 +218,92 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             }
         }
     };
-    let mut watch = Watch::new(ui, "search", "Searching", (0.5, 0.7), 1).warn(decoy::REGIONAL, shorter(&prior, &area));
-    let (res, used) = search(&tracks, &p, &mut watch)?;
-    rep.cells_scored = res.cells_scored;
-    rep.events_used = used.len();
-    if res.abstains() {
+    let shifts = plan.shifts(&|w| flights.covers(w), decoy::REGIONAL_SHIFTS);
+    let checks = if shifts.is_empty() && many { 0 } else { decoy::REGIONAL };
+    let mut watch: Option<Watch<'_>> = None;
+    let (mut hits, mut abstained): (Vec<Hit>, bool) = (Vec::new(), false);
+    // The best of every window, also of those whose ranking isn't kept.
+    let mut bests: Vec<Candidate> = Vec::new();
+    for (i, w) in plan.windows.iter().enumerate() {
+        if ui.stopped() {
+            bail!(Stopped);
+        }
+        if tracks[i].is_empty() {
+            continue;
+        }
+        let (params, air) = params(w);
+        let watch = watch.get_or_insert_with(|| {
+            heading(&air, rep);
+            Watch::new(ui, "search", "Searching", (0.5, 0.7), tracks.iter().filter(|t| !t.is_empty()).count()).warn(checks, shorter(&prior, &area, many))
+        });
+        let (res, used) = search(&tracks[i], &params, watch)?;
+        watch.round += 1;
+        rep.cells_scored += res.cells_scored;
+        rep.timing += res.timing;
+        rep.device = res.device.clone();
+        rep.events_used = used.len();
+        if res.abstains() {
+            abstained = true;
+            continue;
+        }
+        let Some(best) = res.ranked.first() else { continue };
+        bests.push(best.clone());
+        hits.push(Hit { window: i, res, used, params, air });
+        hits.sort_by(|a, b| b.best().score.total_cmp(&a.best().score));
+        hits.truncate(KEPT);
+    }
+    if hits.is_empty() && abstained {
         return stop(rep, Code::UnknownAircraft, "no logged flight explains the passes heard better than an unknown aircraft would; no location is reported.");
     }
-    let Some(best) = res.ranked.first() else {
+    let Some(hit) = hits.first() else {
         let msg = format!(
             "none of the {} passes heard matches a logged flight within {:.0} km of {} for a start between {} and {}; check --start (and its UTC offset) and --near.",
             rep.events_found,
             area.radius_km,
             area.label,
-            fmt_utc(prior.lo),
-            fmt_utc(prior.hi)
+            fmt_utc(from),
+            fmt_utc(to)
         );
         return stop(rep, Code::NoMatch, &msg);
     };
+    let (res, used, best) = (&hit.res, &hit.used, hit.best());
+    rep.events_used = used.len();
 
     rep.location = Some(location(best));
-    let obs = search::pipeline::cell_observer(best.cell, dem.as_ref(), &p).2;
-    let flown: Vec<_> = used
-        .iter()
-        .zip(&best.track_ids)
-        .map(|(e, id)| flown(e, tracks.iter().find(|t| &t.id == id)?, obs, &p.atmosphere, best.clock))
-        .collect();
-    // The straight fit describes a straight pass better than a path sampled at one spot does.
-    let flown: Vec<_> = flown.into_iter().zip(&used).map(|(f, e)| f.filter(|_| e.turns())).collect();
+    let flown_of = |hit: &Hit, c: &Candidate| -> Vec<Option<super::flown::Flown>> {
+        let obs = search::pipeline::cell_observer(c.cell, dem.as_ref(), &hit.params).2;
+        let each = hit.used.iter().zip(&c.track_ids).map(|(e, id)| {
+            let f = flown(e, tracks[hit.window].iter().find(|t| &t.id == id)?, obs, &hit.params.atmosphere, c.clock)?;
+            // The straight fit describes a straight pass better than a path sampled at one spot does.
+            e.turns().then_some(f)
+        });
+        each.collect()
+    };
+    let flown = flown_of(hit, best);
     // Only a turn that was matched along the flight's path says anything about the region or the side.
     let turned = flown.iter().flatten().any(|f| f.turned_deg >= TURNED_DEG);
     // The 90% area is calibrated for the standard engine's scores only.
-    let calibrated = (req.engine == Engine::Standard).then(|| posterior::posterior(&res.ranked, &search_region(&area), p.coarse_step_m, used.len(), turned)).flatten();
+    let calibrated = (req.engine == Engine::Standard).then(|| posterior::posterior(&res.ranked, &search_region(&area), hit.params.coarse_step_m, used.len(), turned)).flatten();
     rep.posterior = calibrated.as_ref().map(|c| c.0.clone());
-    rep.air = describe_used(&air, best, &tracks, dem.as_ref());
+    rep.air = describe_used(&hit.air, best, &tracks[hit.window], dem.as_ref());
     let (alts, margin) = alternatives(&res.ranked, req.engine.window());
+    // The best of the other windows counts as an alternative too, unless it is the same flight going by.
+    let rival = bests.iter().filter(|c| c.track_ids != best.track_ids).map(|c| best.score - c.score).reduce(f64::min).filter(|_| many);
+    let margin = margin.into_iter().chain(rival.filter(|m| *m <= req.engine.window())).reduce(f64::min);
     let sure = |decoy: Option<&decoy::DecoyCheck>| Some(req.engine.confidence(margin, best.score, used.len() - best.unexplained, decoy));
     (rep.alternatives, rep.confidence) = (alts, sure(None));
-    let icaos: Vec<u32> = tracks.iter().filter(|t| best.track_ids.contains(&t.id)).map(|t| t.icao24).collect();
-    let mut regs = registrations(&cache.typedb(), &icaos);
-    regs.extend(logs.iter().zip(&flew).filter(|(_, flew)| **flew).map(|(l, _)| (l.icao24, l.name.clone())));
-    let t_cpa: Vec<f64> = used.iter().zip(&flown).map(|(e, f)| f.as_ref().map_or(e.fit.best.t_cpa_arrive, |f| f.t_closest_s)).collect();
-    rep.aircraft = matched(best, &t_cpa, &tracks, &|icao| regs.get(&icao).cloned());
-    rep.clock = Some(Clock { start_unix: best.clock, start_utc: fmt_utc(best.clock), offset_from_given_s: best.clock - prior.nominal });
+    let details = |hit: &Hit, c: &Candidate, flown: &[Option<super::flown::Flown>]| {
+        let tracks = &tracks[hit.window];
+        let icaos: Vec<u32> = tracks.iter().filter(|t| c.track_ids.contains(&t.id)).map(|t| t.icao24).collect();
+        let mut regs = registrations(&cache.typedb(), &icaos);
+        regs.extend(logs.iter().zip(&flew).filter(|(_, flew)| **flew).map(|(l, _)| (l.icao24, l.name.clone())));
+        let t_cpa: Vec<f64> = hit.used.iter().zip(flown).map(|(e, f)| f.as_ref().map_or(e.fit.best.t_cpa_arrive, |f| f.t_closest_s)).collect();
+        let nominal = plan.windows[hit.window].nominal;
+        let clock = Clock { start_unix: c.clock, start_utc: fmt_utc(c.clock), offset_from_given_s: c.clock - nominal };
+        (matched(c, &t_cpa, tracks, &|icao| regs.get(&icao).cloned()), clock)
+    };
+    let (aircraft, clock) = details(hit, best, &flown);
+    (rep.aircraft, rep.clock) = (aircraft, Some(clock));
     let explained = |i: &(usize, &search::score::EventScore)| best.track_ids[i.0] != UNEXPLAINED_ID;
     let weakest = best.events.iter().enumerate().filter(explained).min_by(|a, b| a.1.z.total_cmp(&b.1.z));
     match weakest {
@@ -221,30 +315,54 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
                 req.engine.min_event()
             ));
         }
-        _ if nationwide && nationwide::independent_passes(&used, &best.events.iter().enumerate().filter(explained).map(|(i, _)| i).collect::<Vec<_>>()) < 2 => {
+        _ if nationwide && nationwide::independent_passes(used, &best.events.iter().enumerate().filter(explained).map(|(i, _)| i).collect::<Vec<_>>()) < 2 => {
             rep.doubt(
                 Code::SinglePass,
                 "without --near only an answer matched by two or more separate passes is trusted, and here one pass (or two at the same moment) matched. Say roughly where it was recorded to confirm it.",
             );
         }
+        _ if rival.is_some_and(|m| m < req.engine.rival_margin(best.score)) => {
+            rep.doubt(Code::OtherTime, "a flight at another of the times searched fits these passes nearly as well as the best one, so there is no telling which of them was heard.");
+        }
         _ => rep.status = Status::Found,
     }
     if rep.status == Status::Found {
-        let shifts = decoy::shifts(&prior, rep.duration_s, window, &|w| flights.covers(w), decoy::REGIONAL_SHIFTS);
         ui.step("decoys", 0.7, "Checking the match beats chance: same search against flights from other times...");
-        let mut watch = Watch::new(ui, "decoys", "Checking other times", (0.7, 0.97), decoy::REGIONAL);
+        let mut watch = Watch::new(ui, "decoys", "Checking other times", (0.7, 0.97), decoy::REGIONAL * plan.windows.len());
+        // One round repeats the whole search, so that searching more start times also gives chance more tries.
         let mut search_decoy = |d: f64| -> Result<Outcome> {
-            let mut decoy_tracks = load_tracks(&flights, &area, (window.0 + d, window.1 + d), ui)?;
-            merge(&mut decoy_tracks, &logs, (window.0 + d, window.1 + d));
-            if (decoy_tracks.len() as f64) < decoy::MIN_TRAFFIC * tracks.len() as f64 {
-                watch.skip();
+            let moved: Vec<StartPrior> = (0..plan.windows.len()).map(|i| plan.moved(i, d)).collect();
+            let decoys = moved
+                .iter()
+                .map(|w| {
+                    let mut t = load_tracks(&flights, &area, plan.load(w), ui)?;
+                    merge(&mut t, &logs, plan.load(w));
+                    Ok(t)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            if (decoys.iter().map(Vec::len).sum::<usize>() as f64) < decoy::MIN_TRAFFIC * rep.tracks_considered as f64 {
+                moved.iter().for_each(|_| watch.skip());
                 return Ok(Outcome::Skipped);
             }
-            let mut pd = p.clone();
-            pd.assoc.t_start_prior = (prior.lo + d, prior.hi + d);
-            let (r, _) = search(&decoy_tracks, &pd, &mut watch)?;
-            watch.round += 1;
-            Ok(Outcome::Searched(r.ranked.first().map(|c| c.score)))
+            let mut top: Option<f64> = None;
+            for (w, tracks) in moved.iter().zip(&decoys) {
+                if ui.stopped() {
+                    bail!(Stopped);
+                }
+                // One window alone is searched even over empty skies, as it always was.
+                if !(many && tracks.is_empty()) {
+                    let mut pd = hit.params.clone();
+                    pd.assoc.t_start_prior = (w.lo, w.hi);
+                    let (r, _) = search(tracks, &pd, &mut watch)?;
+                    top = top.into_iter().chain(r.ranked.first().map(|c| c.score)).reduce(f64::max);
+                }
+                watch.round += 1;
+                // Beaten once is beaten; the rest of the round can't change that.
+                if top.is_some_and(|s| s >= best.score) {
+                    break;
+                }
+            }
+            Ok(Outcome::Searched(top))
         };
         rep.decoy = decoy::check(best.score, &shifts, decoy::REGIONAL, true, &mut search_decoy)?;
         rep.confidence = sure(rep.decoy.as_ref());
@@ -253,16 +371,50 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     rep.claim = claimed.map(|c| claim::judge(rep, calibrated.as_ref().map(|x| &x.1), c));
 
     let dir = req.out.clone().unwrap_or_else(|| default_out(req));
+    results::clear_possible(&dir);
+    let rankings: Vec<&[Candidate]> = hits.iter().map(|h| h.res.ranked.as_slice()).collect();
+    let picked = possible::pick(&rankings, req.engine);
+    // A single match is what the report itself is about, unless the day is what was looked for.
+    let picked = if picked.len() > 1 || (many && rep.status != Status::Found) { picked } else { Vec::new() };
+    for (rank, (h, i)) in (1..).zip(picked) {
+        let (hit, c) = (&hits[h], &hits[h].res.ranked[i]);
+        let flown = flown_of(hit, c);
+        let (aircraft, clock) = details(hit, c, &flown);
+        // Only its own spots, so that its map shows where this flight would put the microphone.
+        let own: Vec<Candidate> = hit.res.ranked.iter().filter(|x| x.track_ids == c.track_ids).cloned().collect();
+        let mut one = Report::new(&req.audio.display().to_string());
+        one.reasons = vec![report::Reason { code: Code::Possible, message: "one of several flights that fit; not confirmed.".into() }];
+        one.rejected = Some(Rejected { lat: c.lat_deg, lon: c.lon_deg, score: c.score });
+        (one.duration_s, one.engine, one.area, one.terrain) = (rep.duration_s, rep.engine, rep.area.clone(), rep.terrain.clone());
+        (one.events_found, one.events_used, one.tracks_considered) = (rep.events_found, hit.used.len(), tracks[hit.window].len());
+        one.air = describe_used(&hit.air, c, &tracks[hit.window], dem.as_ref());
+        one.alternatives = alternatives(&own, req.engine.window()).0;
+        (one.aircraft, one.clock) = (aircraft.clone(), Some(clock.clone()));
+        let inp = ResultInput {
+            report: &one,
+            ranked: &own,
+            coarse_step_m: hit.params.coarse_step_m,
+            events: &hit.used,
+            flown: &flown,
+            tracks: &tracks[hit.window],
+            window: (c.clock - 600.0, c.clock + rep.duration_s + 600.0),
+            spec: None,
+            dem: dem.as_ref(),
+            region: None,
+        };
+        results::write_map(&results::possible_dir(&dir, rank), &inp)?;
+        rep.possible.push(Possible { rank, lat: c.lat_deg, lon: c.lon_deg, score: c.score, score_gap: best.score - c.score, clock, aircraft });
+    }
     rep.files = results::paths(&dir).iter().map(|p| p.display().to_string()).collect();
     rep.runtime_s = started.elapsed().as_secs_f64();
     let clock_window = (best.clock - 600.0, best.clock + rep.duration_s + 600.0);
     let inp = ResultInput {
         report: rep,
         ranked: &res.ranked,
-        coarse_step_m: p.coarse_step_m,
-        events: &used,
+        coarse_step_m: hit.params.coarse_step_m,
+        events: used,
         flown: &flown,
-        tracks: &tracks,
+        tracks: &tracks[hit.window],
         window: clock_window,
         spec: Some(&spec),
         dem: dem.as_ref(),
@@ -308,6 +460,10 @@ fn judge(rep: &mut Report, nationwide: bool) {
     rep.checks.extend(check);
     match verdict {
         Verdict::Pass if !close => {}
+        Verdict::Unchecked if rep.days.as_ref().is_some_and(|d| !d.checkable) => rep.doubt(
+            Code::Unchecked,
+            "so much of the day was searched that no other times are left to compare with, so the match may be chance.",
+        ),
         Verdict::Unchecked if !close => rep.doubt(
             Code::Unchecked,
             format!("only {n} searches against flights from other times could be made, too few to rule out a chance match."),
@@ -334,7 +490,7 @@ fn default_out(req: &LocateRequest) -> PathBuf {
     PathBuf::from("dopplerprint-results").join(stem)
 }
 
-fn load_tracks(from: &Flights, a: &Area, window: (f64, f64), ui: &dyn Ui) -> Result<Vec<Track>> {
+fn load_tracks(from: &Fleet, a: &Area, window: (f64, f64), ui: &dyn Ui) -> Result<Vec<Track>> {
     let q = TrackQuery {
         t_start: window.0,
         t_end: window.1,
@@ -357,8 +513,9 @@ fn search_region(a: &Area) -> Region {
 }
 
 /// What would make a long search shorter.
-fn shorter(prior: &StartPrior, area: &Area) -> String {
+fn shorter(prior: &StartPrior, area: &Area, many: bool) -> String {
     match () {
+        () if many => "Fewer days, or a narrower time of day, make this faster.".into(),
         () if prior.hi - prior.lo > 240.0 => "The start time is only known loosely; giving it to within a minute or two makes this much faster.".into(),
         () if area.radius_km > 8.0 => "A smaller search radius makes this faster.".into(),
         () => "A shorter part of the recording around one flyby makes this faster.".into(),

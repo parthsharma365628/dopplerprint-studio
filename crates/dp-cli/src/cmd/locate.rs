@@ -35,6 +35,13 @@ pub struct Args {
     /// Start-time uncertainty, e.g. 90s or 10m (overrides "±..." in --start).
     #[arg(long, value_name = "DUR")]
     pub start_tolerance: Option<String>,
+    /// Days to search, from --start on, when the date isn't known (up to 31). Each day is searched at the time of --start
+    /// give or take --start-tolerance; 12h searches the whole day. Much slower, and more days mean more chance matches.
+    #[arg(long, value_name = "N", default_value_t = 1)]
+    pub days: u32,
+    /// Say what the search would download and how long it might take, and stop.
+    #[arg(long)]
+    pub estimate: bool,
     /// Result directory [default: ./dopplerprint-results/<name>].
     #[arg(long, value_name = "DIR")]
     pub out: Option<PathBuf>,
@@ -69,6 +76,9 @@ pub struct Args {
     /// Notch mains hum at this frequency (50 or 60) and its harmonics.
     #[arg(long, value_name = "HZ", help_heading = "Advanced")]
     pub mains: Option<f64>,
+    /// Where the standard engine scores: auto (an NVIDIA GPU if there is one), cpu, or cuda (fails without a GPU).
+    #[arg(long, value_name = "WHERE", help_heading = "Advanced")]
+    pub backend: Option<dp_core::search::Backend>,
     /// Experiment TOML overriding search defaults (see experiments/).
     #[arg(long, value_name = "FILE", help_heading = "Advanced")]
     pub config: Option<PathBuf>,
@@ -82,6 +92,8 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
         audio: a.audio,
         start: a.start,
         start_tolerance: a.start_tolerance,
+        days: a.days,
+        backend: a.backend,
         near: a.near,
         radius_km: a.radius,
         flights: a.flights,
@@ -102,6 +114,11 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
         ..LocateRequest::default()
     };
     let ui = ConsoleUi::new(true, a.quiet || a.json);
+    if a.estimate {
+        let e = app::estimate(&req, &ui)?;
+        println!("{}", if a.json { serde_json::to_string_pretty(&e)? } else { app::text::estimate(&e) });
+        return Ok(0);
+    }
     let report = app::locate(&req, &ui);
     ui.close();
     let report = report?;

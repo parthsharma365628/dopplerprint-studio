@@ -106,6 +106,9 @@ pub struct SearchResult {
     /// Wall time per stage; not serialised, so ranking dumps stay comparable across runs.
     #[serde(skip)]
     pub timing: SearchTiming,
+    /// Where the sweep ran (`Scorer::device`); not serialised either.
+    #[serde(skip)]
+    pub device: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -164,7 +167,7 @@ pub fn search_watched(inp: &SearchInput<'_>, p: &SearchParams, seen: &mut dyn Fn
         if step / 2 < p.min_step_m || next.is_empty() {
             all.sort_by(|a, b| b.score.total_cmp(&a.score));
             let null_score = p.assoc.null_score(inp.events.len());
-            return Some(SearchResult { ranked: all, cells_scored: cells, hypotheses_scored: hyps, null_score, timing });
+            return Some(SearchResult { ranked: all, cells_scored: cells, hypotheses_scored: hyps, null_score, timing, device: inp.scorer.device() });
         }
         level = next;
         finer = finer.saturating_sub(1);

@@ -138,6 +138,37 @@ pub struct Wanted<'a> {
     pub others: &'a [(f64, f64)],
 }
 
+/// Bytes still to be downloaded for one date, and what stays on the disk of them.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Need {
+    pub download: u64,
+    pub kept: u64,
+}
+
+/// A whole day: the archive, and the store made of it.
+const DAY_NEED: Need = Need { download: 3_500_000_000, kept: 1_600_000_000 };
+/// Kept of one area and date. Rural areas took under 20 MB.
+const AREA_KEPT: u64 = 100_000_000;
+
+/// About what `ensure` would download for `w`, by date.
+pub(super) fn need(cache: &Cache, w: &Wanted) -> Vec<(String, Need)> {
+    let dates = dates_between(w.window.0, w.window.1);
+    let missing = dates.iter().filter(|d| !cache.has_day(d));
+    let near = w.near.filter(|_| w.source != Source::Day);
+    let Some(b) = near else { return missing.map(|d| (d.clone(), DAY_NEED)).collect() };
+    // Days in the cache are used only when every date of the window is there.
+    if missing.count() == 0 {
+        return Vec::new();
+    }
+    let mut spans = vec![w.window];
+    spans.extend(w.others.iter().filter(|w| dates_between(w.0, w.1).iter().all(|d| dates.contains(d))));
+    let of = |d: &String| {
+        let lacks = Pool::open(cache, d).lacks(b, &spans, d);
+        (!lacks.is_empty()).then(|| (d.clone(), Need { download: roughly(&lacks, d), kept: AREA_KEPT }))
+    };
+    dates.iter().filter_map(of).collect()
+}
+
 pub fn ensure(cache: &Cache, w: &Wanted, o: &FetchOptions, ui: &dyn Ui) -> Result<Flights> {
     let Wanted { source, near, max_alt_m, window, others } = *w;
     let dates = dates_between(window.0, window.1);
@@ -252,7 +283,7 @@ fn day0(date: &str) -> f64 {
     crate::adsb::manifest::parse_utc(date).unwrap_or(0.0)
 }
 
-fn clip(w: (f64, f64), date: &str) -> (f64, f64) {
+pub(super) fn clip(w: (f64, f64), date: &str) -> (f64, f64) {
     let d = day0(date);
     (w.0.max(d), w.1.min(d + 86_400.0))
 }

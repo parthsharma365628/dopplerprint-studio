@@ -83,6 +83,10 @@ pub enum Code {
     SinglePass,
     /// Flights from other times fit as well.
     ChanceMatch,
+    /// Flights at another of the times searched fit nearly as well.
+    OtherTime,
+    /// One of several possible matches, shown on its own.
+    Possible,
     /// Too little ADS-B from other times to tell a match from chance.
     Unchecked,
 }
@@ -129,6 +133,17 @@ pub struct Report {
     /// Aircraft added from the user's own flight logs, by name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub flight_logs: Vec<String>,
+    /// What was searched, when that was more than one start window.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub days: Option<super::days::Days>,
+    /// Flights that fit about equally well, best first, each with result files of its own. None of them is an answer:
+    /// only `status` says whether the first is trusted. Empty when nothing else came close.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub possible: Vec<super::possible::Possible>,
+    /// Where the search ran ("cpu" or "cuda (<name>)") and how long planning and scoring took.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub device: String,
+    pub timing: crate::search::pipeline::SearchTiming,
     /// The search that ran; scores and `z` are in its own units.
     pub engine: Engine,
 }
@@ -164,6 +179,10 @@ impl Report {
             decoy: None,
             flights: None,
             flight_logs: Vec::new(),
+            days: None,
+            possible: Vec::new(),
+            device: String::new(),
+            timing: Default::default(),
             engine: Engine::Standard,
         }
     }

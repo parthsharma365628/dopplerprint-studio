@@ -325,3 +325,71 @@ fn searches_flights_fetched_for_one_area() {
     let flights = rep.flights.as_ref().unwrap();
     assert_eq!((flights.source, flights.downloaded), (app::flights::Source::Area, 0));
 }
+
+/// The date is off by days: the search tries each one, leaves out those without flights, and finds the right one.
+#[test]
+fn finds_the_day_when_only_the_time_of_day_is_known() {
+    let fx = Fixture::build();
+    let out = fx.tmp.path().join("days");
+    let run = |days: u32, tolerance: &str| {
+        let req = LocateRequest {
+            audio: fx.audio.clone(),
+            // Two days early.
+            start: Some(local_edt(fx.start + 20.0 - 2.0 * 86_400.0)),
+            start_tolerance: Some(tolerance.into()),
+            days,
+            near: Some(fx.near()),
+            cache: Some(fx.cache.clone()),
+            config: Some(fx.config.clone()),
+            out: Some(out.clone()),
+            offline: true,
+            ..LocateRequest::default()
+        };
+        app::locate(&req, &QuietUi).unwrap()
+    };
+    assert_eq!(run(1, "60s").status, Status::NeedsInput, "no flights for the wrong day");
+    let rep = run(4, "60s");
+    eprintln!("{}", app::text::render(&rep));
+    let days = rep.days.as_ref().unwrap();
+    assert_eq!((days.windows, days.skipped.len()), (1, 3));
+    let clock = rep.clock.as_ref().unwrap();
+    assert!((clock.start_unix - fx.start).abs() < 3.0 && (clock.offset_from_given_s + 20.0).abs() < 3.0, "{clock:?}");
+    let at = rep.location.as_ref().map(|l| (l.lat, l.lon)).or(rep.rejected.map(|l| (l.lat, l.lon))).unwrap();
+    assert!(distance_m(at.0, at.1, fx.obs.0, fx.obs.1) < 400.0);
+    assert_eq!(rep.aircraft[0].icao24, "a03a42");
+}
+
+/// Every hour of a day: the right flight comes first, but nothing is left to compare with, so it stays a possible match.
+#[test]
+fn a_whole_day_gives_possible_matches_and_no_answer() {
+    let fx = Fixture::build();
+    let out = fx.tmp.path().join("day");
+    let req = LocateRequest {
+        audio: fx.audio.clone(),
+        start: Some("2026-09-08T12:00Z".into()),
+        start_tolerance: Some("12h".into()),
+        near: Some(fx.near()),
+        cache: Some(fx.cache.clone()),
+        config: Some(fx.config.clone()),
+        out: Some(out.clone()),
+        offline: true,
+        ..LocateRequest::default()
+    };
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    eprintln!("{}locate took {:.1} s", app::text::render(&rep), rep.runtime_s);
+    assert_eq!((rep.status, rep.reasons[0].code), (Status::Inconclusive, app::report::Code::Unchecked), "{:?}", rep.message);
+    assert!(rep.location.is_none() && !rep.days.as_ref().unwrap().checkable);
+    assert_eq!(rep.days.as_ref().unwrap().windows, 22, "the first and last hour need the dates around it");
+    let p = &rep.possible[0];
+    assert!((p.clock.start_unix - fx.start).abs() < 3.0 && p.aircraft[0].icao24 == "a03a42", "{p:?}");
+    assert!(distance_m(p.lat, p.lon, fx.obs.0, fx.obs.1) < 400.0);
+    for p in &rep.possible {
+        let json: serde_json::Value = serde_json::from_slice(&std::fs::read(out.join(format!("possible-{}/result.json", p.rank))).unwrap()).unwrap();
+        assert_eq!((json["status"].as_str(), json["location"].is_null()), (Some("inconclusive"), true), "a possible match is never an answer");
+        assert!(out.join(format!("possible-{}/result.geojson", p.rank)).is_file());
+    }
+    // What an earlier search left is gone once there is nothing like it.
+    let again = LocateRequest { start: Some(local_edt(fx.start + 20.0)), start_tolerance: None, ..req };
+    let rep = app::locate(&again, &QuietUi).unwrap();
+    assert!(rep.possible.is_empty() && rep.days.is_none() && !out.join("possible-1").exists());
+}

@@ -56,6 +56,30 @@ pub fn write(dir: &Path, inp: &ResultInput<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Where the files of one of `Report::possible` go.
+pub fn possible_dir(dir: &Path, rank: usize) -> PathBuf {
+    dir.join(format!("possible-{rank}"))
+}
+
+/// Removes what an earlier search into the same folder left of these.
+pub fn clear_possible(dir: &Path) {
+    for d in (1..=super::possible::MAX).map(|r| possible_dir(dir, r)) {
+        for f in [FILES[1], FILES[3]] {
+            let _ = std::fs::remove_file(d.join(f));
+        }
+        // Left alone when something else is in it.
+        let _ = std::fs::remove_dir(d);
+    }
+}
+
+/// Only what the map needs: result.geojson and result.json.
+pub fn write_map(dir: &Path, inp: &ResultInput<'_>) -> Result<()> {
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    geojson::write(&dir.join(FILES[1]), &results(inp))?;
+    std::fs::write(dir.join(FILES[3]), serde_json::to_vec_pretty(inp.report)?)?;
+    Ok(())
+}
+
 pub fn results(inp: &ResultInput<'_>) -> Results {
     let rep = inp.report;
     let cells = inp
@@ -120,7 +144,7 @@ pub fn results(inp: &ResultInput<'_>) -> Results {
             audio: name,
             date_utc: rep.clock.as_ref().map(|c| c.start_utc.clone()).unwrap_or_default(),
             version: env!("CARGO_PKG_VERSION").into(),
-            ground_h_ell_m: rep.location.as_ref().map(|l| ground(inp.dem, l.lat, l.lon)),
+            ground_h_ell_m: rep.location.as_ref().map(|l| (l.lat, l.lon)).or(rep.rejected.map(|l| (l.lat, l.lon))).map(|l| ground(inp.dem, l.0, l.1)),
             note,
         },
         cells,

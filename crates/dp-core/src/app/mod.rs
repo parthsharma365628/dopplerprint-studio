@@ -3,6 +3,7 @@
 
 pub mod cache;
 pub mod claim;
+pub mod days;
 pub mod decoy;
 pub mod engine;
 pub mod fetch;
@@ -13,8 +14,10 @@ pub mod geocode;
 pub mod http;
 mod inputs;
 pub mod live;
+mod many;
 mod nationwide;
 pub mod place;
+pub mod possible;
 pub mod posterior;
 pub mod report;
 pub mod results;
@@ -29,6 +32,7 @@ pub mod when;
 use std::path::PathBuf;
 
 pub use inputs::missing_fields;
+pub use many::{Estimate, estimate};
 pub use report::{Report, Status};
 pub use run::own_log;
 pub use ui::{ConsoleUi, QuietUi, Ui, size_text};
@@ -51,6 +55,8 @@ pub struct LocateRequest {
     pub start: Option<String>,
     /// Overrides the tolerance in `start` (default ±2 min).
     pub start_tolerance: Option<String>,
+    /// Days searched, from `start` on, each at the same time of day; for a recording whose date isn't known.
+    pub days: u32,
     /// "lat,lon", "lat,lon,radius_km", "west,south,east,north" or a place name.
     pub near: Option<String>,
     pub radius_km: Option<f64>,
@@ -59,6 +65,8 @@ pub struct LocateRequest {
     /// Where someone says it was recorded, written as `near`: the report then says whether the recording fits that.
     pub claim: Option<String>,
     pub engine: engine::Engine,
+    /// Where the standard engine's sweep runs; overrides the config.
+    pub backend: Option<crate::search::Backend>,
     /// The user's own logs of aircraft, searched along with the public flights (`adsb::flightlog`).
     pub flight_logs: Vec<PathBuf>,
     pub cache: Option<PathBuf>,
@@ -90,11 +98,13 @@ impl Default for LocateRequest {
             audio: PathBuf::new(),
             start: None,
             start_tolerance: None,
+            days: 1,
             near: None,
             radius_km: None,
             flights: flights::Source::Auto,
             claim: None,
             engine: Default::default(),
+            backend: None,
             flight_logs: Vec::new(),
             cache: None,
             out: None,
