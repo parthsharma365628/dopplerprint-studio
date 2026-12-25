@@ -1573,9 +1573,15 @@ seen_pos > 0 because in_s = -age.
   `a_pool_with_files_missing_is_not_trusted`, with fixes of nulls, off the Earth and without a height.
 
 ### BUG-20261225-W1 (P1) — On Windows every search among nearby flights stopped with "Access is denied"
-- Status: IN PROGRESS (Claude, flight data)
+- Status: RESOLVED (commit `5af75ec`, PR #39)
 - Found: 2026-12-25 11:03 IST, by the owner, in the Windows app
 - Where: `crates/dp-core/src/app/flights.rs` (`hold`)
 - Wrong result: "Locking ...\data\adsb/area\lock: Access is denied. (os error 5)". Windows locks only a file that is open
   for reading or writing, and the lock file was opened for appending alone. Linux allows it, and CI ran only there. The
   page then advised checking the time zone.
+- 2026-12-25 11:30 IST (Claude, flight data): the lock file is opened for reading too. With Windows added to CI and nothing
+  else changed (`58f7f8c`), `a_change_to_the_area_store_waits_for_searches_reading_it` failed there with this same error;
+  after the fix all 328 tests pass on Windows. The packaged app, on Windows, found the bundled example twice, with the
+  download and from the cache; the Windows app workflow now does this before it publishes. No other file is locked. Renames
+  and removals wait while another program holds the file (`files.rs`). A search that broke off gets advice about files or the
+  connection (web check "A search that broke off gives advice about that").
