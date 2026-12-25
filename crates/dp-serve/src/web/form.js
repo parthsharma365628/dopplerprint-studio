@@ -3,23 +3,14 @@ import { h, $ } from "./dom.js";
 import { fillZones, fromIso, utcText } from "./when.js";
 import { covered } from "./map.js";
 import { metresText } from "./explain.js";
+import { placed } from "./place.js";
 import { recorder } from "./record.js";
 import { sendLog } from "./api.js";
 import { coming } from "./coming.js";
 import { Scope, ANY_TIME } from "./scope.js";
 
 const size = (b) => (b >= 999.95e6 ? `${(b / 1e9).toFixed(1)} GB` : b > 999e3 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
-const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
 
-/** A place given in numbers as `{at: [lng, lat], km}`: lat,lon or lat,lon,radius or west,south,east,north. Null for a name or for numbers that make no place. */
-function placed(text) {
-  const n = (text || "").split(",").map((x) => (x.trim() ? Number(x) : NaN));
-  if (n.length < 2 || n.length > 4 || !n.every(Number.isFinite)) return null;
-  if (n.length < 4) return Math.abs(n[0]) <= 90 && Math.abs(n[1]) <= 180 ? { at: [n[1], n[0]], km: n[2] ?? null } : null;
-  const [w, s, e, north] = n, lat = (s + north) / 2;
-  if (w >= e || s >= north || Math.max(-w, e) > 180 || Math.max(-s, north) > 90) return null;
-  return { at: [(w + e) / 2, lat], km: Math.hypot((north - s) * 111, (e - w) * 111 * Math.cos(lat * Math.PI / 180)) / 2 };
-}
 /** The circle a search covers, `{center, km}`, by the engine's rules (`area` and `around` in dp-core). Null for a name, or when the engine will turn the place down. */
 export function searched({ near, claim, radius_km }) {
   const p = placed(near || claim);
@@ -95,7 +86,7 @@ export class LocateForm extends EventTarget {
     const num = (v) => (v === "" ? null : Number(v)), tol = num($("tol").value), near = $("near").value.trim() || null, claim = $("claim").value.trim() || null;
     return { start: this.scope.start($("start").value, $("tz").value, tol), tolerance_s: tol, ...this.scope.fields(), near, ...(claim ? { claim } : {}), radius_km: num($("radius").value), flights: ((near || claim) && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
   }
-  center() { const m = COORDS.exec($("near").value); return m ? [+m[2], +m[1]] : null; }
+  center() { return placed($("near").value)?.at || null; }
   setCenter([lng, lat]) { $("near").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; this.hints(); this.area(); }
   area() { this.dispatchEvent(new CustomEvent("area", { detail: searched(this.values()) || { center: null, km: 10 } })); }
 

@@ -682,9 +682,11 @@ const CHECKS = {
   async "The map shows the circle that will be searched, for every way of writing a place"(b, base) {
     const p = await open(b, base); await go(p, base, "new");
     const got = await p.evaluate(async () => { const { searched } = await import("./form.js"); return [{ near: "40, -83" }, { near: "40,-83,3" }, { near: "40,-83,3", radius_km: 5 }, { near: "-83.1,40,-82.9,40.2" }, { claim: "40,-83,3" }, { claim: "40,-83,20" }, { near: "Marion, OH", claim: "40,-83" }, { near: "40," }, {},
-      { claim: "40,-83,60" }, { claim: "-85,39,-81,42" }, { near: "40,-83,60" }, { near: "40,-83,-5" }, { claim: "40,-83,-5", radius_km: 5 }, { claim: "40,-83,700" }, { near: "140,-83" }, { near: "-82,40,-83,41" }, { near: "48.85,2.35" }, { near: "40,-83,60", radius_km: 25 }].map((f) => { const s = searched(f); return s && [...s.center.map((x) => +x.toFixed(2)), Math.round(s.km)]; }); });
+      { claim: "40,-83,60" }, { claim: "-85,39,-81,42" }, { near: "40,-83,60" }, { near: "40,-83,-5" }, { claim: "40,-83,-5", radius_km: 5 }, { claim: "40,-83,700" }, { near: "140,-83" }, { near: "-82,40,-83,41" }, { near: "48.85,2.35" }, { near: "40,-83,60", radius_km: 25 },
+      { near: "40.4 -83.2" }, { near: "40.4° N, 83.2° W" }, { claim: "40°24'N 83°12'0\"W" }, { near: "N 40 24.0 W 83 12.0" }, { claim: "83.2w 40.4n" }, { near: "0x28,-83" }, { near: "40,-83,0x5" }, { near: "40.4N -83.2E" }, { near: "Newark" }, { near: "40.4 N" }].map((f) => { const s = searched(f); return s && [...s.center.map((x) => +x.toFixed(2)), Math.round(s.km)]; }); });
     assert.deepEqual(got, [[-83, 40, 10], [-83, 40, 3], [-83, 40, 5], [-83, 40.1, 14], [-83, 40, 10], [-83, 40, 20], null, null, null,
-      [-83, 40, 50], [-83, 40.5, 50], null, null, null, null, null, null, null, [-83, 40, 25]], "no circle where the engine turns the place down");
+      [-83, 40, 50], [-83, 40.5, 50], null, null, null, null, null, null, null, [-83, 40, 25],
+      ...Array(5).fill([-83.2, 40.4, 10]), null, null, null, null, null], "no circle where the engine turns the place down");
     await p.click("#f-claim summary");
     for (const [claim, hint] of [["40,-83,30", /the 30 km around/], ["Marion, OH", /the 10 km around/], ["48.85,2.35", /outside the covered area/]]) { await p.fill("#claim", claim); assert.match(await p.textContent("#near-hint"), hint); }
     assert.deepEqual(p.problems, []);
