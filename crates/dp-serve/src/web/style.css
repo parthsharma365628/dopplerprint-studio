@@ -206,7 +206,7 @@ body[data-view=trace] :is(.spectrum, #zoom, #tools, #cams, #hud, #callout, #dock
 .close { align-self: flex-start; }
 .toy { background: var(--wash); display: grid; grid-template-columns: 250px 1fr; gap: 20px; padding: 20px; margin-block: 8px; align-items: center; }
 .toy-controls { display: grid; gap: 18px; } .toy label span { display: flex; justify-content: space-between; } .toy output { font-weight: 600; }
-.toy svg { width: 100%; } .toy text { fill: var(--ink); font: 500 15px Barlow, sans-serif; }
+.toy svg { width: 100%; overflow: visible; } .toy text { fill: var(--ink); font: 500 15px Barlow, sans-serif; }
 .grid { stroke: var(--line); } .now { stroke: var(--muted); stroke-dasharray: 4 4; } .curve { fill: none; stroke: var(--magenta); stroke-width: 4; stroke-linejoin: round; }
 .sheet ol { padding-left: 22px; display: grid; gap: 10px; } .sheet ol span { display: block; } .wide { grid-template-columns: 210px 1fr; font-size: 16px; gap: 10px 20px; } .wide dt { color: var(--ink); font-weight: 600; }
 

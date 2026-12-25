@@ -34,6 +34,10 @@ $trace = Invoke-RestMethod "$url/api/jobs/$($job.id)/trace" -Method Post -Conten
 if (-not $trace.passes) { throw "no curve was found in the example" }
 if (-not (Test-Path (Join-Path $App "data\jobs"))) { throw "data is not kept beside the app" }
 
+# The page itself, in the browser that comes with Windows.
+node "$PSScriptRoot\page.js" "$url/#job-$($job.id)" "one-pass.mp3" "$env:RUNNER_TEMP\page.png"
+if ($LASTEXITCODE) { throw "the page did not load" }
+
 # Starting it again must reuse the running copy.
 $second = "$env:RUNNER_TEMP\second.log"
 $p = Start-App $second
