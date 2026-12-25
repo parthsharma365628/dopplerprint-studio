@@ -551,8 +551,8 @@ const CHECKS = {
   },
 
   async "FEAT-20261225-02 a plane about to pass is announced, and looking stops when told"(b, base) {
-    let asked = 0, reply = { area: { label: "Marion, OH" }, planes: [{ icao24: "a", name: "N1<b>", type_code: "C172", engine: "piston", in_s: 78, distance_m: 800, altitude_m: 600 }, { icao24: "b", name: null, type_code: null, engine: "helicopter", in_s: 250, distance_m: 2000, altitude_m: 300 }] };
-    const p = await open(b, base, { "POST /api/overhead": () => { asked++; return reply; } });
+    let last, asked = 0, reply = { area: { label: "Marion, OH" }, planes: [{ icao24: "a", name: "N1<b>", type_code: "C172", engine: "piston", in_s: 78, distance_m: 800, altitude_m: 600 }, { icao24: "b", name: null, type_code: null, engine: "helicopter", in_s: 250, distance_m: 2000, altitude_m: 300 }] };
+    const p = await open(b, base, { "POST /api/overhead": (q) => { asked++; last = q.postDataJSON(); return reply; } });
     await go(p, base, "new"); await p.click("#coming"); assert.match(await p.textContent("#coming-note"), /where you are first/); assert.equal(asked, 0, "asked without a place");
     await p.fill("#near", "40.58, -83.13"); await p.click("#coming"); await p.waitForFunction(() => document.querySelectorAll("#coming-list li").length === 2);
     const [a, c] = await p.$$eval("#coming-list li", (x) => x.map((y) => y.textContent));
@@ -560,8 +560,9 @@ const CHECKS = {
     await p.waitForFunction(() => /^Record now/.test(document.querySelector("#coming-list li").textContent), null, { timeout: 8000 });
     reply = { status: 422, contentType: "application/json", body: '{"error":"asking adsb.lol which planes are flying now: no answer"}' };
     await p.click("#coming"); assert.equal(await p.$$eval("#coming-list li", (x) => x.length), 0); assert.equal(asked, 1);
-    await p.click("#coming"); await p.waitForFunction(() => /no answer/.test(document.querySelector("#coming-note").textContent)); assert.equal(await p.textContent("#coming"), "Is a plane coming?");
-    reply = { area: { label: "Marion, OH" }, planes: [] }; await p.click("#coming-fi"); await p.waitForFunction(() => /Flights: adsb.fi/.test(document.querySelector("#coming-note").textContent)); assert.equal(await p.getAttribute("#coming-note a", "href"), "https://adsb.fi");
+    await p.click("#coming"); await p.waitForFunction(() => /no answer/.test(document.querySelector("#coming-note").textContent)); assert.match(await p.textContent("#coming-note"), /Trying again/); assert.equal(await p.textContent("#coming"), "Stop looking");
+    await p.fill("#near", "Marion"); reply = { status: 422, contentType: "application/json", body: '{"error":"asking adsb.fi which planes are flying now: no answer"}' }; await p.click("#coming-fi"); await p.waitForSelector("#coming-lol"); assert.deepEqual(last, { near: "Marion", ground_m: null, source: "adsb.fi" });
+    reply = { area: { label: "Marion, OH" }, planes: [] }; await p.click("#coming-lol"); await p.waitForFunction(() => /Flights: adsb.lol/.test(document.querySelector("#coming-note").textContent)); await p.click("#coming"); reply = { status: 422, contentType: "application/json", body: '{"error":"asking adsb.lol which planes are flying now: no answer"}' }; await p.click("#coming"); await p.waitForSelector("#coming-fi"); reply = { area: { label: "Marion, OH" }, planes: [] }; await p.click("#coming-fi"); await p.waitForFunction(() => /Flights: adsb.fi/.test(document.querySelector("#coming-note").textContent)); assert.equal(await p.getAttribute("#coming-note a", "href"), "https://adsb.fi");
     assert.deepEqual(p.problems, []);
   },
 
@@ -577,9 +578,11 @@ const CHECKS = {
     const sent = [], p = await open(b, base, { "POST /api/overhead": (q) => { sent.push(q.postDataJSON()); return { area: { label: "Denver", lat: 39.74, lon: -104.99 }, planes: [] }; } });
     // A tile that is 1600 m high everywhere: 32768 + 1600 = 134 * 256 + 64.
     const png = await p.evaluate(async () => { const c = new OffscreenCanvas(256, 256), g = c.getContext("2d"); g.fillStyle = "rgb(134,64,0)"; g.fillRect(0, 0, 256, 256); return [...new Uint8Array(await (await c.convertToBlob()).arrayBuffer())]; });
-    const tiles = []; await p.route("https://s3.amazonaws.com/**", (r) => { tiles.push(r.request().url()); return r.fulfill({ contentType: "image/png", headers: { "Access-Control-Allow-Origin": "*" }, body: Buffer.from(png) }); });
+    const tiles = []; let down = true; await p.route("https://s3.amazonaws.com/**", (r) => { tiles.push(r.request().url()); if (down && r.request().url().endsWith("/10/213/388.png")) { down = false; return r.abort(); } return r.fulfill({ contentType: "image/png", headers: { "Access-Control-Allow-Origin": "*" }, body: Buffer.from(png) }); });
     await go(p, base, "new"); await p.fill("#near", "Denver"); await p.click("#coming"); await p.waitForFunction(() => /Still looking/.test(document.querySelector("#coming-note").textContent));
-    assert.deepEqual(sent, [null, 1600].map((ground_m) => ({ near: "Denver", ground_m, source: "adsb.lol" }))); assert.ok(tiles.some((t) => t.endsWith("/10/213/388.png")), tiles.join()); assert.deepEqual(p.problems, []);
+    for (let i = 0; i < 90 && sent.length < 3; i++) await sleep(250); // the first tile was lost, so the height is asked for again
+   
+    assert.deepEqual(sent, [null, null, 1600].map((ground_m) => ({ near: "Denver", ground_m, source: "adsb.lol" }))); assert.ok(tiles.some((t) => t.endsWith("/10/213/388.png")), tiles.join()); assert.deepEqual(p.problems, []);
   },
 
   async "Older recordings can be loaded and searched"(b, base) {
