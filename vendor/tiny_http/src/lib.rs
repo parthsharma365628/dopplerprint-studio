@@ -175,11 +175,11 @@ pub struct ServerConfig {
     /// The addresses to try to listen to.
     pub addr: ConfigListenAddr,
 
-    /// If `Some`, then the server will use SSL to encode the communications.
+    /// Leave this `None`. This copy has no HTTPS, and the server refuses to start with `Some`.
     pub ssl: Option<SslConfig>,
 }
 
-/// Configuration of the server for SSL.
+/// Certificate and key for HTTPS in the original. This copy has no HTTPS and doesn't use them.
 #[derive(Debug, Clone)]
 pub struct SslConfig {
     /// Contains the public certificate to send to clients.
