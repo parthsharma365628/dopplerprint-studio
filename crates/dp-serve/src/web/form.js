@@ -144,6 +144,7 @@ export class LocateForm extends EventTarget {
     this.error("");
     if (!f) return;
     if (f.size > this.maxUpload) { this.error(`That file is ${size(f.size)} and the limit is ${size(this.maxUpload)}. A file this big can't be cut here. Cut out the part with aircraft in an audio editor, then choose that.`); return; }
+    this.scope.tight = false; // that was about another recording
     this.file = f; this.making(true); this.keep(null); this.offer(false); this.whole = false; $("spot-row").hidden = true; $("spot-on").checked = false; this.spot = null; this.show(f.name, size(f.size));
     this.saved(0);
     this.dispatchEvent(new CustomEvent("file", { detail: f }));
@@ -251,7 +252,7 @@ export class LocateForm extends EventTarget {
     if (this.cut && !this.values().start) { this.error("Give the start time of the whole recording to use only part of it."); $("start").focus(); return; }
     if (!this.values().start && (this.scope.days > 1 || this.values().tolerance_s === ANY_TIME)) { this.error("Give the first date it could have been."); $("start").focus(); return; }
     if (this.scope.unseen()) { this.error("Look at what this search takes, under “When did it start?”. Then press Locate again to start it."); this.scope.refresh(true); return; }
-    if (this.scope.blocked()) { this.error(this.scope.blocked()); $("disk").focus(); return; }
+    if (this.scope.blocked()) { this.error(this.scope.blocked()); (this.values().start ? $("disk") : $("start")).focus(); return; }
     const c = this.center();
     if (c && !covered(c)) { this.error("Pick a place inside the 48 connected US states."); $("near").focus(); return; }
     this.dispatchEvent(new CustomEvent("locate", { detail: { file: this.file, reuse: this.reuse, cut: this.cut, spot: this.file && this.spot, form: this.values() } }));
