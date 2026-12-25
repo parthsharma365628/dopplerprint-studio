@@ -12,7 +12,7 @@ use super::fetch::{FetchOptions, dates_between};
 use super::flights::{self, Flights, MAX_ALT_M, Wanted};
 use super::engine::Engine;
 use super::flown::{TURNED_DEG, flown};
-use super::inputs::{claimed, given_start, registrations, resolve_area, start_prior, terrain};
+use super::inputs::{around, claimed, given_start, registrations, resolve_area, start_prior, terrain};
 use super::nationwide;
 use super::place::Area;
 use super::posterior;
@@ -64,11 +64,15 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         None => Config::default(),
     };
     let given = given_start(req)?;
-    let near = (req.near.is_some() || req.claim.is_some()).then(|| resolve_area(req, &cache, ui)).transpose()?;
+    let mut near = req.near.is_some().then(|| resolve_area(req, &cache, ui)).transpose()?;
     rep.area = near.clone();
     let claimed = claimed(req, &cache, ui)?;
     // Said now for the ways out before a search; replaced once there is an answer to compare with.
     rep.claim = claimed.clone().map(|c| claim::judge(rep, None, c));
+    if let (None, Some(c)) = (&near, &claimed) {
+        near = Some(around(&c.place, req.radius_km)?);
+        rep.area = near.clone();
+    }
     let logs = req.flight_logs.iter().zip(0..).map(|(p, i)| own_log(p, i)).collect::<Result<Vec<_>>>()?;
     rep.flight_logs = logs.iter().map(|l| l.name.clone()).collect();
     if !logs.is_empty() && near.is_none() {

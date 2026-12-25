@@ -8,10 +8,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::Result;
 
 use super::cache::Cache;
-use super::claim;
+use super::claim::{self, Claimed};
 use super::filetime::{FileTime, recording_time};
 use super::geocode::geocode;
-use super::place::{Area, DEFAULT_RADIUS_KM, Near, area, missing_near, parse_near};
+use super::place::{Area, DEFAULT_RADIUS_KM, MAX_RADIUS_KM, Near, area, circle, missing_near, parse_near};
 use super::report::{Report, Status};
 use super::ui::Ui;
 use super::when::{DEFAULT_TOLERANCE_S, ParsedStart, StartPrior, fmt_utc, missing_start, parse_start, parse_tolerance};
@@ -62,12 +62,13 @@ pub fn missing_fields(req: &LocateRequest, rep: &Report) -> Vec<&'static str> {
     // Without --near the whole country is searched; it asks for --near only when that is ambiguous.
     let near_bad = match req.near.as_deref() {
         Some(s) => parse_near(s).is_err() || (!start_bad && rep.area.is_none()),
-        None if req.claim.is_some() => false,
+        // The claimed place stands in for it, if it can be searched.
+        None if req.claim.is_some() => rep.claim.is_some() && rep.area.is_none(),
         None => start_bad || rep.message.as_deref().is_some_and(|m| m.starts_with(super::nationwide::ASK_NEAR)),
     };
     // The claimed place is read after --near, or stands in for it, and is judged as soon as it is known.
     let claim_bad = !start_bad && req.claim.is_some() && rep.claim.is_none() && (rep.area.is_some() || req.near.is_none());
-    let tolerance_bad = !start_bad && !claim_bad && (rep.area.is_some() || req.near.is_none()) && rep.start.is_none();
+    let tolerance_bad = !start_bad && !near_bad && !claim_bad && (rep.area.is_some() || req.near.is_none()) && rep.start.is_none();
     [("start", start_bad || tolerance_bad), ("near", near_bad), ("claim", claim_bad)].into_iter().filter(|f| f.1).map(|f| f.0).collect()
 }
 
@@ -91,29 +92,33 @@ pub fn start_prior(given: &Given, tolerance: Option<&str>, duration_s: f64) -> R
     })
 }
 
-/// The claimed place (`claim::judge`), if one was given; its radius is how exact the claim is.
-pub fn claimed(req: &LocateRequest, cache: &Cache, ui: &dyn Ui) -> Result<Option<Area>> {
+/// The claimed place (`claim::judge`), if one was given. It can be anywhere and of any size, as it isn't searched.
+pub fn claimed(req: &LocateRequest, cache: &Cache, ui: &dyn Ui) -> Result<Option<Claimed>> {
     let Some(s) = req.claim.as_deref() else { return Ok(None) };
+    let own = |e: NeedsInput| NeedsInput(e.0.replace("--near", "--claim").replace("The search radius", "The radius of --claim"));
     let (near, label) = named(s, req, cache, ui).map_err(|e| match e.downcast::<NeedsInput>() {
-        Ok(n) => NeedsInput(n.0.replace("--near", "--claim")).into(),
+        Ok(n) => own(n).into(),
         Err(e) => e,
     })?;
     let exact = match near {
         Near::Point { radius_km: None, .. } => Some(if label.is_some() { claim::PLACE_KM } else { claim::POINT_KM }),
         _ => None,
     };
-    Ok(Some(area(&near, label.as_deref(), exact)?))
+    let bbox = if let Near::BBox(b) = near { Some(b) } else { None };
+    Ok(Some(Claimed { place: circle(&near, label.as_deref(), exact).map_err(own)?, bbox }))
 }
 
-/// `--near`, or the surroundings of the claimed place.
+/// `--near`.
 pub fn resolve_area(req: &LocateRequest, cache: &Cache, ui: &dyn Ui) -> Result<Area> {
-    let Some(s) = req.near.as_deref() else {
-        let c = claimed(req, cache, ui)?.ok_or_else(missing_near)?;
-        let radius = req.radius_km.unwrap_or(c.radius_km.max(DEFAULT_RADIUS_KM));
-        return Ok(area(&Near::Point { lat: c.lat, lon: c.lon, radius_km: None }, Some(&c.label), Some(radius))?);
-    };
-    let (near, label) = named(s, req, cache, ui)?;
+    let (near, label) = named(req.near.as_deref().ok_or_else(missing_near)?, req, cache, ui)?;
     Ok(area(&near, label.as_deref(), req.radius_km)?)
+}
+
+/// The surroundings of the claimed place, searched when there is no `--near`.
+pub fn around(c: &Area, radius_km: Option<f64>) -> Result<Area, NeedsInput> {
+    let radius = radius_km.unwrap_or(c.radius_km.clamp(DEFAULT_RADIUS_KM, MAX_RADIUS_KM));
+    area(&Near::Point { lat: c.lat, lon: c.lon, radius_km: None }, Some(&c.label), Some(radius))
+        .map_err(|e| NeedsInput(format!("{} To search somewhere else, add --near.", e.0)))
 }
 
 /// A place as typed, looked up when it is a name, with what to call it.
