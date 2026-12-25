@@ -115,7 +115,7 @@ export class LocateForm extends EventTarget {
     this.error("");
     if (!f) return;
     if (f.size > this.maxUpload) { this.error(`That file is ${size(f.size)} and the limit is ${size(this.maxUpload)}. A file this big can't be cut here. Cut out the part with aircraft in an audio editor, then choose that.`); return; }
-    this.file = f; this.keep(null); this.offer(false); this.whole = false; $("spot-row").hidden = true; $("spot-on").checked = false; this.spot = null; this.show(f.name, size(f.size));
+    this.file = f; this.making(true); this.keep(null); this.offer(false); this.whole = false; $("spot-row").hidden = true; $("spot-on").checked = false; this.spot = null; this.show(f.name, size(f.size));
     this.saved(0);
     this.dispatchEvent(new CustomEvent("file", { detail: f }));
   }
@@ -169,8 +169,14 @@ export class LocateForm extends EventTarget {
 
   /** Back to an empty file box once its recording has been handed over. The form must be on the page. */
   forget() {
-    this.reuse = null; this.logs = []; this.badLog = ""; this.listLogs(); this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
+    this.reuse = null; this.making(true); this.logs = []; this.badLog = ""; this.listLogs(); this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
     $("file-name").textContent = "Drop a file here, or choose one"; $("file-note").textContent = "WAV, MP3, FLAC, OGG or M4A";
+  }
+
+  /** Recording is offered for a new search only. A recording being made, or a look out for planes, stays in sight. */
+  making(on) {
+    $("rec-row").hidden = !on && $("rec").textContent === "Record here";
+    $("coming-row").hidden = !on && $("coming").textContent === "Is a plane coming?";
   }
 
   /** Hand-made curves belong to one recording and go along when it is searched again. */
@@ -178,7 +184,7 @@ export class LocateForm extends EventTarget {
 
   fill(job) {
     const f = job.form;
-    this.file = null; this.reuse = job.id; this.offer(false); $("saved-time").hidden = true;
+    this.file = null; this.reuse = job.id; this.making(false); this.offer(false); $("saved-time").hidden = true;
     this.show(job.file_name, "Already uploaded");
     this.keep(f.settings || f.passes ? { settings: f.settings, passes: f.passes } : null);
     $("start").value = ""; $("tz").value = this.zone;

@@ -136,6 +136,8 @@ const CHECKS = {
     await p.evaluate((h) => { location.hash = h; }, `again-${ID}`);
     await p.waitForFunction(() => /walk/.test(document.querySelector("#file-name")?.textContent));
     assert.deepEqual([await p.inputValue("#start"), await p.inputValue("#tol"), await p.inputValue("#tz")], ["", "120", zone]);
+    assert.deepEqual([await p.isVisible("#rec"), await p.isVisible("#coming")], [false, false], "this recording is already made");
+    await p.setInputFiles("#file", { name: "other.mp3", mimeType: "audio/mpeg", buffer: mp3 }); assert.ok(await p.isVisible("#rec")); assert.deepEqual(p.problems, []);
   },
 
   async "the flight data choice is sent only with a place, and comes back when searching again"(b, base) {
