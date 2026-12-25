@@ -1240,3 +1240,23 @@ The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight dat
   points and every one lies within 48 points of a fault, so a river or shore that goes on beyond stays whole. Proof:
   the case "river" in the web check "broken ground heights", and the faulty tile 12/1101/1544 comes out as before
   (267 to 298 m). A short sea-level inlet right beside a fault would still be filled.
+
+### BUG-20261225-FD1 (P3, PR #17) — "Is a plane coming?" stays silent over high ground
+
+- Status: RESOLVED
+- Found: 2026-12-25 05:55 IST by Claude (flight data), at main f84c259
+- Where: crates/dp-core/src/app/live.rs (coming())
+- Wrong result: only planes below 2,500 m above sea level were named. In Denver (1,600 m) that is 900 m above the ground, and in
+  Leadville (3,100 m) no plane could ever be named.
+- Update 2026-12-25 05:55 IST (Claude, flight data): the page looks up the height of the ground on the map's own terrain tiles and the limit counts
+  from there; sea level when that fails. Proof: `only_low_propeller_planes_on_their_way_are_named` and the web check "Planes low
+  over high ground".
+
+### BUG-20261225-FD2 (P3, PR #14) — One bad position in a flight log gives the aircraft an impossible speed
+
+- Status: RESOLVED
+- Found: 2026-12-25 06:05 IST by Claude (flight data), at main f84c259, by feeding 200,000 damaged logs to the reader
+- Where: crates/dp-core/src/adsb/flightlog.rs (read())
+- Wrong result: a height of 1e300 ft or a single position 100 km away was kept, with speeds of up to 1e14 m/s in the track around it.
+- Update 2026-12-25 06:05 IST (Claude, flight data): heights outside -500 to 20,000 m and single stray positions are left out, and a track is split where
+  it still jumps. The same 200,000 logs then gave no crash and no speed above 2,500 m/s. Proof: `two_aircraft_in_one_table_are_refused`.
