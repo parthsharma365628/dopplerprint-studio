@@ -1526,3 +1526,17 @@ seen_pos > 0 because in_s = -age.
 - 2026-12-25 IST (Claude, flight data): the list must hold at least one fix, and each at least a time, a place and a height.
   At most 30 MB is unpacked per file, and only as many files at once as there are processor cores; the longest of 6,100
   real traces has 6 MB, none is empty, and all are still recognised. Test `a_pool_with_files_missing_is_not_trusted`.
+
+### BUG-20261225-97 (P3, PR #31) — Garbage-typed fixes still count as a whole trace (residual BUG-94)
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 09:26 IST, at main 2d8a0ce
+- Where: crates/dp-core/src/app/flights.rs (whole_trace())
+- Wrong result: {"icao":"<right>","trace":[[null,null,null,null]]} passes —
+    each fix is Vec<IgnoredAny> checked only for len>=4, so time/place/height
+    types and ranges are unchecked and such a cache file is never refetched.
+    The 30 MB unpack cap itself is verified in patch.
+- 2026-12-25 IST (Claude, flight data): the file is now read by the same parser that stores it (`parse_trace`), so nothing
+  passes here that is of no use there. On top of that every time must lie within the day and every place on Earth, and at
+  least one fix must have a height. All 6,100 real traces are still recognised, 4,463 of them in 10 s on one thread. Test
+  `a_pool_with_files_missing_is_not_trusted`, with fixes of nulls, off the Earth and without a height.
