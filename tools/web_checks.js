@@ -211,6 +211,7 @@ const CHECKS = {
     // The file's own time was used, so there is no start to work the space out from yet.
     j = job("needs_input", { form: { ...form, days: undefined, tolerance_s: 60, start: null }, outcome: j.outcome });
     await p.goto("about:blank"); await go(p, base, `job-${ID}`); await p.waitForSelector("#scope:not([hidden])"); assert.match(await p.textContent("#scope-text"), /Fill in the start time.*allow it more disk space/); assert.ok(!(await p.isVisible("#disk")));
+    await p.click("#submit"); assert.match(await p.textContent("#form-error"), /Fill in the start time/);
     await setStart(p, "2026-09-08T09:24"); await p.waitForSelector("#disk-row:not([hidden])"); assert.deepEqual(p.problems, []);
   },
 
@@ -553,7 +554,7 @@ const CHECKS = {
     const days = await p.evaluate(async () => { const { readDay } = await import("./start.js"); return ["04/11/0099", "04/11/0999", "29/02/0000", "04/11/99", "04/11/1999", "29/02/2024"].map((x) => { const r = readDay(x); return r.iso ?? r.wrong; }); });
     for (const d of days.slice(0, 3)) assert.match(d, /year as 26 or 2026/); assert.match(days[3], /04\/11\/2099 hasn't happened/); assert.deepEqual(days.slice(4), ["1999-11-04", "2024-02-29"]);
     const turns = { "at 2026-11-04T09:15:25Z.": "at 04/11/26 09:15:25 UTC.", "2026-11-04T09:15:25.5-05:00": "04/11/26 09:15:25 -05:00", "2026-11-04-2026-11-05": "04/11/26 to 05/11/26", "for 2026-11-04, 2026-11-05": "for 04/11/26, 05/11/26", "2026-11-04 13:20:00 UTC": "04/11/26 13:20:00 UTC", "2026-11-04 from adsb.lol": "04/11/26 from adsb.lol", "On 2026-11-04.": "On 04/11/26.",
-      ...Object.fromEntries(["file 2026-11-04.wav", "Recorded 2026-11-04 09.15.wav", "D:\\data\\2026-11-04\\x", "2026-11-04/a03a42-1", "2026-13-45", "2026-02-30"].map((x) => [x, x])) };
+      ...Object.fromEntries(["file 2026-11-04.wav", "Recorded 2026-11-04 09.15.wav", "2026-11-04 recording.mov", "2026-11-04 recording.txt", "2026-11-04_walk.AIFF", "2026-11-04 a.jpg", "2026-11-04 clip.3gp", "2026-11-04 b.xyz", "D:\\data\\2026-11-04\\x", "2026-11-04/a03a42-1", "2026-13-45", "2026-02-30"].map((x) => [x, x])) };
     assert.deepEqual(await p.evaluate(async (t) => { const { dayFirst } = await import("./when.js"); return t.map(dayFirst); }, Object.keys(turns)), Object.values(turns)); assert.deepEqual(p.problems, []);
   },
 
