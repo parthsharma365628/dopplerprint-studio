@@ -47,7 +47,7 @@ ${rings}<path d="M780 172 C 880 158, 1120 128, 1280 84" fill="none" stroke="#145
 <div style="top:274px;font:400 29px/1.38 B;color:#3d4d66">The planes you can hear in it<br>give the place away.</div>`;
 
 (async () => {
-  if (ONLY && ONLY !== "banner" && !SHOTS[ONLY]) { console.error(`There is no picture "${ONLY}". The pictures are: banner, ${Object.keys(SHOTS).join(", ")}.`); process.exit(2); }
+  if (ONLY && ONLY !== "banner" && !Object.hasOwn(SHOTS, ONLY)) { console.error(`There is no picture "${ONLY}". The pictures are: banner, ${Object.keys(SHOTS).join(", ")}.`); process.exit(2); }
   const b = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"] });
   const page = (width, height, deviceScaleFactor) => b.newPage({ viewport: { width, height }, deviceScaleFactor, colorScheme: "light", timezoneId: "America/New_York" });
   if (!ONLY || ONLY === "banner") {

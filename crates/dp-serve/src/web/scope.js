@@ -79,5 +79,8 @@ export class Scope {
     $("disk-text").textContent = `Let flight data take up to ${this.needs} GB on this computer. It uses ${gigabytes(e.used_gb)} now, and the usual limit is ${Math.round(e.limit_gb)} GB.`;
   }
   /** Why the form can't be sent yet, or "". */
-  blocked() { return !this.el.hidden && !$("disk-row").hidden && !$("disk").checked ? "This search needs more disk space than the usual limit. Allow it under “When did it start?”, or search fewer days." : ""; }
+  blocked() {
+    if (this.tight && !this.values().start) return "This recording's search needed more disk space than the usual limit. Fill in the start time to see how much and to allow it.";
+    return !this.el.hidden && !$("disk-row").hidden && !$("disk").checked ? "This search needs more disk space than the usual limit. Allow it under “When did it start?”, or search fewer days." : "";
+  }
 }

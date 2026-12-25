@@ -29,6 +29,35 @@ pub fn flights(c: &Candidate) -> BTreeSet<&str> {
     c.track_ids.iter().map(String::as_str).filter(|id| *id != UNEXPLAINED_ID).collect()
 }
 
+/// Whether two matches are made of the same flights, whichever pass each one made.
+pub fn same_flights(a: &Candidate, b: &Candidate) -> bool {
+    let sorted = |c: &Candidate| {
+        let mut ids = c.track_ids.clone();
+        ids.sort();
+        ids
+    };
+    sorted(a) == sorted(b)
+}
+
+/// Which searches to keep the ranking of, from the best match of each, best first: `n` of different flights, so that
+/// windows side by side that find the same one push no other out, and up to `n` more that repeat one of those. The
+/// first that differs from the best is always kept, as it can put the best in doubt.
+pub fn keep(bests: &[&Candidate], n: usize) -> Vec<bool> {
+    let doubter = bests.iter().position(|c| c.track_ids != bests[0].track_ids);
+    let (mut sets, mut again): (Vec<&Candidate>, usize) = (Vec::new(), 0);
+    let mut out = Vec::new();
+    for (i, c) in bests.iter().enumerate() {
+        out.push(if sets.iter().any(|s| same_flights(s, c)) {
+            again += 1;
+            again <= n || doubter == Some(i)
+        } else {
+            sets.push(c);
+            sets.len() <= n
+        });
+    }
+    out
+}
+
 /// The best spot of each set of flights that comes close to the best of all, as (search, place in its ranking). `ranked`
 /// holds the ranking of each search. A set that adds an aircraft to one already listed is the same match, not another.
 /// `rival` is what put the best one in doubt, so it is listed whatever these rules say.
@@ -96,6 +125,17 @@ mod tests {
     fn a_weak_match_or_the_same_flight_with_company_is_not_another() {
         let a = [cand(30.0, 9.0, &["a", UNEXPLAINED_ID]), cand(29.0, 9.0, &["a", "b"]), cand(28.0, 1.0, &["c"]), cand(27.0, 9.0, &[UNEXPLAINED_ID])];
         assert_eq!(pick(&[&a], Engine::Standard, None), [(0, 0)]);
+    }
+
+    #[test]
+    fn many_searches_that_find_the_same_flight_are_not_all_kept() {
+        let (a, ab, ba) = (cand(30.0, 9.0, &["a"]), cand(29.0, 9.0, &["a", "b"]), cand(28.0, 9.0, &["b", "a"]));
+        assert!(same_flights(&ab, &ba) && !same_flights(&a, &ab));
+        let kept = |c: &[&Candidate]| keep(c, 2).iter().map(|k| u8::from(*k)).collect::<Vec<_>>();
+        assert_eq!(kept(&[&a, &a, &a, &a, &ab]), [1, 1, 1, 0, 1], "repeats are limited and push nothing out");
+        assert_eq!(kept(&[&ab, &ba, &a, &cand(27.0, 9.0, &["c"])]), [1, 1, 1, 0], "the order of the flights doesn't make another set");
+        assert_eq!(kept(&[&ab, &ab, &ab, &ab, &ba]), [1, 1, 1, 0, 1], "what can put the best in doubt stays");
+        assert!(keep(&[], 2).is_empty());
     }
 
     #[test]

@@ -6,6 +6,7 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::filetime::{FileTime, recording_time, wall_clock};
+use super::inputs::to_come;
 use super::run::no_passes;
 use super::tracing::{Heard, Tuning};
 use crate::events::{discover_refined, select, usable};
@@ -59,6 +60,8 @@ pub struct Saved {
 
 pub fn saved(path: &Path) -> Option<Saved> {
     match recording_time(path) {
+        // The clock that wrote it was wrong, and a search turns it down.
+        FileTime::Found(t, _) | FileTime::Started(t, _) if to_come(t) => None,
         FileTime::Found(t, _) => Some(Saved { t: Some(t), wall: None, is_start: false }),
         FileTime::Started(t, _) => Some(Saved { t: Some(t), wall: None, is_start: true }),
         FileTime::NoZone(raw) => wall_clock(&raw).map(|w| Saved { t: None, wall: Some(w), is_start: false }),

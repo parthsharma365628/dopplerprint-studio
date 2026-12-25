@@ -155,7 +155,8 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             ui.step("nationwide", 0.3, "No --near given: searching the whole country for flights that fit...");
             let (a, used) = match nationwide::find_area(&cache, &audio, &events, &plan, &|w| flights.covers(w), &cfg, ui)? {
                 nationwide::Found::Area(a, used) => (a, used),
-                nationwide::Found::Rivals(why, rivals) => {
+                nationwide::Found::Rivals { why, rivals, flights: compared } => {
+                    rep.tracks_considered = compared;
                     let dir = req.out.clone().unwrap_or_else(|| default_out(req));
                     super::rivals::show(rep, &dir, &cache, &flights, &plan, &events, &rivals, prior.nominal, ui)?;
                     return stop(rep, Code::OtherTime, &why);
@@ -257,17 +258,8 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         bests.push(best.clone());
         hits.push(Hit { window: i, res, used, params, air });
         hits.sort_by(|a, b| b.best().score.total_cmp(&a.best().score));
-        // Windows side by side often find the same flight, which must not push another one out.
-        let mut sets: Vec<&[String]> = Vec::new();
-        let keep = hits.iter().take_while(|h| {
-            let ids = h.best().track_ids.as_slice();
-            if !sets.contains(&ids) {
-                sets.push(ids);
-            }
-            sets.len() <= KEPT
-        });
-        let keep = keep.count();
-        hits.truncate(keep);
+        let mut keep = possible::keep(&hits.iter().map(Hit::best).collect::<Vec<_>>(), KEPT).into_iter();
+        hits.retain(|_| keep.next().unwrap_or(false));
     }
     if hits.is_empty() && abstained {
         return stop(rep, Code::UnknownAircraft, "no logged flight explains the passes heard better than an unknown aircraft would; no location is reported.");
