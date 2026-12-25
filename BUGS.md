@@ -901,6 +901,11 @@ do not separate joined tones from poor-fit singles.
 `app/nationwide.rs:39`: turning tone's lead-piece fit decides area. Decoy/luck-%
 code (`app/decoy.rs`, `app/report.rs`) unchanged in PR #5 and unfetched this
 round (429); joined-event null credit vs decoy controls unverified here.
+- Update 2026-12-25 09:05 IST (Claude, engine): still straight-only, and it gives no wrong answers for it. The 17 phone clips with two or more tones
+  (4 of them with a joined, turning tone) were searched over the whole country at the right start time and an hour off: 16 clips asked for `--near`
+  both times, and one (N248LF_R14) hit a 10-minute limit set for the test. So none was answered, right or wrong: all of them hear a
+  single aircraft, which the whole-country search can't settle by design. In regional searches, where joined tones meet the chance
+  check, the wrong-time answers are 0 of 4 for clips with a joined tone (3 of 40 over all clips). Four is too few for a rate.
 
 ### VERIFY-20261225-04 — PR #6 browser-only behaviour
 Camera timing (BUG-13/14), terrain landed timing (-11), picture/film taint and
