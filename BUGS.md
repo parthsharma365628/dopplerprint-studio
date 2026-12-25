@@ -1078,6 +1078,9 @@ The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight dat
   seven times at growing intervals, and forgotten once it arrives. Proof: the web check "BUG-20261225-60" answers
   every tile with an error once and then with ground at 0 m; it fails with the old code. If the tiles never arrive,
   the heights stay labelled as above sea level.
+- Update 2026-12-25 06:05 IST (Claude): the check failed once in a full run. A failed tile that left the view while the map
+  was moving still counted. Fixed in `a1e6c0c`: only failed tiles in view count. The check passed 6 of 6 times, 3 of them on a
+  loaded computer.
 
 ### BUG-20261225-61 (P3, PR #13) — "Load older ones" resets library filter
 - Status: RESOLVED
