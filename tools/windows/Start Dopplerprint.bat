@@ -14,8 +14,9 @@ if not errorlevel 1 (
 echo.
 echo  Dopplerprint
 echo  ------------
-echo  Finding where a recording was made needs flight logs. Each new date downloads about 3.5 GB
-echo  and keeps about 1.5 GB in the "data" folder next to this file.
+echo  Finding where a recording was made needs flight logs. With a rough place, a new date downloads
+echo  about 0.1 to 0.6 GB, more near big cities. Without one it is about 3.5 GB. They are kept in the
+echo  "data" folder next to this file.
 echo  Seeing and fixing curves needs no download.
 echo.
 set "ANSWER="
