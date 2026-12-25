@@ -3,16 +3,12 @@
 set -euo pipefail
 mkdir -p "$1"; out=$(cd "$1" && pwd); here=$(cd "$(dirname "$0")" && pwd); cd "$here/../.."
 export MACOSX_DEPLOYMENT_TARGET=13.0
-targets=(aarch64-apple-darwin x86_64-apple-darwin); programs=()
-for t in "${targets[@]}"; do
-  cargo build --release --locked -p dp-cli --target "$t"
-  programs+=("target/$t/release/dopplerprint")
-done
+cargo build --release --locked -p dp-cli --target aarch64-apple-darwin --target x86_64-apple-darwin
 
 app="$out/Dopplerprint.app"; res="$app/Contents/Resources"; plist="$app/Contents/Info.plist"
 rm -rf "$app"
 osacompile -s -o "$app" "$here/Dopplerprint.applescript"
-lipo -create "${programs[@]}" -output "$res/dopplerprint"
+lipo -create target/{aarch64,x86_64}-apple-darwin/release/dopplerprint -output "$res/dopplerprint"
 cp LICENSE "$res/"
 
 icons=$(mktemp -d)/applet.iconset; mkdir "$icons"

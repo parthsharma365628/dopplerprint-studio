@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel  # Apple silicon runners are often full; this one builds for both
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
