@@ -271,6 +271,7 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
     let clean = |s: Option<String>, max: usize| s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(|s| s.chars().take(max).collect());
     f.start = clean(f.start, 64);
     f.near = clean(f.near, 200);
+    f.claim = clean(f.claim, 200);
     f.flights = clean(f.flights, 16);
     f.engine = clean(f.engine, 16);
     f.settings = f.settings.filter(|v| !v.is_null());
@@ -290,7 +291,7 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
     if f.logs.len() > 5 {
         return Err("At most 5 flight logs can be searched at once.".into());
     }
-    if !f.logs.is_empty() && f.near.is_none() {
+    if !f.logs.is_empty() && f.near.is_none() && f.claim.is_none() {
         return Err("Your own flight log needs a place to search near.".into());
     }
     Ok(f)
@@ -313,7 +314,7 @@ fn library(ctx: &Ctx, before: Option<&str>) -> Value {
                 v.as_object_mut().map(|o| o.remove(k));
             }
             if let Some(f) = v.get_mut("form").and_then(Value::as_object_mut) {
-                f.retain(|k, _| k == "start" || k == "near");
+                f.retain(|k, _| ["start", "near", "claim"].contains(&k.as_str()));
             }
             v
         })

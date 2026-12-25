@@ -65,6 +65,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     };
     let given = given_start(req)?;
     let near = (req.near.is_some() || req.claim.is_some()).then(|| resolve_area(req, &cache, ui)).transpose()?;
+    rep.area = near.clone();
     let claimed = claimed(req, &cache, ui)?;
     // Said now for the ways out before a search; replaced once there is an answer to compare with.
     rep.claim = claimed.clone().map(|c| claim::judge(rep, None, c));
@@ -73,7 +74,6 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     if !logs.is_empty() && near.is_none() {
         return Err(NeedsInput("your own flight log can only be used with a place to search near; add --near.".into()).into());
     }
-    rep.area = near.clone();
     rep.engine = req.engine;
     if req.engine != Engine::Standard && near.is_none() {
         return Err(NeedsInput("the geodoppler engine needs a place to search near; add --near, or use --engine standard to search the whole country.".into()).into());

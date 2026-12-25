@@ -71,6 +71,7 @@ impl LocateBackend for AppBackend {
             start_tolerance: req.tolerance_s.map(|t| format!("{t:.0}s")),
             near: req.near.clone(),
             radius_km: req.options.radius_km,
+            claim: req.options.claim.clone(),
             flights: req.options.flights.as_deref().map(str::parse).transpose().map_err(anyhow::Error::msg)?.unwrap_or_default(),
             engine: req.options.engine.as_deref().map(str::parse).transpose().map_err(anyhow::Error::msg)?.unwrap_or_default(),
             flight_logs: req.options.flight_logs.clone(),
@@ -137,7 +138,7 @@ fn message(rep: &Report, req: &LocateRequest, needs: &[&str], download_refused: 
 
 /// App messages are written for the terminal; name the page's fields instead of the CLI flags.
 fn plain(msg: &str) -> String {
-    let s = msg.replace("--start", "the start time").replace("--near", "the place");
+    let s = msg.replace("--start", "the start time").replace("--near", "the place").replace("--claim", "the claimed place");
     let mut c = s.chars();
     c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }

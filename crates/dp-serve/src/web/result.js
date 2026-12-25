@@ -91,6 +91,17 @@ function kml(name, r) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><name>${esc(name)}</name><description>Dopplerprint, confidence ${esc(r.confidence?.level || "unknown")}</description><Point><coordinates>${lon},${lat},0</coordinates></Point></Placemark></kml>`;
 }
 
+/** What the engine says about the claimed place. Only a trusted answer can speak for or against one. */
+const CLAIM = { consistent: "The claimed place fits", does_not_fit: "The claimed place doesn't fit", cant_tell: "Can't tell if the claimed place is right" };
+function claimed(r, on) {
+  const c = r?.claim;
+  if (!c) return null;
+  const fit = r.status === "found" && CLAIM[c.fit] ? c.fit : "cant_tell";
+  return h("section", { id: "claim-result", className: fit }, h("h2", {}, CLAIM[fit]), h("p", {}, c.message),
+    h("p", { className: "hint" }, `Claimed: ${c.place.label || coordText(c.place.lat, c.place.lon)}, taken as exact to ${metresText(c.place.radius_km * 1000)}. This is about the start time you gave too: with a wrong one, a true claim can look wrong. `,
+      h("button", { type: "button", className: "plain", onclick: () => on.go([c.place.lon, c.place.lat]) }, "Show it on the map")));
+}
+
 function details(r) {
   const row = (k, v) => v && [h("dt", {}, k), h("dd", {}, v)];
   if (r.events_found == null) return null;
@@ -117,7 +128,7 @@ export function others(job, jobs, apart) {
     h("ul", { className: "list" }, rest.map((j) => {
       const s = j.outcome?.status || j.state, there = spot(j);
       return h("li", {}, h("a", { href: `#job-${j.id}` }, h("strong", {}, `Search ${j.attempt}`),
-        h("span", {}, [j.form.start && `Start ${j.form.start.replace("T", " ")}`, j.form.near && `near ${j.form.near}`, j.form.engine === "geodoppler" && "geodoppler engine"].filter(Boolean).join(", ") || "No start time or place given"),
+        h("span", {}, [j.form.start && `Start ${j.form.start.replace("T", " ")}`, j.form.near && `near ${j.form.near}`, j.form.claim && `claimed ${j.form.claim}`, j.form.engine === "geodoppler" && "geodoppler engine"].filter(Boolean).join(", ") || "No start time or place given"),
         h("em", { className: `tag ${s}` }, STATUS[s] || s, there && here ? `, ${metresText(apart(here, there))} from this answer` : "")));
     })));
 }
@@ -139,6 +150,7 @@ export function resultPanel(cur, on) {
       even && h("p", { className: "note", id: "even" }, `Or near ${coordText(even.lat, even.lon)}, ${metresText(even.distance_km * 1000)} ${even.direction}. The two fit about as well as each other: ${Math.round(first.probability * 100)}% here, ${Math.round(even.probability * 100)}% there. `,
         h("button", { type: "button", className: "plain", onclick: () => on.go([even.lon, even.lat]) }, "Show the other one")),
       h("p", { className: "row" }, h("button", { type: "button", onclick: () => copy(coordText(at[1], at[0])) }, "Copy coordinates"), link(osm(at[1], at[0]), "Open in OpenStreetMap")),
+      claimed(r, on),
       h("section", {}, h("h2", {}, `Confidence: ${r.confidence?.level || "not rated"}`), h("p", {}, confidenceText(r.confidence)),
         all != null && h("p", {}, `The outlined region should hold the true spot 9 times in 10. It covers ${areaText(all)}${area && area < all * 0.95 ? ` in total, ${areaText(area)} of it around the best spot` : ""}.`),
         cur.distance && h("p", { className: "truth" }, truthText(truth, cur.distance(at), true))),
@@ -151,6 +163,7 @@ export function resultPanel(cur, on) {
     out.push(h("h1", {}, failed ? "The search didn't finish" : "Can't tell where this was recorded"),
       reasons.map((x) => h("p", {}, sentence(x.message))),
       !failed && h("p", {}, "That is a real result: the evidence isn't strong enough, so no location is given."),
+      !failed && claimed(r, on),
       h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, [...new Set(codes(r).map((c) => TIPS[c]).filter(Boolean))].map((t) => h("li", {}, t)))));
     if (r && !failed) out.push(considered(r, on));
     if (truth) out.push(h("p", { className: "truth" }, truthText(truth)));
@@ -164,7 +177,7 @@ export function resultPanel(cur, on) {
     h("p", {}, h("a", { className: "button", href: `#trace-${job.id}` }, "See and fix the curves"))));
   const next = r?.engine === "geodoppler" ? "standard" : "geodoppler";
   if (at) out.push(h("section", { id: "check" }, h("h2", {}, "Get a second opinion"),
-    job && job.form?.near && on.engine && [h("p", {}, "This program has two engines that match sound to flights in different ways. If both pick the same spot, that is better evidence than one alone."),
+    job && (job.form?.near || job.form?.claim) && on.engine && [h("p", {}, "This program has two engines that match sound to flights in different ways. If both pick the same spot, that is better evidence than one alone."),
       h("p", {}, h("button", { type: "button", id: "swap", onclick: () => on.engine(next) }, `Search again with the ${METHOD[next]} engine`))],
     on.compare?.()));
   if (r) out.push(details(r));

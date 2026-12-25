@@ -355,7 +355,7 @@ function progressPanel(job) {
     h("h1", {}, job.state === "queued" ? "Waiting its turn" : "Working on it"),
     h("p", { role: "status" }, job.state === "queued" ? (job.ahead ? `${job.ahead} other recording${job.ahead > 1 ? "s are" : " is"} first.` : "Starting now.") : sentence(last?.message || "Starting")),
     h("progress", { max: 1, "aria-label": "Progress", ...(last?.fraction != null ? { value: last.fraction } : {}) }),
-    h("ol", { className: "steps" }, STAGES.map(([k, name, text], i) => (skipped(k, i) || (k === "nationwide" && job.form.near) ? null
+    h("ol", { className: "steps" }, STAGES.map(([k, name, text], i) => (skipped(k, i) || (k === "nationwide" && (job.form.near || job.form.claim)) ? null
       : h("li", { className: i < at ? "done" : i === at ? "now" : "" }, h("strong", {}, name), h("span", {}, text))))),
     long && h("p", {}, sentence(long.message)),
     h("p", { className: "hint" }, "You can leave this page. The search carries on, and the result will be under My recordings."),
@@ -380,7 +380,7 @@ async function openJob(id, mine) {
     if (!drawnArea) {
       drawnArea = true; empty(); timeline.load({}); player.load(null, 0); map.set({ showCoverage: false });
       form.el.isConnected || panel(); api.audioBlob(job.audio_url).then((b) => mine === route && !cur && preview(b, mine)).catch(() => {});
-      const c = /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)/.exec(job.form.near || "");
+      const c = /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)/.exec(job.form.near || job.form.claim || "");
       if (c) { const km = job.form.radius_km || 10; map.area([+c[2], +c[1]], km * 1000); map.fit([[+c[2] - km / 85, +c[1] - km / 111], [+c[2] + km / 85, +c[1] + km / 111]], 50, 13); }
     }
     panel(progressPanel(job));
