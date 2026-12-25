@@ -19,6 +19,8 @@ const FT: f64 = 0.3048;
 /// Moving faster and further than this between two fixes is a jump. Faster than any airliner with the wind.
 const JUMP_MPS: f64 = 450.0;
 const JUMP_M: f64 = 1000.0;
+/// Heights outside this are typing or unit mistakes.
+const HEIGHTS_M: std::ops::RangeInclusive<f64> = -500.0..=20_000.0;
 /// Two aircraft this close all the time are one, logged twice.
 const SAME_M: f64 = 400.0;
 const SAME_FIXES: usize = 3;
@@ -53,13 +55,14 @@ pub fn read(bytes: &[u8], file: &str, nth: u32) -> Result<FlightLog> {
         table(bytes)?
     };
     ensure!(!fixes.is_empty(), "{file} has no positions with a time and a height");
-    fixes.retain(|f| f.lat.abs() <= 90.0 && f.lon.abs() <= 180.0 && f.alt_m.is_finite() && f.t.is_finite());
+    fixes.retain(|f| f.lat.abs() <= 90.0 && f.lon.abs() <= 180.0 && HEIGHTS_M.contains(&f.alt_m) && f.t.is_finite());
     fixes.sort_by(|a, b| a.t.total_cmp(&b.t));
     fixes.dedup_by(|b, a| b.t - a.t < MIN_STEP_S);
     ensure!(!mixed(&fixes), "the positions in {file} jump back and forth, as if it holds more than one aircraft; give a file with only one");
+    drop_strays(&mut fixes);
     let icao24 = icao.unwrap_or(NON_ICAO_BIT | (0xff_ff00 + nth));
     let tracks: Vec<Track> = fixes
-        .chunk_by(|a, b| b.t - a.t <= MAX_GAP_S)
+        .chunk_by(|a, b| b.t - a.t <= MAX_GAP_S && !jump(a, b))
         .filter(|c| c.len() >= 2)
         .enumerate()
         .map(|(i, c)| track(c, icao24, format!("log-{:06x}-{nth}-{i}", icao24 & 0xff_ffff)))
@@ -73,15 +76,24 @@ fn wrap_lon(d: f64) -> f64 {
     (d + 180.0).rem_euclid(360.0) - 180.0
 }
 
-/// Whether the fixes keep jumping too far for one aircraft, as they do when two are mixed; a few jumps are bad fixes.
+/// Too far apart for one aircraft in that time.
+fn jump(a: &Fix, b: &Fix) -> bool {
+    let (m, n) = radii_of_curvature(a.lat);
+    let east = wrap_lon(b.lon - a.lon).to_radians() * n * a.lat.to_radians().cos();
+    let d = east.hypot((b.lat - a.lat).to_radians() * m).hypot(b.alt_m - a.alt_m);
+    d > JUMP_M && d > JUMP_MPS * (b.t - a.t)
+}
+
+/// Whether the fixes keep jumping, as they do when two aircraft are mixed; a few jumps are bad fixes.
 fn mixed(fixes: &[Fix]) -> bool {
-    let jump = |w: &[Fix]| {
-        let (m, n) = radii_of_curvature(w[0].lat);
-        let east = wrap_lon(w[1].lon - w[0].lon).to_radians() * n * w[0].lat.to_radians().cos();
-        let d = east.hypot((w[1].lat - w[0].lat).to_radians() * m);
-        d > JUMP_M && d > JUMP_MPS * (w[1].t - w[0].t)
-    };
-    fixes.windows(2).filter(|w| jump(w)).count() > (fixes.len() / 10).max(2)
+    fixes.windows(2).filter(|w| jump(&w[0], &w[1])).count() > (fixes.len() / 10).max(2)
+}
+
+/// Takes out single bad fixes: far from both neighbours, which agree with each other.
+fn drop_strays(fixes: &mut Vec<Fix>) {
+    let stray = |w: &[Fix]| jump(&w[0], &w[1]) && jump(&w[1], &w[2]) && !jump(&w[0], &w[2]);
+    let bad: Vec<f64> = fixes.windows(3).filter(|w| stray(w)).map(|w| w[1].t).collect();
+    fixes.retain(|f| !bad.contains(&f.t));
 }
 
 fn track(c: &[Fix], icao24: u32, id: String) -> Track {
@@ -327,8 +339,10 @@ mod tests {
         let gaps = table(",icao24", &|i| format!("{},-83.2,2000,{}", 40.5 + i as f64 * 0.0005, if i % 3 == 1 { "a00001" } else { "" }));
         assert_eq!(read(gaps.as_bytes(), "a.csv", 0).unwrap().icao24, 0xa00001, "empty cells are not another aircraft");
         let one_bad = table("", &|i| format!("{},-83.2,2000", if i == 9 { 41.5 } else { 40.5 }));
-        // One bad fix makes two jumps.
-        assert!(read(one_bad.as_bytes(), "a.csv", 0).is_ok());
+        let l = read(one_bad.as_bytes(), "a.csv", 0).unwrap();
+        assert_eq!((l.tracks.len(), l.tracks[0].points.len()), (1, 19), "one bad fix is left out");
+        let high = table("", &|i| format!("40.5,-83.2,{}", if i == 9 { 2e9 } else { 2000.0 }));
+        assert_eq!(read(high.as_bytes(), "a.csv", 0).unwrap().tracks[0].points.len(), 19);
     }
 
     #[test]

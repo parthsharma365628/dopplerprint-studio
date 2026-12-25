@@ -123,7 +123,9 @@ fn overhead(ctx: &Ctx, req: &mut Request) -> Resp {
     let Some(near) = body["near"].as_str().map(str::trim).filter(|n| !n.is_empty() && n.len() <= 200) else {
         return error(400, "Say roughly where you are.");
     };
-    match catch_unwind(AssertUnwindSafe(|| ctx.backend.overhead(near))) {
+    // Sea level when the page couldn't find out.
+    let ground = body["ground_m"].as_f64().unwrap_or(0.0).clamp(-500.0, 9000.0);
+    match catch_unwind(AssertUnwindSafe(|| ctx.backend.overhead(near, ground))) {
         Ok(Ok(v)) => ok(v),
         Ok(Err(e)) => error(422, &format!("{e:#}")),
         Err(_) => error(500, "Looking for planes failed unexpectedly."),
