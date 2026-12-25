@@ -334,11 +334,17 @@ impl Pool {
         let path = self.traces().join(format!("trace_full_{}.json", crate::adsb::model::format_icao(id)));
         let whole = || -> std::io::Result<bool> {
             let mut f = File::open(path)?;
-            let (mut first, mut last) = ([0; 1], Vec::new());
+            let (mut first, mut last) = ([0; 2], Vec::new());
             f.read_exact(&mut first)?;
-            f.seek(SeekFrom::Start(f.metadata()?.len().saturating_sub(8)))?;
+            let size = f.metadata()?.len();
+            f.seek(SeekFrom::Start(size.saturating_sub(4)))?;
             f.read_to_end(&mut last)?;
-            Ok(first == *b"{" && last.trim_ascii_end().ends_with(b"}"))
+            // The archive holds gzip, which ends with the unpacked size: some 5 times the packed one.
+            Ok(match (first, <[u8; 4]>::try_from(&last[..])) {
+                ([0x1f, 0x8b], Ok(n)) => (size / 2..size * 100).contains(&u32::from_le_bytes(n).into()),
+                ([b'{', _], _) => last.trim_ascii_end().ends_with(b"}"),
+                _ => false,
+            })
         };
         whole().unwrap_or(false)
     }
@@ -610,6 +616,8 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
     use super::*;
 
     const B: Bbox = (40.0, -84.0, 41.0, -83.0);
@@ -652,7 +660,16 @@ mod tests {
         assert_eq!(known(), 0, "a trace is gone");
         assert!(p.has(2) && !p.has(1));
         std::fs::write(trace(2), "{\"icao\":\"000002\",\"trace\":[]}\n").unwrap();
-        assert!(p.has(2), "the archive's own files end with a new line");
+        assert!(p.has(2));
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(format!(r#"{{"icao":"000002","timestamp":0,"trace":[{}[1,2,3]]}}"#, "[0,40.5,-83.2,1000],".repeat(500)).as_bytes()).unwrap();
+        let gz = gz.finish().unwrap();
+        std::fs::write(trace(2), &gz).unwrap();
+        assert!(p.has(2), "gzip, as in the archive");
+        for cut in [1, 5, gz.len() / 2] {
+            std::fs::write(trace(2), &gz[..gz.len() - cut]).unwrap();
+            assert!(!p.has(2), "cut short by {cut}");
+        }
         std::fs::write(trace(2), "{\"icao\":").unwrap();
         assert!(!p.has(2), "damaged");
         let l = p.keep_layout("a 1 x", Layout { size: 7, ..Layout::default() }).unwrap();
@@ -773,5 +790,24 @@ mod tests {
         let f = get(Source::Area, Some(B)).unwrap();
         assert_eq!((f.info.source, f.store.clone()), (Source::Day, cache.store()));
         assert!(f.covers((t - 60.0, t)) && !f.covers((t - 7200.0, t)));
+    }
+
+    /// Every trace stored by real downloads is recognised: `DP_CACHE=... cargo test -- --ignored real_traces`.
+    #[test]
+    #[ignore = "needs a cache with a downloaded area"]
+    fn real_traces_are_recognised() {
+        let cache = Cache { root: std::env::var_os("DP_CACHE").expect("DP_CACHE").into() };
+        let mut n = 0;
+        for day in std::fs::read_dir(area_root(&cache).join("raw")).unwrap().flatten() {
+            let p = Pool::open(&cache, day.file_name().to_str().unwrap());
+            for f in std::fs::read_dir(p.traces()).unwrap().flatten() {
+                let name = f.file_name().into_string().unwrap();
+                let id = name.strip_prefix("trace_full_").and_then(|s| s.strip_suffix(".json")).and_then(crate::adsb::model::parse_icao);
+                assert!(id.is_some_and(|id| p.has(id)), "{name}");
+                n += 1;
+            }
+        }
+        assert!(n > 0);
+        eprintln!("{n} traces");
     }
 }
