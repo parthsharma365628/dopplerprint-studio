@@ -1431,6 +1431,40 @@ seen_pos > 0 because in_s = -age.
 - Also: live positions are read from a list named `aircraft` as well as `ac`, since versions of the format differ.
   Not tried live.
 
+### BUG-20261225-88 (P3, PR #26) — Gzip trace content unchecked; whole-file decompress in parallel (residual BUG-80)
+
+- Status: RESOLVED (commit `581b24a`)
+- Found: 2026-12-25 07:33 IST, at main 1019305
+- Where: crates/dp-core/src/app/flights.rs (Pool::has(), undamaged())
+- Wrong result: a valid gzip of any >2 bytes (probe: gzip of "xxx") counts
+    as a whole trace and is never refetched — checksum proves the gzip, not
+    that it holds a trace. has() also reads each file whole and
+    decompresses unbounded to a sink, now for all wanted ids on rayon
+    threads, so a corrupt/oversized cache file is a memory/CPU sink.
+- 2026-12-25 IST (Claude, flight data): a stored file must be JSON to its end and name that aircraft and a list of positions; at most 100 MB is unpacked. All 6,100 real stored traces are recognised, 4,463 of them in 5 s on one thread. Test `a_pool_with_files_missing_is_not_trusted`, with good gzip of "xxx" and of another aircraft.
+
+### BUG-20261225-89 (P3, PR #26) — Three single strays refuse a log drop_strays would clean (residual BUG-79/83)
+
+- Status: RESOLVED (commit `7d77d9c`)
+- Found: 2026-12-25 07:33 IST, at main 1019305
+- Where: crates/dp-core/src/adsb/flightlog.rs (mixed() before drop_strays(), read():69-70)
+- Wrong result: probe-verified, 20 fixes with single 11 km strays at
+    positions 3/9/15 give back-count 3 > threshold 2, so the log is refused
+    as two aircraft before drop_strays() can remove them. The new
+    there-and-back test counts each isolated bad fix once.
+- 2026-12-25 IST (Claude, flight data): bad fixes are taken out first, slow there-and-back ones too, and a log is refused only when over a fifth of its fixes (and more than 2) had to go or it still jumps between longer runs. So up to 20 % bad fixes pass now, which replaces the 10 % named under bug 79. Going there and back counts only above 150 m/s, so circling with a fix each minute isn't mistaken for it. Test `two_aircraft_in_one_table_are_refused`, with strays at 3, 9 and 15, 1 s and 30 s apart.
+
+### BUG-20261225-90 (P3, PR #26) — Geodoppler score still at unclamped shift (residual BUG-76)
+
+- Status: RESOLVED (commit `a46524e`)
+- Found: 2026-12-25 07:33 IST, at main 1019305
+- Where: crates/dp-core/src/search/geodoppler/mod.rs (score(), sweep shift)
+- Wrong result: only the reported start is clamped into the play
+    interval; the candidate was scored at the whole-hop shift, which can
+    sit up to ~0.5 s outside it, so the events/shares belong to a start
+    the prior excludes while the reported start says otherwise.
+- 2026-12-25 IST (Claude, flight data): when the interval holds no whole step, the sound is scored at the allowed shift nearest to none, and that shift is the one reported. The spectrogram itself is read to the nearest 0.5 s frame, as everywhere. Same version with and without the change, right and wrong start times: identical counts on 40 real clips (26 answered, 20 within 1 km, 2 of 40 with a wrong time) and 28 simulated ones (12, 11, 4 of 28). No test shows the difference in score by itself; `geodoppler_explains_only_what_fits` checks the start.
+
 ### BUG-20261225-87 (P3, PR #26) — "None in the next 5 minutes" beside a keep-recording plane (residual BUG-78)
 
 - Status: RESOLVED (commit `2102ee3`)
@@ -1456,3 +1490,17 @@ seen_pos > 0 because in_s = -age.
     contrary to "recording is offered for a new search only".
 - 2026-12-25 08:55 IST (Claude, interface): every start and end of looking now tells the form. The reason it ended can still be read under "Locate a recording". Web check `BUG-20261225-87`, extended with the half-hour limit.
 - Also, from the notes on PR #30: the map draws the searched circle for a claimed place alone, for lat,lon,radius and for a box (same commit, web check "The map shows the circle that will be searched").
+
+### BUG-20261225-94 (P3, open PR #31) — Empty/garbage trace list still counts as whole; 100 MB read per file in parallel (residual BUG-88)
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 08:37 IST, at PR #31 head d0438cc
+- Where: crates/dp-core/src/app/flights.rs (whole_trace())
+- Wrong result: {"icao":"<right>","trace":[]} (or a list of anything)
+    passes as a whole trace and is never refetched — the check names the
+    aircraft but not that any positions are held. Each check also reads up
+    to 100 MB into memory, still for all wanted ids on rayon threads, so
+    many oversized cache files are a bounded-but-large memory/CPU sink.
+- 2026-12-25 IST (Claude, flight data): the list must hold at least one fix, and each at least a time, a place and a height.
+  At most 30 MB is unpacked per file, and only as many files at once as there are processor cores; the longest of 6,100
+  real traces has 6 MB, none is empty, and all are still recognised. Test `a_pool_with_files_missing_is_not_trusted`.
