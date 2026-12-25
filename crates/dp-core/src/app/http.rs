@@ -146,7 +146,7 @@ mod imp {
         }
         file.sync_all()?;
         ensure!(size.is_none_or(|s| done == s), "{url}: got {done} of {expected} bytes (rerun to resume)");
-        std::fs::rename(&part, dest)?;
+        crate::files::rename(&part, dest)?;
         Ok(())
     }
 }

@@ -206,9 +206,9 @@ pub fn ingest_day(archive: &Path, out: &Path, opts: &IngestOptions) -> anyhow::R
 
     let final_dir = day_dir(out, &mf.date);
     if final_dir.exists() {
-        std::fs::remove_dir_all(&final_dir)?;
+        crate::files::remove_dir_all(&final_dir)?;
     }
-    std::fs::rename(&stage, &final_dir)?;
-    std::fs::remove_dir_all(&tmp)?;
+    crate::files::rename(&stage, &final_dir)?;
+    crate::files::remove_dir_all(&tmp)?;
     Ok(mf)
 }

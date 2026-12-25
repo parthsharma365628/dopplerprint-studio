@@ -2,7 +2,7 @@
 import { h, copy, save } from "./dom.js";
 import { clock } from "./timeline.js";
 import { truthText } from "./record.js";
-import { STATUS, TIPS, ENGINE, confidenceText, metresText, areaText, coordText, sentence, secondsText } from "./explain.js";
+import { STATUS, TIPS, failedTip, ENGINE, confidenceText, metresText, areaText, coordText, sentence, secondsText } from "./explain.js";
 
 const osm = (lat, lon) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=15/${lat}/${lon}`;
 const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
@@ -164,7 +164,7 @@ export function resultPanel(cur, on) {
       reasons.map((x) => h("p", {}, sentence(x.message))),
       !failed && h("p", {}, "That is a real result: the evidence isn't strong enough, so no location is given."),
       !failed && claimed(r, on),
-      h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, [...new Set(codes(r).map((c) => TIPS[c]).filter(Boolean))].map((t) => h("li", {}, t)))));
+      h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, (failed ? [failedTip(reasons[0].message)] : [...new Set(codes(r).map((c) => TIPS[c]).filter(Boolean))]).map((t) => h("li", {}, t)))));
     if (r && !failed) out.push(considered(r, on));
     if (truth) out.push(h("p", { className: "truth" }, truthText(truth)));
   }

@@ -1,11 +1,12 @@
-# Starts the packaged app through its launcher and opens a recording in the curve editor's endpoints.
+# Starts the packaged app through its launcher, opens a recording in the curve editor's endpoints and, allowed to
+# download, searches for it among real flights.
 param([Parameter(Mandatory)] [string] $App, [Parameter(Mandatory)] [string] $Audio)
 $ErrorActionPreference = "Stop"
 $url = "http://127.0.0.1:8737"
 $bat = Join-Path (Resolve-Path $App) "Start Dopplerprint.bat"
 
-function Start-App([string] $log) {
-    Set-Content "$log.in" "n"  # one per start: the running copy keeps its own open
+function Start-App([string] $log, [string] $answer = "n") {
+    Set-Content "$log.in" $answer  # one per start: the running copy keeps its own open
     Start-Process $bat -PassThru -RedirectStandardInput "$log.in" -RedirectStandardOutput $log
 }
 
@@ -46,3 +47,27 @@ if (-not (Select-String -Path $second -SimpleMatch "already running" -Quiet)) { 
 if (@(Get-Process dopplerprint).Count -ne 1) { throw "more than one copy is running" }
 Get-Process dopplerprint | Stop-Process
 "All launcher checks passed."
+
+# A search near a place, with the flights downloaded: the way most people use the app. The second one reads what the
+# first stored. The example was made from a real flight, so its time and place are known.
+Start-Sleep 2
+$third = "$env:RUNNER_TEMP\third.log"
+Start-App $third "y" | Out-Null
+foreach ($i in 1..30) { try { $info = Invoke-RestMethod "$url/api/info"; break } catch { Start-Sleep 1 } }
+if (-not (Select-String -Path $third -SimpleMatch "Downloads allowed: true" -Quiet)) { throw "Y was not honoured" }
+$form = [uri]::EscapeDataString('{"start":"2026-09-08T13:23:20Z","tolerance_s":30,"near":"40.43,-83.18","radius_km":10}')
+foreach ($round in "downloading", "from the cache") {
+    $began = Get-Date
+    $job = Invoke-RestMethod "$url/api/jobs" -Method Post -InFile $Audio -ContentType "application/octet-stream" `
+        -Headers @{ "X-Filename" = "one-pass.mp3"; "X-Locate" = $form }
+    foreach ($i in 1..1200) {
+        $job = Invoke-RestMethod "$url/api/jobs/$($job.id)"
+        if ($job.state -notin "queued", "running") { break }
+        Start-Sleep 1
+    }
+    "Search, $($round): $($job.state), $($job.outcome.status) in $([int]((Get-Date) - $began).TotalSeconds) s. $($job.outcome.message)"
+    $job.outcome.summary | ConvertTo-Json -Depth 6
+    if ($job.outcome.status -ne "found") { $job.events | Select-Object -Last 15 | ConvertTo-Json -Depth 4; throw "the search did not find the example" }
+}
+Get-Process dopplerprint | Stop-Process
+"The search checks passed."

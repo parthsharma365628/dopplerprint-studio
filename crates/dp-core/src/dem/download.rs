@@ -80,7 +80,7 @@ pub fn download(url: &str, dst: &Path, max_bytes: u64, progress: &mut dyn FnMut(
         std::fs::remove_file(&part).ok();
         return Err(e);
     }
-    std::fs::rename(&part, dst).with_context(|| format!("renaming {}", part.display()))?;
+    crate::files::rename(&part, dst).with_context(|| format!("renaming {}", part.display()))?;
     Ok(Remote::Available(Some(done)))
 }
 

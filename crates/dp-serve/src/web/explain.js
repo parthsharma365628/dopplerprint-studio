@@ -26,6 +26,14 @@ export const TIPS = {
   unchecked: "There wasn't enough flight data from other times to rule out luck. Running again after a full day is downloaded may fix it.",
 };
 
+/** What to try after a search that broke off. Nothing about the recording or its time was judged, so no tips on those. */
+export function failedTip(message = "") {
+  if (/you stopped/i.test(message)) return "Change the details if you like, then search again.";
+  if (/https?:|connect|timed out|dns|network/i.test(message)) return "This is about the internet connection, not your recording. Check it, then search again. What was already downloaded is kept.";
+  if (/os error|denied|disk|no space/i.test(message)) return "This is about a file on this computer, not your recording. Close other copies of Dopplerprint, check that its “data” folder can be written to and the disk isn't full, then search again.";
+  return "Search again. If the same message comes back, something is wrong in the program or its flight data, not in your recording.";
+}
+
 const LEVEL = {
   high: "No other spot comes close to explaining the recording as well.",
   medium: "One other spot explains the recording fairly well too.",

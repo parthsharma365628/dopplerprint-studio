@@ -225,7 +225,8 @@ pub fn nearby(req: &LocateRequest, hours: f64, ui: &dyn Ui) -> Result<(Nearby, (
 fn hold(cache: &Cache, change: bool, waiting: &dyn Fn()) -> Result<Option<File>> {
     let root = area_root(cache);
     let path = root.join("lock");
-    let open = || File::options().create(true).append(true).open(&path);
+    // Windows locks only a file that is open for reading or writing; for appending alone it says "access is denied".
+    let open = || File::options().create(true).read(true).append(true).open(&path);
     let f = match std::fs::create_dir_all(&root).and_then(|()| open()) {
         Err(e) if !change && matches!(e.kind(), ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem) => match File::open(&path) {
             Ok(f) => f,
@@ -357,7 +358,7 @@ impl Pool {
     /// Start over when the traces came from another version of the archive than `of`.
     fn renew(&mut self, of: &str) -> Result<()> {
         if self.kept_layout().is_some_and(|k| k.of != of) && self.dir.is_dir() {
-            std::fs::remove_dir_all(&self.dir).with_context(|| format!("removing {}", self.dir.display()))?;
+            crate::files::remove_dir_all(&self.dir).with_context(|| format!("removing {}", self.dir.display()))?;
             self.spans.clear();
         }
         Ok(())
@@ -391,7 +392,7 @@ fn whole_trace(f: File, id: &str) -> std::io::Result<bool> {
 /// Write through a temporary name, so that an interrupted run never leaves half a file.
 fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension(format!("{}.part", std::process::id()));
-    std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path)).with_context(|| format!("writing {}", path.display()))
+    std::fs::write(&tmp, bytes).and_then(|()| crate::files::rename(&tmp, path)).with_context(|| format!("writing {}", path.display()))
 }
 
 /// The parts of a release as one stretch of bytes.
