@@ -94,6 +94,9 @@ fn create(ctx: &Ctx, req: &mut Request) -> Resp {
     if req.body_length().is_some_and(|n| n as u64 > ctx.max_upload) {
         return too_large(ctx);
     }
+    if !form.also.is_empty() {
+        return error(400, "Upload the recording first, then search it together with others.");
+    }
     let file_name = display_name(&header(req, "X-Filename").unwrap_or_default());
     let (id, dir) = match ctx.store.reserve() {
         Ok(r) => r,
@@ -191,6 +194,10 @@ fn rerun(ctx: &Ctx, req: &mut Request, id: &str) -> Resp {
         Ok(f) => f,
         Err(e) => return error(400, &e),
     };
+    let form = match known(ctx, &prev, form) {
+        Ok(f) => f,
+        Err(e) => return error(400, &e),
+    };
     let (new_id, dir) = match ctx.store.reserve() {
         Ok(r) => r,
         Err(e) => return error(500, &format!("Couldn't create a job folder: {e:#}")),
@@ -205,6 +212,28 @@ fn rerun(ctx: &Ctx, req: &mut Request, id: &str) -> Resp {
     let tries = ctx.store.list(usize::MAX).iter().filter(|j| j.source == source).map(|j| j.attempt).max();
     let attempt = tries.unwrap_or(1).max(prev.attempt) + 1;
     enqueue(ctx, Job { id: new_id, source, attempt, state: State::Queued, events: vec![], outcome: None, form, ..prev })
+}
+
+/// Most other recordings searched together with one.
+const ALSO: usize = 7;
+
+/// Fills in the names of the other recordings of a form, and refuses ones that can't be searched with `job`.
+fn known(ctx: &Ctx, job: &Job, mut form: JobForm) -> Result<JobForm, String> {
+    let sound = |j: &Job| if j.source.is_empty() { j.id.clone() } else { j.source.clone() };
+    let mut sounds = vec![sound(job)];
+    for a in &mut form.also {
+        let Some(o) = ctx.store.load(&a.id) else { return Err("One of the other recordings isn't here any more.".into()) };
+        if o.form.start.is_none() {
+            return Err(format!("{} has no start time yet. Add it there first.", o.file_name));
+        }
+        // The same sound twice would count its evidence twice.
+        if sounds.contains(&sound(&o)) {
+            return Err("The same recording can only be used once.".into());
+        }
+        sounds.push(sound(&o));
+        a.name = o.file_name;
+    }
+    Ok(form)
 }
 
 /// Requires a JSON content type, which forces a CORS preflight that is never granted.
@@ -315,6 +344,15 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
     if f.engine.as_deref().is_some_and(|s| !["standard", "geodoppler"].contains(&s)) {
         return Err("The engine must be \"standard\" or \"geodoppler\".".into());
     }
+    if f.also.len() > ALSO {
+        return Err(format!("At most {} recordings can be searched together.", ALSO + 1));
+    }
+    if !f.also.is_empty() && (f.near.is_none() && f.claim.is_none() || f.start.is_none()) {
+        return Err("Recordings can only be searched together with a start time and a place to search near.".into());
+    }
+    if !f.also.is_empty() && (f.days.is_some_and(|d| d > 1) || f.engine.as_deref() == Some("geodoppler")) {
+        return Err("Recordings can only be searched together on known days, with the standard engine.".into());
+    }
     if f.logs.len() > 5 {
         return Err("At most 5 flight logs can be searched at once.".into());
     }
@@ -341,7 +379,7 @@ fn library(ctx: &Ctx, before: Option<&str>) -> Value {
                 v.as_object_mut().map(|o| o.remove(k));
             }
             if let Some(f) = v.get_mut("form").and_then(Value::as_object_mut) {
-                f.retain(|k, _| ["start", "near", "claim"].contains(&k.as_str()));
+                f.retain(|k, _| ["start", "near", "claim", "also"].contains(&k.as_str()));
             }
             v
         })

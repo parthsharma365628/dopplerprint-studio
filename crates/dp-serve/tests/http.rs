@@ -204,6 +204,28 @@ fn flight_logs_are_kept_only_when_they_can_be_read() {
 }
 
 #[test]
+fn recordings_of_one_spot_can_be_searched_together() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let send = |name: &str, form: Value| upload(&h, name, form, WAV).json()["id"].as_str().unwrap().to_string();
+    let (a, b, timeless) = (send("a.wav", json!({ "start": START, "near": "Livermore" })), send("b.wav", json!({ "start": START })), send("c.wav", json!({})));
+    let join = |form: Value| request(&h, "POST", &format!("/api/jobs/{a}/rerun"), &[("Content-Type", "application/json")], form.to_string().as_bytes());
+    let form = |ids: &[&str]| json!({ "start": START, "near": "Livermore", "also": ids.iter().map(|i| json!({ "id": i })).collect::<Vec<_>>() });
+    let r = join(form(&[&b]));
+    assert_eq!((r.status, r.json()["form"]["also"][0]["name"].clone()), (202, json!("b.wav")));
+    let again = r.json()["id"].as_str().unwrap().to_string();
+    for ids in [vec![a.as_str()], vec![again.as_str()], vec![b.as_str(), b.as_str()], vec![timeless.as_str()], vec!["0123456789ab-cdef01"], vec![b.as_str(); 8]] {
+        assert_eq!(join(form(&ids)).status, 400, "{ids:?}");
+    }
+    assert_eq!(join(json!({ "start": START, "also": [{ "id": b }] })).status, 400, "no place");
+    let mut other = form(&[&b]);
+    other["engine"] = json!("geodoppler");
+    assert_eq!(join(other).status, 400);
+    assert_eq!(upload(&h, "d.wav", form(&[&b]), WAV).status, 400);
+    h.stop();
+}
+
+#[test]
 fn bad_uploads_are_rejected_and_leave_nothing_behind() {
     let tmp = tempfile::tempdir().unwrap();
     let h = serve(tmp.path());

@@ -39,7 +39,8 @@ export class LocateForm extends EventTarget {
         h("label", { className: "check", id: "spot-row", hidden: true }, h("input", { type: "checkbox", id: "spot-on", onchange: (e) => this.remember(e.target.checked) }), h("span", {}, "Remember where I am, to check the answer", h("small", { id: "spot-note" }, "Kept in this browser only. The search doesn't get it."))),
         h("div", { id: "part-row", hidden: true }, h("label", { className: "check" }, h("input", { type: "checkbox", id: "part-on", onchange: (e) => this.part(e.target.checked ? "ask" : null) }), h("span", {}, "Use only part of it", h("small", { id: "part-note" }, "To leave out long stretches with no plane, or with other loud sounds."))),
           h("p", { className: "row", id: "part-set", hidden: true }, ["Start", "End"].map((t, i) => h("button", { type: "button", onclick: () => this.dispatchEvent(new CustomEvent("partedge", { detail: i })) }, `${t} at the playhead`)))),
-        h("label", { className: "check", id: "keep-row", hidden: true }, h("input", { type: "checkbox", id: "keep-curves", checked: true }), h("span", {}, "Keep my curves and settings", h("small", {}, "Untick to let the engine find the curves again.")))),
+        h("label", { className: "check", id: "keep-row", hidden: true }, h("input", { type: "checkbox", id: "keep-curves", checked: true }), h("span", {}, "Keep my curves and settings", h("small", {}, "Untick to let the engine find the curves again."))),
+        h("label", { className: "check", id: "also-row", hidden: true }, h("input", { type: "checkbox", id: "keep-also", checked: true }), h("span", {}, "Search it together with the other recordings again", h("small", { id: "also-names" })))),
       h("fieldset", { id: "f-start" }, h("legend", {}, "When did it start?"),
         startField(change),
         h("label", {}, "Time zone where it was recorded", h("select", { id: "tz", onchange: change })),
@@ -85,7 +86,7 @@ export class LocateForm extends EventTarget {
 
   values() {
     const num = (v) => (v === "" ? null : Number(v)), tol = num($("tol").value), near = $("near").value.trim() || null, claim = $("claim").value.trim() || null;
-    return { start: this.scope.start(tol === ANY_TIME ? $("start").day : $("start").value, $("tz").value, tol), tolerance_s: tol, ...this.scope.fields(), near, ...(claim ? { claim } : {}), radius_km: num($("radius").value), flights: ((near || claim) && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
+    return { start: this.scope.start(tol === ANY_TIME ? $("start").day : $("start").value, $("tz").value, tol), tolerance_s: tol, ...this.scope.fields(), near, ...(claim ? { claim } : {}), radius_km: num($("radius").value), flights: ((near || claim) && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}), ...(this.also?.length && $("keep-also").checked ? { also: this.also } : {}) };
   }
   center() { return placed($("near").value)?.at || null; }
   setCenter([lng, lat]) { $("near").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; this.hints(); this.area(); }
@@ -199,7 +200,7 @@ export class LocateForm extends EventTarget {
 
   /** Back to an empty file box once its recording has been handed over. The form must be on the page. */
   forget() {
-    this.reuse = null; this.making(true); this.logs = []; this.badLog = ""; this.listLogs(); this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
+    this.company([]); this.reuse = null; this.making(true); this.logs = []; this.badLog = ""; this.listLogs(); this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
     $("file-name").textContent = "Drop a file here, or choose one"; $("file-note").textContent = "WAV, MP3, FLAC, OGG or M4A";
   }
 
@@ -214,8 +215,12 @@ export class LocateForm extends EventTarget {
   /** Hand-made curves belong to one recording and go along when it is searched again. */
   keep(carry) { this.carry = carry; $("keep-row").hidden = !carry; $("keep-curves").checked = true; }
 
+  /** The other recordings this one was searched together with. */
+  company(also) { this.also = also; $("also-row").hidden = !also.length; $("keep-also").checked = true; $("also-names").textContent = also.map((a) => a.name).join(", "); }
+
   fill(job) {
     const f = job.form;
+    this.company(f.also || []);
     this.file = null; this.reuse = job.id; this.making(false); this.offer(false); $("saved-time").hidden = true;
     this.show(job.file_name, "Already uploaded");
     this.keep(f.settings || f.passes ? { settings: f.settings, passes: f.passes } : null);
@@ -235,7 +240,7 @@ export class LocateForm extends EventTarget {
     this.hints(); this.area();
   }
   /** Sets the engine and shows where that is chosen. */
-  use(name) { $("method").value = name === "standard" ? "" : name; $("f-engine").open = true; this.hints(); $("submit").focus(); }
+  use(name) { $("method").value = name === "standard" ? "" : name; if (name !== "standard") $("keep-also").checked = false; $("f-engine").open = true; this.hints(); $("submit").focus(); }
   need(fields) {
     if (fields.includes("claim")) $("f-claim").open = true;
     for (const k of ["start", "near", "claim"]) $(`f-${k}`).classList.toggle("need", fields.includes(k));

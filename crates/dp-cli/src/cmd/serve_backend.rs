@@ -39,6 +39,7 @@ impl AppBackend {
             max_cache_gb: req.options.max_gb.unwrap_or(0.0).max(self.max_cache_gb),
             tuning: parse(&req.options.settings.clone().unwrap_or_default(), "settings")?,
             passes: parse(&req.options.passes.clone().unwrap_or_default(), "passes")?,
+            also: req.options.also.iter().map(also).collect::<anyhow::Result<_>>()?,
             ..app::LocateRequest::default()
         })
     }
@@ -57,6 +58,17 @@ impl AppBackend {
         *last = Some((audio.to_path_buf(), h.clone()));
         Ok(h)
     }
+}
+
+fn also(o: &dp_serve::Other) -> anyhow::Result<app::together::Also> {
+    anyhow::ensure!(o.audio.is_file(), "{} isn't here any more, so it can't be searched together with this recording.", o.name);
+    Ok(app::together::Also {
+        audio: o.audio.clone(),
+        start: o.start.clone(),
+        start_tolerance: o.tolerance_s.map(|t| format!("{t:.0}s")),
+        tuning: parse(&o.settings.clone().unwrap_or_default(), "settings")?,
+        passes: parse(&o.passes.clone().unwrap_or_default(), "passes")?,
+    })
 }
 
 fn parse<T: serde::de::DeserializeOwned>(v: &Value, what: &str) -> anyhow::Result<Option<T>> {
@@ -139,6 +151,10 @@ fn message(rep: &Report, req: &LocateRequest, needs: &[&str], download_refused: 
     match (&rep.message, rep.status) {
         (Some(m), _) => plain(m),
         (None, app::Status::Found) => {
+            let backing = rep.recordings.iter().filter(|p| p.role == app::together::Role::Backs).count();
+            if backing > 1 {
+                return format!("Found where these were probably recorded, from {backing} recordings together.");
+            }
             let n = rep.aircraft.len();
             format!("Found where this was probably recorded, from {n} aircraft pass{}.", if n == 1 { "" } else { "es" })
         }
