@@ -26,13 +26,22 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v5
+      # A change to the launcher alone doesn't wait for the engine to compile again.
+      - uses: actions/cache@v4
+        id: program
+        with:
+          path: target/${{ matrix.target }}/release/dopplerprint
+          key: mac-program-${{ matrix.target }}-${{ hashFiles('crates/**', 'assets/**', 'Cargo.toml', 'Cargo.lock', 'tools/mac/build.sh') }}
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.program.outputs.cache-hit != 'true'
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+        if: steps.program.outputs.cache-hit != 'true'
         with:
           key: ${{ matrix.target }}
       - run: tools/mac/build.sh compile ${{ matrix.target }}
+        if: steps.program.outputs.cache-hit != 'true'
       - uses: actions/upload-artifact@v4
         with:
           name: program-${{ matrix.target }}
@@ -65,6 +74,7 @@ jobs:
       matrix:
         os: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -78,12 +88,13 @@ jobs:
       - name: TEMPORARY what a downloaded copy shows
         if: always()
         continue-on-error: true
+        timeout-minutes: 3
         run: |
           spctl --status; mkdir -p ~/q "$RUNNER_TEMP/shots"; ditto -x -k out/Dopplerprint-Mac.zip ~/q
           spctl -a -vv ~/q/Dopplerprint.app || true
           chmod -R u+w ~/q; xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" ~/q/Dopplerprint.app
-          open ~/q/Dopplerprint.app || true; sleep 12; screencapture -x "$RUNNER_TEMP/shots/q1.png"
-          open "x-apple.systempreferences:com.apple.preference.security?Security"; sleep 10; screencapture -x "$RUNNER_TEMP/shots/q2.png"
+          open ~/q/Dopplerprint.app & sleep 12; screencapture -x "$RUNNER_TEMP/shots/q1.png"
+          open "x-apple.systempreferences:com.apple.preference.security?Security" & sleep 10; screencapture -x "$RUNNER_TEMP/shots/q2.png"
           for f in "$RUNNER_TEMP"/shots/*.png; do sips -s format jpeg -s formatOptions 45 --resampleWidth 1000 "$f" --out "$f.jpg" >/dev/null; echo "SHOT $(basename "$f") $(base64 -i "$f.jpg" | tr -d '\n')"; done
       - uses: actions/upload-artifact@v4
         if: always()

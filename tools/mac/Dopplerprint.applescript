@@ -1,5 +1,5 @@
 -- The Mac app: asks about downloads, runs the server inside this bundle, and stops it on Quit. Built by build.sh.
-global started, finished, serverUrl -- finished: quit at the next idle, as quitting inside run does nothing
+global started, finished, serverUrl -- finished: quit at the next idle, once run has ended
 
 on run
 	set started to false

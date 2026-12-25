@@ -5,17 +5,17 @@ set -euo pipefail
 zip=$1 audio=$2 shots=$3 here=$(cd "$(dirname "$0")" && pwd)
 url=http://127.0.0.1:8737 id=io.github.parthsharma365628.dopplerprint-studio
 data="$HOME/Library/Application Support/Dopplerprint"
-folder="$(mktemp -d)/with space"; app="$folder/Dopplerprint.app"
+folder="$(mktemp -d "$HOME/dopplerprint.XXXX")/with space"; app="$folder/Dopplerprint.app"
 mkdir -p "$folder" "$shots"
 ditto -x -k "$zip" "$folder"
 fail() { echo "FAILED: $1"; screencapture -x "$shots/failed.png" || true; pgrep -fl "Dopplerprint|dopplerprint" || true; cat "$data/server.log" 2>/dev/null || true; exit 1; }
 wait_for() { local n=$1; shift; for _ in $(seq "$n"); do "$@" >/dev/null 2>&1 && return; sleep 1; done; return 1; }
 up() { curl -sf -m 3 "$url/api/info"; }
 down() { ! pgrep -x dopplerprint; }
-gone() { [ "$(osascript -e "application id \"$id\" is running")" = false ]; }
+gone() { ! pgrep -f "$app/Contents/MacOS/"; }
 press() { osascript -e "tell application \"System Events\" to tell (first process whose bundle identifier is \"$id\") to click button \"$1\" of window 1"; }
 start() { open "$app"; wait_for 30 press "$1" || fail "could not press $1"; wait_for 30 up || fail "the app did not start"; }
-stop() { osascript -e "tell application id \"$id\" to quit"; wait_for 20 down || fail "the server outlived the app"; wait_for 20 gone || fail "the app did not quit"; }
+stop() { osascript -e "tell application \"$app\" to quit"; wait_for 20 down || fail "the server outlived the app"; wait_for 20 gone || fail "the app did not quit"; }
 job() { # <form>: sends the recording and leaves the finished job in $job
   local form; form=$(jq -rn --arg f "$1" '$f|@uri')
   job=$(curl -sf "$url/api/jobs" -H "Content-Type: application/octet-stream" -H "X-Filename: one-pass.mp3" -H "X-Locate: $form" --data-binary "@$audio")
@@ -62,7 +62,7 @@ start "No Downloads"
 [ "$(pgrep -x dopplerprint)" != "$old" ] || fail "the server left over was kept"
 # A server that isn't the app's own is left alone.
 "$app/Contents/Resources/dopplerprint" serve --cache "$(mktemp -d)" --port 8790 >/dev/null 2>&1 & other=$!
-sleep 2; osascript -e "tell application id \"$id\" to quit"; wait_for 20 gone || fail "the app did not quit"
+sleep 2; osascript -e "tell application \"$app\" to quit"; wait_for 20 gone || fail "the app did not quit"
 [ "$(pgrep -x dopplerprint)" = "$other" ] || fail "Quit must stop the app's server and no other"
 kill $other; wait_for 10 down || fail "the test's own server is still running"
 codesign --verify --strict --deep "$app" || fail "using the app broke its signature"
