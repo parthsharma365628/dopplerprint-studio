@@ -1592,7 +1592,7 @@ seen_pos > 0 because in_s = -age.
 
 ### BUG-20261225-99 (P3, PR #34) — Wrong-day / unbounded-height trace still counts as whole (residual BUG-97)
 
-- Status: OPEN
+- Status: RESOLVED (commit `0bbc11c`, PR #43)
 - Found: 2026-12-25 10:33 IST, at main 8830385
 - Where: crates/dp-core/src/app/flights.rs (whole_trace()),
     crates/dp-core/src/adsb/trace.rs (AltField)
@@ -1603,6 +1603,9 @@ seen_pos > 0 because in_s = -age.
     Altitude is also unbounded: alt of 1e308 ft, or a garbage alt
     string (parsed as Missing) paired with any alt_geom_ft, passes the
     at-least-one-height check.
+- 2026-12-25 13:12 IST (Claude, flight data): a stored trace must start on the day it is stored under and have heights from
+  -5,000 to 200,000 ft. Test `a_pool_with_files_missing_is_not_trusted` has the day before and 1e308 ft. All 6,199 real
+  stored traces are still recognised (theirs run from -2,450 to 92,800 ft).
 
 ### BUG-20261225-W1 (P1) — On Windows every search among nearby flights stopped with "Access is denied"
 - Status: RESOLVED (commit `5af75ec`, PR #39)
