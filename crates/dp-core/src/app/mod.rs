@@ -15,6 +15,7 @@ pub mod http;
 mod inputs;
 pub mod live;
 mod many;
+mod rivals;
 mod nationwide;
 pub mod place;
 pub mod possible;

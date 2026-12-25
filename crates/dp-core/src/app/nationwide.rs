@@ -19,15 +19,29 @@ use crate::dem::Dem;
 use crate::events::Event;
 use crate::search::global::{AMBIGUITY_MARGIN, GlobalInput, GlobalResult, StoreSource, locate_global};
 use crate::search::hypothesis::UNEXPLAINED_ID;
+use crate::search::pipeline::Candidate;
 use crate::search::score::ScoringPlane;
 use crate::search::{EventSpec, Scorer};
 
 /// Regional radius around the nationwide answer (km): at least this, else the proposal's own radius.
-const MIN_RADIUS_KM: f64 = 5.0;
+pub(super) const MIN_RADIUS_KM: f64 = 5.0;
 /// Candidates listed when the answer is ambiguous.
 const SHOWN: usize = 5;
 /// Start of the `NeedsInput` message asking for `--near` (`inputs::missing_fields` keys on it).
 pub const ASK_NEAR: &str = "Searched the whole country:";
+
+/// The best match of the whole country in one window, found from these of the passes heard.
+pub struct Rival {
+    pub window: usize,
+    pub best: Candidate,
+    pub events: Vec<usize>,
+}
+
+pub enum Found {
+    Area(Area, Vec<usize>),
+    /// Different times searched give about equally good matches, best first; and that in words.
+    Rivals(String, Vec<Rival>),
+}
 
 /// The area and the indices of `events` it was found from (`GlobalResult::events_used`). Every window of `plan` is
 /// searched; decoys run only where flights are `covered`, that is on days already cached.
@@ -39,7 +53,7 @@ pub fn find_area(
     covered: &dyn Fn((f64, f64)) -> bool,
     cfg: &Config,
     ui: &dyn Ui,
-) -> Result<(Area, Vec<usize>)> {
+) -> Result<Found> {
     let specs: Vec<EventSpec> = events.iter().map(EventSpec::straight).collect();
     let plane = ScoringPlane::new(&log_spectrogram(audio, &cfg.spec), &cfg.search.score);
     let scorer = Scorer::new(&plane, cfg.search.backend)?;
@@ -67,20 +81,13 @@ pub fn find_area(
     let score = |r: &GlobalResult| r.best.as_ref().map_or(f64::NEG_INFINITY, |b| b.score);
     let n = plan.windows.len();
     let mut found: Option<GlobalResult> = None;
-    // Best score of the windows other than the best one, and when that was.
-    let mut rival: Option<(f64, f64)> = None;
+    let mut each: Vec<Rival> = Vec::new();
     for (i, w) in plan.windows.iter().enumerate() {
         if n > 1 {
             ui.step("nationwide", 0.3 + 0.15 * i as f64 / n as f64, &format!("Searching the whole country, {} of {n}: {}", i + 1, fmt_utc(w.lo)));
         }
         let r = run(w)?;
-        let clock = |r: &GlobalResult| r.best.as_ref().map(|b| (b.score, b.clock));
-        let beaten = match &found {
-            Some(f) if score(f) >= score(&r) => clock(&r),
-            Some(f) => clock(f),
-            None => None,
-        };
-        rival = rival.into_iter().chain(beaten).reduce(|a, b| if a.0 >= b.0 { a } else { b });
+        each.extend(r.best.clone().map(|best| Rival { window: i, best, events: r.events_used.clone() }));
         if found.as_ref().is_none_or(|f| score(&r) > score(f)) {
             found = Some(r);
         }
@@ -89,9 +96,14 @@ pub fn find_area(
     let Some(b) = res.best.as_ref().filter(|_| !res.ambiguous) else {
         return Err(NeedsInput(ambiguous_message(&res, &why_ambiguous(&res, events.len()))).into());
     };
-    if let Some((s, at)) = rival.filter(|r| b.score - r.0 < AMBIGUITY_MARGIN) {
-        let why = format!("flights at another of the times searched ({}) fit about as well as the best match (margin {:.1})", fmt_utc(at), b.score - s);
-        return Err(NeedsInput(ambiguous_message(&res, &why)).into());
+    each.retain(|r| b.score - r.best.score < AMBIGUITY_MARGIN);
+    each.sort_by(|x, y| y.best.score.total_cmp(&x.best.score));
+    if each.len() > 1 {
+        let why = format!(
+            "searched the whole country, and flights at {} of the times searched fit about equally well (within {AMBIGUITY_MARGIN:.0} of the best), so there is no telling which was heard. Say roughly where it was recorded, or narrow the date or time.",
+            each.len()
+        );
+        return Ok(Found::Rivals(why, each));
     }
     // A nationwide match is the best of thousands of flights; the regional decoy only replays one area.
     let shifts = plan.shifts(covered, decoy::NATIONWIDE);
@@ -114,7 +126,7 @@ pub fn find_area(
     }
     let r = res.regions.first().map_or(0.0, |o| res.proposals[o.proposal].region.radius_m / 1000.0);
     let label = format!("the nationwide match ({:.4}, {:.4})", b.lat_deg, b.lon_deg);
-    Ok((Area { lat: b.lat_deg, lon: b.lon_deg, radius_km: r.max(MIN_RADIUS_KM), label }, res.events_used.clone()))
+    Ok(Found::Area(Area { lat: b.lat_deg, lon: b.lon_deg, radius_km: r.max(MIN_RADIUS_KM), label }, res.events_used.clone()))
 }
 
 /// Passes among `idx` that are independent fixes: one whose ridge overlaps an already counted one by more than
