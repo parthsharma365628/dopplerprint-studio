@@ -7,7 +7,7 @@ export const statusOf = (j) => j.outcome?.status || j.state;
 /** Where a located recording was made. Anything else has no place on the map. */
 export const spotOf = (j) => (statusOf(j) === "found" && j.outcome.summary?.best ? [j.outcome.summary.best.lon, j.outcome.summary.best.lat] : null);
 const heard = (j) => (j.outcome?.summary?.aircraft || []).map((a) => a.label).filter(Boolean);
-const text = (j) => [j.file_name, j.form.near, STATUS[statusOf(j)], when(j.created), ...heard(j)].join(" ").toLowerCase();
+const text = (j) => [j.file_name, j.form.near, j.form.claim, STATUS[statusOf(j)], when(j.created), ...heard(j)].join(" ").toLowerCase();
 
 const SHOW = [["all", "All", () => true], ["found", "Located", (j) => statusOf(j) === "found"], ["other", "Not located", (j) => j.state === "done" && statusOf(j) !== "found"], ["busy", "Running", (j) => j.state !== "done"]];
 
@@ -18,7 +18,7 @@ export function library(jobs, on, total, kept = {}) {
   const row = (j) => {
     const s = statusOf(j), planes = heard(j), c = j.outcome?.summary?.confidence;
     return h("li", { onpointerenter: () => on.point(j), onpointerleave: () => on.point(null), onfocusin: () => on.point(j), onfocusout: () => on.point(null) },
-      h("a", { href: `#job-${j.id}` }, h("strong", {}, j.file_name), h("span", {}, when(j.created), j.form.near ? `, ${j.form.near}` : ""),
+      h("a", { href: `#job-${j.id}` }, h("strong", {}, j.file_name), h("span", {}, when(j.created), j.form.near || j.form.claim ? `, ${j.form.near || `claimed ${j.form.claim}`}` : ""),
         planes.length > 0 && h("span", {}, `Heard ${[...new Set(planes)].join(", ")}`),
         h("em", { className: `tag ${s}` }, STATUS[s] || s, s === "found" && c ? `, ${c} confidence` : "", j.attempt > 1 ? `, search ${j.attempt}` : "")),
       h("button", { type: "button", className: "plain", "aria-label": `Delete ${j.file_name}`, onclick: () => on.remove(j) }, "Delete"));

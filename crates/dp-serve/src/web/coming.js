@@ -25,8 +25,8 @@ function line(p, left) {
   return [h("strong", {}, left <= LEAD ? "Record now. " : `Get ready, record in ${clock(left - LEAD)}. `), `${who}, ${how} about ${metresText(p.distance_m)} away in ${clock(left)}.`];
 }
 
-/** The button and its list. `place()` gives what the form says about where, or null. */
-export function coming(place) {
+/** The button and its list. `place()` gives what the form says about where, or null; `stopped()` is told when the person ends it. */
+export function coming(place, stopped) {
   const say = h("small", { id: "coming-note", role: "status" }, "Looks for propeller planes and helicopters about to pass, so you know when to record. It tells adsb.lol your place to about 10 km."), list = h("ul", { id: "coming-list", className: "logs" });
   let since = 0, turn = 0, asked = 0, planes = [], timer = null, near = null, ground = null, busy = false, source = LOL, heard = false, failed = 0;
   const stop = (why) => { clearInterval(timer); timer = null; planes = []; list.replaceChildren(); button.textContent = "Is a plane coming?"; say.textContent = why; };
@@ -47,9 +47,9 @@ export function coming(place) {
       heard = true; failed = 0;
       const next = got.planes.map((p) => ({ ...p, at: Date.now() + p.in_s * 1000 }));
       // The answer leaves out planes that are flying away, though they are still heard.
-      const past = planes.filter((p) => p.at < Date.now() && !next.some((n) => n.icao24 === p.icao24));
+      const past = planes.filter((p) => p.at < Date.now() && p.at + AFTER * 1000 > Date.now() && !next.some((n) => n.icao24 === p.icao24));
       planes = [...past, ...next];
-      say.textContent = next.length ? `Near ${got.area.label}. Planes can turn away, so this isn't certain.` : `None in the next 5 minutes near ${got.area.label}. Still looking.`; credit();
+      say.textContent = next.length ? `Near ${got.area.label}. Planes can turn away, so this isn't certain.` : `${past.length ? "No other plane" : "None"} in the next 5 minutes near ${got.area.label}. Still looking.`; credit();
     } catch (e) {
       if (!timer || mine !== turn) return;
       // One lost answer is no reason to stop, but until the first one came the person should know.
@@ -75,7 +75,7 @@ export function coming(place) {
     if (!busy && !document.hidden && Date.now() - asked > EVERY * 1000) ask();
   };
   const button = h("button", { type: "button", id: "coming", onclick: () => {
-    if (timer) { stop("Stopped looking."); return; }
+    if (timer) { stop("Stopped looking."); stopped(); return; }
     near = place();
     if (!near) { say.textContent = "Say roughly where you are first, under “Roughly where?”."; return; }
     start(LOL);

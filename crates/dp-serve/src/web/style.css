@@ -80,7 +80,7 @@ code { font-size: 14px; background: var(--wash); padding: 1px 4px; overflow-wrap
 fieldset { position: relative; border: 0; display: flex; flex-direction: column; gap: 10px; }
 legend { font-weight: 600; font-size: 17px; padding: 0 0 8px; }
 fieldset > label:not(.drop, .check), #card > label:not(.check) { display: block; font-size: 15px; }
-fieldset.need { outline: 2px solid var(--magenta); outline-offset: 8px; border-radius: 2px; }
+:is(fieldset, details).need { outline: 2px solid var(--magenta); outline-offset: 8px; border-radius: 2px; }
 .drop { display: flex; flex-direction: column; gap: 2px; padding: 20px 16px; border: 2px dashed var(--blue); border-radius: 4px; background: var(--wash); cursor: pointer; overflow-wrap: anywhere; }
 .drop span { font-size: 14px; color: var(--muted); }
 body.over .drop, body.over #map { outline: 4px solid var(--magenta); outline-offset: -4px; }

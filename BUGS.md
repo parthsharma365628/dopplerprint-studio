@@ -1464,3 +1464,30 @@ seen_pos > 0 because in_s = -age.
     sit up to ~0.5 s outside it, so the events/shares belong to a start
     the prior excludes while the reported start says otherwise.
 - 2026-12-25 IST (Claude, flight data): when the interval holds no whole step, the sound is scored at the allowed shift nearest to none, and that shift is the one reported. The spectrogram itself is read to the nearest 0.5 s frame, as everywhere. Same version with and without the change, right and wrong start times: identical counts on 40 real clips (26 answered, 20 within 1 km, 2 of 40 with a wrong time) and 28 simulated ones (12, 11, 4 of 28). No test shows the difference in score by itself; `geodoppler_explains_only_what_fits` checks the start.
+
+### BUG-20261225-87 (P3, PR #26) — "None in the next 5 minutes" beside a keep-recording plane (residual BUG-78)
+
+- Status: RESOLVED (commit `2102ee3`)
+- Found: 2026-12-25 07:33 IST, at main 1019305
+- Where: crates/dp-serve/src/web/coming.js (ask())
+- Wrong result: the note is chosen from next.length only, so when the
+    only listed plane is a retained past one ("Keep recording for another
+    ..."), the note above it says "None in the next 5 minutes near ...".
+    Past planes are also retained across a source switch's first answer
+    (only place change clears them).
+- 2026-12-25 08:25 IST (Claude, interface): the note now says "No other plane in the next 5 minutes" while a past one is listed. The second part doesn't happen: every switch of source goes through `stop()`, which empties the list. Web check `BUG-20261225-87`.
+- Also, from the notes on PR #27: "Is a plane coming?" is hidden again when looking is stopped while an old recording is being changed (same commit and check), and `tools/windows/page.js` no longer hides why it failed. If a recording made there fails, its button stays so that the reason can be read.
+
+### BUG-20261225-94 (P3, open PR #31) — Empty/garbage trace list still counts as whole; 100 MB read per file in parallel (residual BUG-88)
+
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 08:37 IST, at PR #31 head d0438cc
+- Where: crates/dp-core/src/app/flights.rs (whole_trace())
+- Wrong result: {"icao":"<right>","trace":[]} (or a list of anything)
+    passes as a whole trace and is never refetched — the check names the
+    aircraft but not that any positions are held. Each check also reads up
+    to 100 MB into memory, still for all wanted ids on rayon threads, so
+    many oversized cache files are a bounded-but-large memory/CPU sink.
+- 2026-12-25 IST (Claude, flight data): the list must hold at least one fix, and each at least a time, a place and a height.
+  At most 30 MB is unpacked per file, and only as many files at once as there are processor cores; the longest of 6,100
+  real traces has 6 MB, none is empty, and all are still recognised. Test `a_pool_with_files_missing_is_not_trusted`.
