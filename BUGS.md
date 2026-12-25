@@ -2014,3 +2014,17 @@ free/wide/skip/styp box plus stray tail bytes is still refused.
 - Wrong result: it stopped the running search and then deleted the waiting one, which could have started by then (202, not 200).
   The server was right.
 - 2026-12-25 18:52 IST (Claude): the test deletes the waiting one first, while the other still runs.
+
+### BUG-20261225-144 (P3, PR #48) — W4 test still assumes the first job starts within 100 ms
+- Status: RESOLVED (commit `6829d53`)
+- Found: 2026-12-25 19:33 IST, at PR #48 head `9d4add8`
+- Where: `crates/dp-serve/tests/http.rs` (`deleting_a_recording_being_analysed_stops_the_search`)
+- Wrong result: on a slow computer the first job could still be queued after 100 ms, and deleting it answered 200, not 202.
+- 2026-12-25 19:45 IST (Claude): the test waits, up to 10 seconds, until the job is running.
+
+### BUG-20261225-145 (P3, PR #48) — vendored tiny_http still advertises a nonexistent ssl feature
+- Status: RESOLVED (commit `6829d53`)
+- Found: 2026-12-25 19:33 IST, at PR #48 head `9d4add8`
+- Where: `vendor/tiny_http/src/lib.rs`
+- Wrong result: asking the copy for HTTPS told the caller to switch on a feature that it no longer has.
+- 2026-12-25 19:45 IST (Claude): the message now says that this copy has no HTTPS. The unused files stay, so that the copy is easy to compare with the original.
