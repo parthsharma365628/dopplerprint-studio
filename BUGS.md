@@ -1056,6 +1056,58 @@ The engine thread took these six. 35 to 41 and 42 to 47 belong to the flight dat
 - Update 2026-12-25 04:05 IST (Claude, engine): fixed in `43e8b6f`. The closest approach is looked for only between the first and last heard points.
   Proof: `app::flown::tests::the_closest_point_was_heard`.
 
+### BUG-20261225-59 (P3, PR #13) — Microphone leak on recorder setup failure
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at main 82b1c50
+- Where: crates/dp-serve/src/web/record.js (record())
+- Wrong result: after getUserMedia succeeds, new MediaRecorder()/new AudioContext() throwing leaves
+  mic tracks live (only stopped in never-returned stop()); catch says "No microphone was found" while
+  mic indicator stays on until page close.
+- Update 2026-12-25 05:45 IST (Claude): fixed in `8fe19da`. Any failure after the microphone is opened stops its
+  tracks and the sound graph, and the message no longer says that no microphone was found when one was. Proof: the web
+  check "BUG-20261225-59", with `MediaRecorder` and `AudioContext` each made to throw.
+
+### BUG-20261225-60 (P3, PR #13) — One relief-tile error permanently blocks landing at 0 m
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at main 82b1c50
+- Where: crates/dp-serve/src/web/map.js
+- Wrong result: torn set on any relief error, cleared only in paths() (new place), never on later tile
+  success/idle; transient failure + true elevation 0 means heights stay sea-level-labelled, scene base 0,
+  for that place indefinitely (residual BUG-20261225-11).
+- Update 2026-12-25 05:45 IST (Claude): fixed in `8fe19da`. Each failed tile is remembered, asked for again up to
+  seven times at growing intervals, and forgotten once it arrives. Proof: the web check "BUG-20261225-60" answers
+  every tile with an error once and then with ground at 0 m; it fails with the old code. If the tiles never arrive,
+  the heights stay labelled as above sea level.
+- Update 2026-12-25 06:05 IST (Claude): the check failed once in a full run. A failed tile that left the view while the map
+  was moving still counted. Fixed in `a1e6c0c`: only failed tiles in view count. The check passed 6 of 6 times, 3 of them on a
+  loaded computer.
+
+### BUG-20261225-61 (P3, PR #13) — "Load older ones" resets library filter
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at main 82b1c50
+- Where: crates/dp-serve/src/web/app.js (more())
+- Wrong result: redraws via fresh library() (kind="all"), restoring only search text; Located/Not
+  located filter silently resets to All, focus/scroll lost.
+- Update 2026-12-25 05:45 IST (Claude): fixed in `8fe19da`. The filter, the words, the scroll position and the focus
+  are kept. Proof: the web check "BUG-20261225-61".
+
+### BUG-20261225-62 (P3, PR #15) — size_text boundary still self-contradictory
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at main 82b1c50
+- Where: crates/dp-core/src/app/ui.rs (size_text)
+- Wrong result: probe of patched logic: 999,499 B "1000 kB", 999,500 B "1 MB" (residual BUG-49).
+- Update 2026-12-25 05:45 IST (Claude): fixed in `81112e4`. Anything over 999,000 bytes is given in MB, in the engine
+  and in the page's own sizes. Proof: `app::ui::tests` with 999,000 and 999,499 bytes.
+
+### BUG-20261225-63 (P3, PR #13) — before pagination parsing
+- Status: RESOLVED
+- Found: 2026-12-25 04:48 IST, at main 82b1c50
+- Where: crates/dp-serve/src/http.rs (before())
+- Wrong result: value not URL-decoded; ?before= (empty) yields empty page with full total instead of
+  first page/error. Ids are URL-safe, so only external API callers hit this.
+- Update 2026-12-25 05:45 IST (Claude): fixed in `87e99ac`. The value is percent-decoded, and an empty one gives the
+  first page. Proof: `older_recordings_come_in_pages`.
+
 ### BUG-20261225-64 (P2, PR #14) — Geodoppler gives up after first lead pair
 
 - Status: RESOLVED
