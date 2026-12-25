@@ -7,8 +7,9 @@ spot on several days (its CSV beside the unzipped raw_flight_data/). Arms:
   one    the last recording claims a start 100-200 min off: is it left out, and is the answer still right?
   wrong  all of them do, so any answer is a mistake
   alone  the first recording by itself
+  solo   the first recording by itself with its wrong time: what the ordinary search makes of it
 
-usage: python3 bench_together.py BIN CACHE OUT_DIR --clips CSV [--k 3] [--groups 10] [--setup tight|minute|rough] [--arms right,one,wrong,alone]
+usage: python3 bench_together.py BIN CACHE OUT_DIR --clips CSV [--k 3] [--groups 10] [--setup tight|minute|rough] [--arms right,one,wrong,alone,solo]
 Needs the days in CACHE. Finished runs are reused.
 """
 import argparse
@@ -65,13 +66,13 @@ def main():
         starts = []
         for i, c in enumerate(g):
             off = 0.5 * tol * rng.uniform(-1, 1)
-            wrong = arm == "wrong" or arm == "one" and i == len(g) - 1
+            wrong = arm in ("wrong", "solo") or arm == "one" and i == len(g) - 1
             starts.append(iso(c["start"] + off + (c["wrong_s"] if wrong else 0)))
         f = out / "runs" / f"clips-{a.setup}-k{a.k}-s{a.seed}-{n:02}-{arm}.json"
         if not f.exists():
             cmd = [a.bin, "locate", g[0]["wav"], "--start", starts[0], "--start-tolerance", f"{tol}s", "--near", f"{la:.5f},{lo:.5f},{rad}",
                    "--cache", a.cache, "--yes", "--no-weather", "--json", "--quiet", "--out", out / "res" / f.stem]
-            if arm != "alone":
+            if arm not in ("alone", "solo"):
                 for c, s in zip(g[1:], starts[1:]):
                     cmd += ["--also", f"{c['wav']}@{s}"]
             r = subprocess.run(cmd, capture_output=True, text=True)

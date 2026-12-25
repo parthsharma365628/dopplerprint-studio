@@ -71,6 +71,14 @@ impl std::str::FromStr for Also {
     }
 }
 
+/// One other alone agrees with nobody, so it can't speak against the first recording, which the question is about: then that one is
+/// searched as if it were alone. Two or more others that agree do count against it.
+fn rest_on_first(who: &mut [usize], first: Role) {
+    if who.len() == 1 && first == Role::LeftOut {
+        who[0] = 0;
+    }
+}
+
 /// What one recording added.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -335,6 +343,7 @@ impl<'a> Together<'a> {
             }
             if let Some((_, k)) = worst {
                 who.remove(k);
+                rest_on_first(&mut who, self.parts.borrow()[0].role);
                 watch.again();
                 continue;
             }
@@ -454,4 +463,22 @@ impl<'a> Together<'a> {
 /// Whether a recording is explained by at least one clear match.
 fn solid(c: &Option<Candidate>) -> bool {
     c.as_ref().is_some_and(|c| c.events.iter().any(|e| e.z >= MIN_EVENT_Z))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_other_recording_cannot_overrule_the_first() {
+        let left = |mut who: Vec<usize>, first| {
+            rest_on_first(&mut who, first);
+            who
+        };
+        assert_eq!(left(vec![1], Role::LeftOut), [0]);
+        assert_eq!(left(vec![1, 2], Role::LeftOut), [1, 2], "two that agree do");
+        assert_eq!(left(vec![2], Role::NoPasses), [2], "nothing was heard in the first");
+        assert_eq!(left(vec![2], Role::NoFlights), [2]);
+        assert_eq!(left(vec![0], Role::LeftOut), [0]);
+    }
 }

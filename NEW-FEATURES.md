@@ -392,8 +392,9 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   Search several recordings made at one spot, at any times, as one: each keeps its own clock and flights, and their scores are added. A
   recording that fits no better than flights from other times would is left out. This is the "same-site" idea in echolocate's `fuse-site`
   ([note](docs/research/similar_projects_2026-11-05.md)); no code was taken, as it has to work on this engine's own scores.
-  On real clips from one site: 10 of 10 pairs found, median 0.22 km (0.35 km alone), 6 of 6 groups of three within 120 m, and 0 answers of 16
-  when all start times were wrong ([measurements and limits](docs/research/recordings_together_2026-12-26.md)). Proof:
+  On real clips from one site, half the answers lay within 0.22 km for pairs and 0.05 km for threes (0.35 km alone) with times known to 10 s, and 0.16 km for
+  pairs (0.91 km alone) at 60 s. With all times wrong: 0 answers of 16 at 10 s, but 4 of 13 at 60 s, 3 of which the ordinary search gives too
+  ([measurements and limits](docs/research/recordings_together_2026-12-26.md)). Proof: `one_other_recording_cannot_overrule_the_first`,
   `recordings_of_one_spot_are_searched_as_one`, `recordings_of_one_spot_can_be_searched_together`, and the web check with this number.
 - 2026-12-26 01:45 IST (Claude, same spot thread), new entry FEAT-20261226-S2, chosen by the owner from a list of ideas: `ACCEPTED`, `DONE` in the
   commit that names it. Record on a phone while the computer searches: a code on Locate opens the site on the phone over https. This is the
