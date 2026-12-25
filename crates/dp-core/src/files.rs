@@ -1,8 +1,9 @@
 //! Moving and removing files where Windows gets in the way: a virus scanner or the search index may hold a file for a
 //! moment after it was written, and until then it can be neither renamed nor removed.
 
+use std::fs::File;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// `std::fs::rename`, tried again for some 3 seconds while another program holds the file.
@@ -13,6 +14,62 @@ pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
 /// `std::fs::remove_dir_all`, tried again likewise.
 pub fn remove_dir_all(dir: &Path) -> io::Result<()> {
     patiently(dir, || std::fs::remove_dir_all(dir))
+}
+
+/// Write through a temporary name, so that an interrupted run never leaves half a file.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let tmp = path.with_extension(format!("{}.part", std::process::id()));
+    let done = std::fs::write(&tmp, bytes).and_then(|()| rename(&tmp, path));
+    done.inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+/// A folder for work in progress, removed when this is dropped, however the work ended. One left by a program that was
+/// closed in the middle is removed by the next `claim` beside it.
+pub struct WorkDir {
+    path: PathBuf,
+    /// Held as long as the folder is in use. Freed by the system even after a crash.
+    lock: Option<File>,
+}
+
+/// A folder without a lock may be from a version that made none, and still in use.
+const UNLOCKED_FOR: Duration = Duration::from_secs(86_400);
+
+impl WorkDir {
+    /// `parent/<prefix><process id>`, empty.
+    pub fn claim(parent: &Path, prefix: &str) -> io::Result<WorkDir> {
+        for e in std::fs::read_dir(parent).into_iter().flatten().flatten() {
+            if e.file_name().to_str().is_some_and(|n| n.starts_with(prefix)) && abandoned(&e.path()) {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+        let path = parent.join(format!("{prefix}{}", std::process::id()));
+        std::fs::create_dir_all(&path)?;
+        let lock = File::create(path.join("lock"))?;
+        // Some network drives have no locks. Then the folder is only cleared up after a day.
+        let lock = if lock.try_lock().is_ok() { Some(lock) } else { None };
+        Ok(WorkDir { path, lock })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        // Windows removes no file that is open.
+        self.lock = None;
+        let _ = remove_dir_all(&self.path);
+    }
+}
+
+fn abandoned(dir: &Path) -> bool {
+    match File::options().read(true).write(true).open(dir.join("lock")) {
+        Ok(f) => f.try_lock().is_ok(),
+        Err(_) => std::fs::metadata(dir).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a > UNLOCKED_FOR)),
+    }
 }
 
 fn patiently(target: &Path, mut f: impl FnMut() -> io::Result<()>) -> io::Result<()> {
@@ -58,6 +115,27 @@ mod tests {
         assert!(rename(&dir.path().join("none"), &dir.path().join("b")).is_err());
         assert!(remove_dir_all(&dir.path().join("none")).is_err());
         assert!(t.elapsed().as_secs() < 1);
+    }
+
+    #[test]
+    fn work_left_behind_is_cleared_up_and_work_in_progress_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = |name: &str| {
+            let d = dir.path().join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("big"), "x").unwrap();
+            d
+        };
+        let (crashed, busy, unknown) = (old(".work-1"), old(".work-2"), old(".work-3"));
+        std::fs::write(crashed.join("lock"), "").unwrap();
+        let held = File::create(busy.join("lock")).unwrap();
+        held.lock().unwrap();
+        let w = WorkDir::claim(dir.path(), ".work-").unwrap();
+        assert!(!crashed.exists() && busy.exists() && unknown.exists());
+        let mine = w.path().to_path_buf();
+        std::fs::write(mine.join("a"), "x").unwrap();
+        drop(w);
+        assert!(!mine.exists());
     }
 
     #[cfg(windows)]

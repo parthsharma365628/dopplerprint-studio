@@ -86,12 +86,12 @@ impl LocateBackend for AppBackend {
     fn overhead(&self, near: &str, ground_m: f64, source: &str) -> anyhow::Result<Value> {
         anyhow::ensure!(self.allow_download, "This app was started with downloads turned off, so it can't ask which planes are flying.");
         let req = app::LocateRequest { near: Some(near.into()), cache: self.cache.clone(), ..app::LocateRequest::default() };
-        Ok(serde_json::to_value(app::live::overhead(&req, ground_m, source.parse()?, &app::QuietUi)?)?)
+        Ok(serde_json::to_value(app::live::overhead(&req, ground_m, source.parse()?, &app::QuietUi).map_err(told)?)?)
     }
 
     fn estimate(&self, req: &LocateRequest) -> anyhow::Result<Value> {
         let quiet = app::estimate(&self.request(req)?, &app::QuietUi);
-        Ok(serde_json::to_value(quiet.map_err(|e| anyhow::anyhow!("{}", plain(&format!("{e:#}"))))?)?)
+        Ok(serde_json::to_value(quiet.map_err(told)?)?)
     }
 
     fn read_log(&self, path: &Path) -> anyhow::Result<Value> {
@@ -104,7 +104,7 @@ impl LocateBackend for AppBackend {
     fn locate(&self, req: LocateRequest, page: &Link<'_>) -> anyhow::Result<LocateOutcome> {
         let app_req = self.request(&req)?;
         let ui = PageUi { page, allow_download: self.allow_download, refused: Cell::new(false), fraction: Cell::new(None), pct: Cell::new(u64::MAX), sent: Cell::new(None) };
-        let rep = app::locate(&app_req, &ui)?;
+        let rep = app::locate(&app_req, &ui).map_err(told)?;
         let needs = app::missing_fields(&app_req, &rep);
         let mut o = LocateOutcome::bare(status(&rep), message(&rep, &req, &needs, ui.refused.get()));
         o.needs = needs.iter().map(|s| s.to_string()).collect();
@@ -154,6 +154,10 @@ fn message(rep: &Report, req: &LocateRequest, needs: &[&str], download_refused: 
         }
         (None, _) => "No location could be settled on.".into(),
     }
+}
+
+fn told(e: anyhow::Error) -> anyhow::Error {
+    anyhow::anyhow!("{}", plain(&app::explain(&e)))
 }
 
 /// App messages are written for the terminal; name the page's fields instead of the CLI flags.

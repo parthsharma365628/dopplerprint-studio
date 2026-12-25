@@ -21,6 +21,7 @@ use super::source::{Archive, TraceFile};
 use super::spill::BucketSpill;
 use super::trace::parse_trace;
 use super::typedb::{Classification, TypeDb};
+use crate::files::WorkDir;
 
 #[derive(Clone, Debug)]
 pub struct IngestOptions {
@@ -133,11 +134,11 @@ pub fn ingest_day(archive: &Path, out: &Path, opts: &IngestOptions) -> anyhow::R
         None => TypeDb::default(),
     };
     let arc = Archive::open(archive)?;
-    let tmp = out.join(format!(".ingest-{}", std::process::id()));
-    std::fs::create_dir_all(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
+    let work = WorkDir::claim(out, ".ingest-").with_context(|| format!("creating a folder in {}", out.display()))?;
+    let tmp = work.path();
     let mut w = Writer {
-        points: BucketSpill::new(&tmp, "points", points_schema(), schema::points_batch),
-        segments: BucketSpill::new(&tmp, "segments", segments_schema(), schema::segments_batch),
+        points: BucketSpill::new(tmp, "points", points_schema(), schema::points_batch),
+        segments: BucketSpill::new(tmp, "segments", segments_schema(), schema::segments_batch),
         coverage: CoverageAgg::default(),
         offsets: OffsetAgg::default(),
         clean: CleanStats::default(),
@@ -209,6 +210,5 @@ pub fn ingest_day(archive: &Path, out: &Path, opts: &IngestOptions) -> anyhow::R
         crate::files::remove_dir_all(&final_dir)?;
     }
     crate::files::rename(&stage, &final_dir)?;
-    crate::files::remove_dir_all(&tmp)?;
     Ok(mf)
 }

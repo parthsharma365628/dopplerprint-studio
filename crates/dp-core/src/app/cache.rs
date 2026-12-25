@@ -1,9 +1,14 @@
 //! The user cache: `--cache`, else `$DOPPLERPRINT_CACHE`, else `$XDG_CACHE_HOME/dopplerprint`, else
-//! `~/.cache/dopplerprint`. Layout: docs/USAGE.md#cache.
+//! `~/.cache/dopplerprint`, else `%LOCALAPPDATA%\dopplerprint`. Layout: docs/USAGE.md#cache.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+
+use super::NeedsInput;
+
+/// Left free for the results and for everything else that runs on the computer.
+const SPARE: u64 = 300_000_000;
 
 #[derive(Clone, Debug)]
 pub struct Cache {
@@ -18,6 +23,7 @@ impl Cache {
             .or_else(|| env("DOPPLERPRINT_CACHE"))
             .or_else(|| env("XDG_CACHE_HOME").map(|p| p.join("dopplerprint")))
             .or_else(|| env("HOME").map(|p| p.join(".cache/dopplerprint")))
+            .or_else(|| env("LOCALAPPDATA").map(|p| p.join("dopplerprint")))
             .context("no cache directory: pass --cache DIR or set DOPPLERPRINT_CACHE")?;
         Ok(Cache { root })
     }
@@ -50,6 +56,25 @@ impl Cache {
         crate::adsb::manifest::day_dir(&self.store(), date).join("manifest.json").is_file()
     }
 
+    /// Room left on the disk the cache is on; `None` where the system doesn't say.
+    pub fn free_bytes(&self) -> Option<u64> {
+        // The folder itself may still have to be made.
+        self.root.ancestors().find_map(|p| fs4::available_space(if p.as_os_str().is_empty() { Path::new(".") } else { p }).ok())
+    }
+
+    /// Refuses, before anything is downloaded, what the disk has no room for.
+    pub fn room(&self, need: u64) -> Result<(), NeedsInput> {
+        match self.free_bytes().filter(|free| *free < need.saturating_add(SPARE)) {
+            None => Ok(()),
+            Some(free) => Err(NeedsInput(format!(
+                "The disk doesn't have enough room: the flight data needs about {:.1} GB and {:.1} GB are free where {} is. Free some, then search again.",
+                gb(need + SPARE),
+                gb(free),
+                self.root.display()
+            ))),
+        }
+    }
+
     /// Total bytes under the cache root (0 if it doesn't exist yet).
     pub fn size_bytes(&self) -> u64 {
         dir_size(&self.root)
@@ -69,4 +94,18 @@ fn dir_size(p: &Path) -> u64 {
 
 pub fn gb(bytes: u64) -> f64 {
     bytes as f64 / 1e9
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_download_the_disk_has_no_room_for_is_refused_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Cache { root: dir.path().join("not/made/yet") };
+        assert!(cache.free_bytes().is_some_and(|b| b > 0));
+        assert!(cache.room(u64::MAX / 2).unwrap_err().0.contains("enough room"));
+        assert!(!cache.root.exists());
+    }
 }

@@ -6,7 +6,7 @@ use std::fs::{File, TryLockError};
 use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
@@ -21,6 +21,7 @@ use super::http;
 use super::inputs::{past_start, resolve_area, terrain};
 use super::place::Area;
 use super::ui::Ui;
+use super::watch::Stopped;
 use super::LocateRequest;
 use crate::adsb::heatmap::{self, Bbox};
 use crate::adsb::trace::{Alt, RawPoint, parse_trace};
@@ -427,10 +428,8 @@ fn whole_trace(f: File, id: &str, day: f64) -> std::io::Result<bool> {
     Ok(t.icao == id && (day..day + 86_400.0).contains(&t.timestamp) && !t.trace.is_empty() && t.trace.iter().all(real) && t.trace.iter().any(|p| p.alt != Alt::Missing || p.alt_geom_ft.is_some()))
 }
 
-/// Write through a temporary name, so that an interrupted run never leaves half a file.
 fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
-    let tmp = path.with_extension(format!("{}.part", std::process::id()));
-    std::fs::write(&tmp, bytes).and_then(|()| crate::files::rename(&tmp, path)).with_context(|| format!("writing {}", path.display()))
+    crate::files::write_whole(path, bytes).with_context(|| format!("writing {}", path.display()))
 }
 
 /// The parts of a release as one stretch of bytes.
@@ -440,6 +439,10 @@ struct Remote {
     /// Changes when the archive is published again.
     version: String,
     read: AtomicU64,
+    /// The person asked to stop, so no lost connection is waited for any longer.
+    stop: AtomicBool,
+    /// A read has failed more than once and is being tried again.
+    lost: AtomicBool,
 }
 
 struct Part {
@@ -449,8 +452,6 @@ struct Part {
     start: u64,
     size: u64,
 }
-
-const TRIES: u32 = 5;
 
 impl Remote {
     fn open(day: &Day) -> Result<Remote> {
@@ -463,14 +464,38 @@ impl Remote {
             parts.push(Part { url: a.url.clone(), at: RwLock::new(at), start: size, size: n });
             size += n;
         }
-        Ok(Remote { parts, size, version, read: AtomicU64::new(0) })
+        Ok(Remote { parts, size, version, read: AtomicU64::new(0), stop: AtomicBool::new(false), lost: AtomicBool::new(false) })
+    }
+
+    /// Passes on how far a download of `total` bytes is and that the connection is gone, and stops it when asked to.
+    fn told<'a>(&'a self, ui: &'a dyn Ui, total: u64, label: String) -> impl FnMut(usize, usize) -> Result<()> + 'a {
+        let mut said = false;
+        move |done, all| {
+            if ui.stopped() {
+                self.stop.store(true, Ordering::Relaxed);
+                return Err(Stopped.into());
+            }
+            let lost = self.lost.load(Ordering::Relaxed);
+            if lost != said {
+                ui.info(if lost { http::LOST } else { http::BACK });
+            }
+            said = lost;
+            if !lost && total > 0 {
+                ui.progress(&label, total * done as u64 / all as u64, total);
+            }
+            Ok(())
+        }
     }
 
     fn read_part(&self, p: &Part, off: u64, n: usize) -> Result<Vec<u8>> {
         let mut last = None;
-        for i in 0..TRIES {
-            if i > 0 {
-                std::thread::sleep(Duration::from_millis(400 << i));
+        for wait in [0].into_iter().chain(http::WAITS_S) {
+            self.lost.fetch_or(wait > http::WAITS_S[1], Ordering::Relaxed);
+            if wait > 0 {
+                http::pause(Duration::from_secs(wait), &|| self.stop.load(Ordering::Relaxed));
+                if self.stop.load(Ordering::Relaxed) {
+                    break;
+                }
                 if let Ok(Some(http::Found { at, .. })) = http::resolve(&p.url) {
                     *p.at.write().unwrap() = at;
                 }
@@ -479,6 +504,7 @@ impl Remote {
             match http::range(&at, off, n) {
                 Ok(b) => {
                     self.read.fetch_add(n as u64, Ordering::Relaxed);
+                    self.lost.store(false, Ordering::Relaxed);
                     return Ok(b);
                 }
                 Err(e) => last = Some(e),
@@ -549,6 +575,7 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
         ))
         .into());
     }
+    cache.room(need)?;
     ui.info(&format!("Looking up the adsb.lol archive for {list}..."));
     let plan = missing.into_iter().map(|d| Ok((d, Remote::open(&release(d)?)?))).collect::<Result<Vec<_>>>()?;
     let about = format!("about {:.1} GB, instead of {:.1} GB for everything", gb(need), gb(plan.iter().map(|p| p.1.size).sum()));
@@ -568,7 +595,11 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
         }
         let layout = match pool.layout(&remote.version) {
             Some(l) => l,
-            None => Layout::read(&remote).context(Unusable).with_context(|| format!("reading the {d} archive"))?,
+            // On a thread of its own, so that it can be stopped.
+            None => parallel(&[()], 1, |()| Layout::read(&remote), &mut remote.told(ui, 0, String::new()))
+                .map_err(judged)
+                .with_context(|| format!("reading the {d} archive"))?
+                .remove(0),
         };
         // What is left once the store, about half the size of the tracks, has grown too.
         let budget = (limit.saturating_sub(cache.size_bytes()) as f64 / 1.5) as u64;
@@ -586,6 +617,11 @@ fn fetch_area(cache: &Cache, dates: &[String], near: &Near, o: &FetchOptions, ui
         total += remote.read.load(Ordering::Relaxed);
     }
     Ok(total)
+}
+
+/// `Unusable`, unless it says nothing about the archive: a full disk, or the person asked to stop.
+fn judged(e: anyhow::Error) -> anyhow::Error {
+    if e.is::<std::io::Error>() || e.is::<Stopped>() { e } else { e.context(Unusable) }
 }
 
 /// The parts of `spans` on `date`, overlaps merged.
@@ -624,15 +660,26 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
     let extra = (EXTRA_M / 111_000.0, EXTRA_M / (111_000.0 * b.0.to_radians().cos()));
     let wide = (b.0 - extra.0, b.1 - extra.1, b.2 + extra.0, b.3 + extra.1);
     let bytes: u64 = heat.iter().map(|h| h.1).sum();
-    let share = |total: u64, label: String| move |done: usize, all: usize| ui.progress(&label, total * done as u64 / all as u64, total);
+    let share = |total: u64, label: String| remote.told(ui, total, label);
 
     let nearby = |h: &(u64, u64)| -> Result<HashSet<u32>> {
         let mut ids = HashSet::new();
         heatmap::aircraft_in(&remote.read(h.0, h.1 as usize)?, wide, &looked, max_alt_m + EXTRA_ALT_M, &mut ids).context(Unusable)?;
         Ok(ids)
     };
-    // Each is ~18 MB, so a few at a time is plenty.
-    let ids: BTreeSet<u32> = parallel(&heat, 4, nearby, &mut share(bytes, format!("flight data, {date}, who flew nearby")))?.into_iter().flatten().collect();
+    // Kept, since reading it again is most of what an interrupted download would cost a second time.
+    let of = format!("{}{wide:?} {looked:?} {max_alt_m}", remote.version);
+    let kept = pool.dir.join("nearby.json");
+    let known = std::fs::read(&kept).ok().and_then(|b| serde_json::from_slice::<(String, BTreeSet<u32>)>(&b).ok()).filter(|k| k.0 == of);
+    let ids = match known {
+        Some((_, ids)) => ids,
+        None => {
+            // Each is ~18 MB, so a few at a time is plenty.
+            let ids: BTreeSet<u32> = parallel(&heat, 4, nearby, &mut share(bytes, format!("flight data, {date}, who flew nearby")))?.into_iter().flatten().collect();
+            write_whole(&kept, &serde_json::to_vec(&(&of, &ids))?)?;
+            ids
+        }
+    };
     let wanted: Vec<u32> = ids.iter().copied().collect();
     let new: HashSet<u32> = wanted.par_iter().copied().filter(|&id| !pool.has(id)).collect();
     ui.info(&format!("  {date}: {} aircraft nearby, {} to fetch", ids.len(), new.len()));
@@ -640,14 +687,14 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
     let mut absent = Vec::new();
     if !new.is_empty() {
         if layout.marks.is_empty() {
-            layout.add_marks(remote, http::MAX_PARALLEL, &mut share(40_000_000, format!("flight data, {date}, finding their tracks"))).context(Unusable)?;
+            layout.add_marks(remote, http::MAX_PARALLEL, &mut share(40_000_000, format!("flight data, {date}, finding their tracks"))).map_err(judged)?;
             layout = pool.keep_layout(&remote.version, layout)?;
         }
         let dir = pool.traces();
         let save = |name: &str, bytes: &[u8]| write_whole(&dir.join(name), bytes);
         let est = 2_000_000 * new.len() as u64;
         absent = read_traces(remote, &layout, &new, http::MAX_PARALLEL, budget, &save, &mut share(est, format!("flight data, {date}, their tracks")))
-            .map_err(|e| if e.is::<std::io::Error>() { e } else { e.context(Unusable) })?;
+            .map_err(judged)?;
     }
     // Of the ones just asked for: those fetched earlier say nothing about this archive.
     if absent.len() * 10 > new.len().max(10) {
