@@ -254,9 +254,12 @@ async function home(mine) {
   panel(welcome(mineToo));
   const data = await sampleData("two-passes");
   if (mine !== route) return;
+  $("showing").hidden = false; // whatever is drawn here is a sample, moving or not
   await show(data);
-  if (mine !== route || still.matches) return;
-  player.setSilent(true); player.loop = true; setSpeed(4); player.seek(150); player.play(); $("showing").hidden = false;
+  if (mine !== route) return;
+  player.setSilent(true); player.loop = true; setSpeed(4); player.seek(150);
+  if (still.matches) return;
+  player.play();
   if (map.s.three) setTimeout(() => { if (mine === route && map.camera === "free") map.view("circle"); }, 1000);
 }
 
@@ -568,7 +571,7 @@ player.addEventListener("state", () => { if (!filming) return; if (player.playin
 /** What a saved picture says under the map. */
 const words = () => ({
   title: cur?.possible ? `Possible, not confirmed: ${coordText(cur.mic[1], cur.mic[0])}` : cur?.mic ? `Recorded near ${coordText(cur.mic[1], cur.mic[0])}` : cur?.result ? "Can't tell where this was recorded" : "Dopplerprint",
-  line: [cur?.title, cur?.result?.confidence && `confidence ${cur.result.confidence.level}`, dayFirst(cur?.result?.clock?.start_utc)].filter(Boolean).join(", "), note: $("callout").textContent,
+  line: [cur?.id && "Sample, not a recording of yours", cur?.title, cur?.result?.confidence && `confidence ${cur.result.confidence.level}`, dayFirst(cur?.result?.clock?.start_utc)].filter(Boolean).join(", "), note: $("callout").textContent,
 });
 $("wide").onclick = () => {
   const on = document.body.classList.toggle("wide");
