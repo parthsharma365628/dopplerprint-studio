@@ -2006,3 +2006,11 @@ free/wide/skip/styp box plus stray tail bytes is still refused.
   another closed, and browsers keep theirs open. On all systems, in every version since the first web server.
 - 2026-12-25 17:25 IST (Claude): a copy of the library in `vendor/tiny_http` counts the tasks already queued. New test
   `connections_opened_together_are_all_answered`: without the fix it stops in the 2nd of 40 rounds, with it all 40 pass, 8 runs of 8.
+
+### BUG-20261225-W4 (P3) — The test for stopping a search fails on a slow computer
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 18:48 IST, by CI on Windows, PR #48
+- Where: `crates/dp-serve/tests/http.rs` (`deleting_a_recording_being_analysed_stops_the_search`)
+- Wrong result: it stopped the running search and then deleted the waiting one, which could have started by then (202, not 200).
+  The server was right.
+- 2026-12-25 18:52 IST (Claude): the test deletes the waiting one first, while the other still runs.

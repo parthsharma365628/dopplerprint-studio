@@ -311,9 +311,10 @@ fn deleting_a_recording_being_analysed_stops_the_search() {
     let new = |n: &str| upload(&h, n, json!({ "start": START }), WAV).json()["id"].as_str().unwrap().to_string();
     let (running, waiting) = (new("a.wav"), new("b.wav"));
     std::thread::sleep(Duration::from_millis(100));
+    // The waiting one first: it starts as soon as the other has stopped.
+    assert_eq!(request(&h, "DELETE", &format!("/api/jobs/{waiting}"), &[], b"").status, 200);
     let r = request(&h, "DELETE", &format!("/api/jobs/{running}"), &[], b"");
     assert_eq!((r.status, r.json()["stopping"].as_str()), (202, Some(running.as_str())));
-    assert_eq!(request(&h, "DELETE", &format!("/api/jobs/{waiting}"), &[], b"").status, 200);
     let outcome = &wait_done(&h, &running)["outcome"];
     assert!(outcome["status"] == "error" && outcome["message"].as_str().unwrap().contains("You stopped this search"), "{outcome}");
     assert_eq!(request(&h, "GET", "/api/jobs", &[], b"").json()["jobs"].as_array().unwrap().len(), 1);
