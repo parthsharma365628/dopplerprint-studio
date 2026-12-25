@@ -1629,3 +1629,54 @@ seen_pos > 0 because in_s = -age.
   box, and the MP4 reader took them for the start of another.
 - 2026-12-25 13:33 IST (Claude): up to 7 bytes after the last whole box, too few for a box, are left out. Test
   `stray_bytes_after_the_last_box_are_left_out`; the recording itself now opens and all of it is read.
+- 2026-12-25 14:45 IST (Claude, flight data): that test is now part of `stray_bytes_and_leading_padding_are_kept_from_the_reader`.
+
+### BUG-20261225-112 (P2, PR #45) — Small trailing box + stray bytes still refused (residual W2)
+
+- Status: RESOLVED (commit `3fdf390`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/audio/decode.rs (boxes_only())
+- Wrong result: the walk requires len - at >= 16 to examine a box, so a
+    tail of (last box + stray) under 16 bytes is never consumed and
+len - at >= 8 returns the file uncut. ftyp+moov+8-byte free box
+3 stray bytes → same "unrecognised container: end of stream" refusal
+W2 claimed fixed. Any last box of 8-12 bytes with 1-7 stray bytes hits it.
+- 2026-12-25 14:45 IST (Claude, flight data): boxes are walked as long as 8 bytes, the least a box can be, are left. Test
+  `stray_bytes_and_leading_padding_are_kept_from_the_reader` has last boxes of 8, 12 and 15 bytes with 0 to 7 stray bytes. An
+  ffmpeg M4A with an 8-byte `free` box and 3 stray bytes was refused before and now decodes to the same samples as without.
+
+### BUG-20261225-113 (P3, PR #45) — MP4 not starting with ftyp not cut (residual W2)
+
+- Status: RESOLVED (commit `3fdf390`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/audio/decode.rs (boxes_only())
+- Wrong result: at == 0 && head[4..8] != b"ftyp" breaks with at = 0,
+    file returned whole. An MP4/M4A starting with a legitimate
+free/wide/skip/styp box plus stray tail bytes is still refused.
+- 2026-12-25 14:45 IST (Claude, flight data): `free`, `skip`, `wide` and `styp` may come before `ftyp`. Cutting the tail wasn't enough: the reader (symphonia
+  0.5.5) refuses every file with padding before `ftyp`, stray bytes or not, so the two are now read in the other order; all
+  other bytes keep their place. An ffmpeg M4A with a `free` box in front, with and without stray bytes, was refused before
+  and now decodes to the same samples as the plain file. Same test as 112. A file without any `ftyp` stays refused.
+
+### BUG-20261225-114 (P3, PR #45) — Cut::seek diverges from File
+
+- Status: RESOLVED (commit `3fdf390`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/audio/decode.rs (Cut::seek)
+- Wrong result: SeekFrom::End(d) with d < -len saturates to Ok(0)
+    instead of erroring like std::fs::File; Start/Current beyond len
+    unclamped. Whether symphonia seeks that way is unproven; likely harmless.
+- 2026-12-25 14:45 IST (Claude, flight data): seeking to before the start is an error, and past the end is allowed and reads nothing, as with a file. Same test.
+
+### BUG-20261225-115 (P3, PR #39) — Genuine permission errors delayed ~3 s per operation
+
+- Status: RESOLVED (commit `4744544`)
+- Found: 2026-12-25 13:45 IST, at main 4af8872
+- Where: crates/dp-core/src/files.rs (held())
+- Wrong result: retries on any Windows error 5/32/145, including real
+    ACL/read-only failures waiting cannot mend; ingest_day stacks three
+    such ops (~9 s) before failing. Final error still correct; delay only.
+- 2026-12-25 14:45 IST (Claude, flight data): "access denied" is told at once when nothing can be written beside the file either, or the target is a
+  read-only file; a file in use is still waited for. Windows test `what_the_user_may_not_change_is_told_at_once` denies
+  access with icacls. Left: a file that alone is denied in a folder that isn't still takes 3 seconds, as Windows gives the
+  same error for both.
