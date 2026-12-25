@@ -302,8 +302,7 @@ impl Ctx<'_> {
                 return None;
             }
             let (s, shift) = sweep(&self.spec, &curve(track, obs, &self.p.atmosphere, arrive), e, at, play, how);
-            // Sound is looked at in whole hops, which can be longer than the play.
-            start.get_or_insert(arrive - (e.tc + shift.clamp(play.0, play.1)));
+            start.get_or_insert(arrive - (e.tc + shift));
             total += s.z;
             ids[e.index].clone_from(&track.id);
             events[e.index] = s;
@@ -380,14 +379,14 @@ const FULL: Sweep = Sweep { scales: SCALE_STEPS, step: 1 };
 
 /// Best mean brightness under the curve placed at `at` plus something in `play`, over its pitch and scale, and the shift used.
 fn sweep(spec: &Spec, vr: &[f64], e: &Heard, at: f64, play: (f64, f64), how: Sweep) -> (EventScore, f64) {
-    // Whole hops, or none when the play is less than one.
+    // Whole hops, or the least shift allowed when the play holds none.
     let hops = (play.0 / HOP_S).ceil() as i64..=(play.1 / HOP_S).floor() as i64;
-    let hops = if hops.is_empty() { 0..=0 } else { hops };
-    let k0 = spec.frame(at - HALF_S);
+    let (hops, from) = if hops.is_empty() { (0..=0, 0f64.clamp(play.0, play.1)) } else { (hops, 0.0) };
+    let k0 = spec.frame(at + from - HALF_S);
     let spread = |i: usize, steps: usize, w: f64| if steps == 1 { 1.0 } else { 1.0 - w + 2.0 * w * i as f64 / (steps - 1) as f64 };
     let Sweep { scales, step } = how;
     let norm = 1.0 / (vr.len().div_ceil(step) * e.harmonics.len()) as f64;
-    let mut best = (EventScore { z: f64::NEG_INFINITY, f0: e.f0, coverage: 0.0 }, 0.0);
+    let mut best = (EventScore { z: f64::NEG_INFINITY, f0: e.f0, coverage: 0.0 }, from);
     let mut line = vec![0.0; vr.len()];
     // Frequency bin of each frame and harmonic, the same for every shift.
     let mut bins: Vec<(i64, u32)> = Vec::with_capacity(vr.len() * e.harmonics.len());
@@ -402,7 +401,7 @@ fn sweep(spec: &Spec, vr: &[f64], e: &Heard, at: f64, play: (f64, f64), how: Swe
             for sh in hops.clone() {
                 let sum = bins.iter().map(|&(k, j)| spec.get(k + sh, j) as f64).sum::<f64>();
                 if sum * norm > best.0.z {
-                    best = (EventScore { z: sum * norm, f0, coverage: 1.0 }, sh as f64 * HOP_S);
+                    best = (EventScore { z: sum * norm, f0, coverage: 1.0 }, from + sh as f64 * HOP_S);
                 }
             }
         }

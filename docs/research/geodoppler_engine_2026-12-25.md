@@ -64,6 +64,16 @@ those 3 were right.
 
 So the wrong-time rate was 3 of 28 here and 2 of 29 on real clips. These counts are too small to tell apart.
 
+**Since logged paths are smoothed** ([research note](logged_paths_2026-12-25.md)), this engine was run again on all of these.
+The tables above are from before that. The differences are too small to call better or worse:
+
+| Recordings | | Answered | Within 1 km | Wrong time: answered |
+|---|---|---|---|---|
+| 40 real clips | before | 25 | 20 | 2 of 40 |
+| | since | 26 | 20 | 2 of 40 |
+| 28 simulated | before | 12 | 12 | 3 of 28 |
+| | since | 12 | 11 | 4 of 28 |
+
 **When both engines are asked** (the clips and the `tight` simulations above, 43 recordings):
 
 | | True start time | Wrong start time |
