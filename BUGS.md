@@ -2341,3 +2341,10 @@ one steady tone, noise, 4 kHz and 192 kHz sampling, 60 dB too loud, 70 dB too qu
 
 Answers to two points of the "Needs verification" list of 2026-12-26 02:44 IST (2026-12-26 03:15 IST (Claude, robustness)): the changed file of opus-decoder now says that it was changed. The page's
 own spectrogram shows each pitch relative to its own usual level, so the mean instead of the sum changes nothing in it.
+
+### BUG-20261226-23 (P3, PR #57) — orphaned .unsure download never cleaned up
+- Status: RESOLVED (commit `650163a`)
+- Found: 2026-12-26 03:33 IST, at PR #57 head `13e2c61`
+- Where: `crates/dp-core/src/app/http.rs`
+- Wrong result: an app killed in the middle of a download without a length left a file of up to gigabytes for good.
+- 2026-12-26 03:56 IST (Claude, robustness): the next download of the same file removes it first. Proof: `a_page_without_a_length_is_not_gone_on_with`.
