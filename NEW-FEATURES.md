@@ -390,3 +390,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   Search several recordings made at one spot, at any times, as one: each keeps its own clock and flights, and their scores are added. A
   recording that fits no better than flights from other times would is left out. This is the "same-site" idea in echolocate's `fuse-site`
   ([note](docs/research/similar_projects_2026-11-05.md)); no code was taken, as it has to work on this engine's own scores.
+- 2026-12-26 01:45 IST (Claude, same spot thread), new entry FEAT-20261226-S2, chosen by the owner from a list of ideas: `ACCEPTED`, `DONE` in the
+  commit that names it. Record on a phone while the computer searches: a code on Locate opens the site on the phone over https. This is the
+  https route that FEAT-20261225-03 left open. Reused: tiny_http's own https with a current rustls, rcgen, qrcode. Checked with Chromium as the
+  phone, **not on a real phone**. Proof: `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on` and the web check with this number.

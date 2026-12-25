@@ -27,7 +27,8 @@
 | Try a spot | Drag a pin to see the pitch a microphone there would have heard |
 | Measure | Distance from the answer to a known spot |
 | My recordings | Search and filter; every located recording is a dot on the map |
-| Record here | On Locate: records with the computer's microphone, with echo and noise clean-up off, and fills in the start time from the clock, give or take 10 seconds. Browsers allow this only on https or on the computer that runs the site, so a phone on the home network has to use its own recorder. If you ask for it, the page remembers where you were in this browser, never sends it, and shows it beside the answer |
+| Record here | On Locate: records with the computer's microphone, with echo and noise clean-up off, and fills in the start time from the clock, give or take 10 seconds. Browsers allow this only on https or on the computer that runs the site, so a phone goes through "Record with your phone". If you ask for it, the page remembers where you were in this browser, never sends it, and shows it beside the answer |
+| Record with your phone | On Locate: shows a code that opens the site on a phone in the same network, where "Record here" works. The computer does the search. Off until asked for ([how it is kept safe](#a-phone-on-the-same-network)) |
 | Use only part of it | On Locate: drag the two edges on the picture of the sound. The browser cuts the recording and moves the start time along, then uploads only that part. See "Cutting a recording" below |
 | Engine only | Plays just the engine's traced note and its overtones, with other sounds filtered out |
 | Other searches | On a result: every search of the same recording, with a warning when their answers are over 1 km apart |
@@ -95,6 +96,19 @@ Pages, tabs and the strip with the way back are in `pages.js`. The pictures on t
 and settings; the place comes from the form. The server refuses a recording without a start time, the same sound twice, a search over
 several days, the second engine, and a form without a place. A first upload can't have `also`.
 
+## A phone on the same network
+
+Browsers give a page the microphone only over https, so "Record with your phone" opens a second address for it (`phone.rs`):
+
+- It is off until a page on the computer itself turns it on, and it ends with the program. The usual address stays on this computer only.
+- It listens on the computer's own network address, port 8747 or the next free one, and answers no other host name.
+- The code holds a random 128-bit secret. Opening it once gives the phone a cookie; without that every request gets 403. Turning it
+  off and on again makes a new secret, which locks earlier phones out.
+- The certificate is made on the spot and never saved. No authority vouches for it, so the phone warns once each time it is new.
+- A phone that is in can do what the page can: see, search and delete recordings. It can't turn the address on or off.
+
+Checked with Chromium as the phone, using its test microphone. **Not tried on a real phone yet**, neither Android nor iPhone.
+
 ## Correcting curves
 
 `rerun` accepts two extra form fields. `settings` is the whole settings object from `trace`. `passes` is a list of
@@ -110,7 +124,8 @@ chance check, so the site shows the count beside the result and in the editor.
 
 | Endpoint | Returns | Used by |
 |---|---|---|
-| `GET /api/info` | Version and upload limit | Header, form |
+| `GET /api/info` | Version, upload limit, and `phone: {on}` when this page can turn on an address for a phone | Header, form |
+| `POST /api/phone` | `{on, ip?}` turns that address on or off and gives `{url, code}`, the code as rows of 0 and 1. Refused on the phone's own address | Record with your phone |
 | `GET /api/jobs` | The newest 200 recordings, without their files or progress, and how many there are in all. `?before={id}` gives the next 200 older than that one | My recordings |
 | `POST /api/jobs` | A new job. Body is the audio; `X-Filename` and `X-Locate` carry the form | Locate |
 | `GET /api/jobs/{id}` | State, progress and outcome | Progress and result |
@@ -195,5 +210,5 @@ MapLibre GL JS (BSD-3-Clause) and Barlow (OFL) are in `web/vendor` with their li
 cut down from audiobuffer-to-wav (MIT), whose licence is there too. `samples/basemap.json` is from
 Overture Maps, © OpenStreetMap contributors (ODbL). `samples/states.json` is from us-atlas (US Census, public domain).
 
-The web server is tiny_http 0.12 (MIT or Apache-2.0), kept in `vendor/tiny_http` with its licences and one fix
-(BUG-20261225-W3).
+The web server is tiny_http 0.12 (MIT or Apache-2.0), kept in `vendor/tiny_http` with its licences, one fix
+(BUG-20261225-W3) and a current rustls for https. The phone's certificate comes from rcgen and its code from qrcode (both MIT or Apache-2.0).

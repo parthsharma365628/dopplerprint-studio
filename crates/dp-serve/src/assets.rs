@@ -57,6 +57,7 @@ pub fn get(path: &str) -> Option<(&'static [u8], &'static str)> {
         "timeline.js" => JS,
         "trace.js" => JS,
         "record.js" => JS,
+        "phone.js" => JS,
         "trim.js" => JS,
         "when.js" => JS,
         "samples/basemap.json" => JSON,

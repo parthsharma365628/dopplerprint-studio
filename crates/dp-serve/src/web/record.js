@@ -5,7 +5,7 @@ import { metresText } from "./explain.js";
 
 const LONGEST = 20 * 60; // seconds
 /** Why this page can't record, or null. Browsers give out the microphone only on https or on the computer the page came from. */
-const cannot = () => (!globalThis.isSecureContext ? "You can record here only in a browser on the computer that runs Dopplerprint. On another device, record with its own app and add the file."
+const cannot = () => (!globalThis.isSecureContext ? "You can record here only in a browser on the computer that runs Dopplerprint, or on a phone that scanned its code (“Record with your phone”). Otherwise record with another app and add the file."
   : !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined" ? "This browser can't record. Add a file instead." : null);
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -14,7 +14,9 @@ async function record(tick) {
   // Speech clean-up would remove exactly the steady engine note this is about.
   const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
   let ctx;
-  const off = () => { mic.getTracks().forEach((t) => t.stop()); ctx?.close(); };
+  // A phone that falls asleep stops recording.
+  const awake = navigator.wakeLock?.request("screen").catch(() => null);
+  const off = () => { awake?.then((l) => l?.release()); mic.getTracks().forEach((t) => t.stop()); ctx?.close(); };
   try { return await listen(); } catch (e) { off(); throw e; }
 
   async function listen() {
@@ -47,7 +49,7 @@ export function recorder(done) {
   const leaving = (e) => e.preventDefault();
   const stop = async () => {
     const now = on; on = null; button.disabled = true; level.hidden = true; removeEventListener("beforeunload", leaving);
-    try { const r = await now.stop(); say.textContent = "Recorded. The start time comes from this computer's clock, so check that the clock is right."; done(r); }
+    try { const r = await now.stop(); say.textContent = "Recorded. The start time comes from this device's clock, so check that the clock is right."; done(r); }
     catch { say.textContent = "Nothing could be recorded. Check the microphone, or add a file."; }
     button.disabled = false; button.textContent = "Record here";
   };

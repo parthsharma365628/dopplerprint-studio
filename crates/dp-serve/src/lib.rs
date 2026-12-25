@@ -5,6 +5,7 @@ mod backend;
 mod fake;
 mod http;
 mod jobs;
+mod phone;
 mod upload;
 
 pub use backend::*;
@@ -88,14 +89,8 @@ pub fn start(args: &ServeArgs, backend: Box<dyn LocateBackend>) -> Result<Handle
         }
         hs
     });
-    let ctx = Arc::new(http::Ctx { store, queue, backend, max_upload: args.max_upload_mb.saturating_mul(1024 * 1024), hosts, looks: Default::default() });
-    let srv = server.clone();
-    let accept = std::thread::Builder::new().name("dp-serve-accept".into()).spawn(move || {
-        for req in srv.incoming_requests() {
-            let ctx = ctx.clone();
-            let _ = std::thread::Builder::new().name("dp-serve-req".into()).spawn(move || http::handle(&ctx, req));
-        }
-    })?;
+    let ctx = Arc::new(http::Ctx { store, queue, backend, max_upload: args.max_upload_mb.saturating_mul(1024 * 1024), hosts, looks: Default::default(), phone: loopback.then(Default::default), key: None });
+    let accept = http::accept(server.clone(), ctx)?;
     Ok(Handle { addr, server, accept })
 }
 

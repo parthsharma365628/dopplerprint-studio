@@ -1,6 +1,7 @@
 //! Routing and handlers. Every API error is `{"error": "<human sentence>"}` with a 4xx/5xx status.
 //!
-//! - `GET  /api/info` → `{max_upload_bytes, version}`
+//! - `GET  /api/info` → `{max_upload_bytes, version, phone?}`; `phone` is there when this page can turn on an address for a phone
+//! - `POST /api/phone` `{on, ip?}` → `{url, code}`: turns that address on or off, only for a page on this computer
 //! - `GET  /api/jobs` → `{jobs: [Job], total}`: the newest [`LISTED`], with only what a list shows; `?before={id}` gives
 //!   the ones older than that recording
 //! - `POST /api/jobs` raw audio body, `X-Filename`, `X-Locate: <percent-encoded JobForm JSON>` → 202 Job
@@ -15,6 +16,7 @@
 //! - `GET  /api/jobs/{id}/audio` → the uploaded recording
 //! - `DELETE /api/jobs/{id}` → 200, removes the recording and its results; while it is being analysed → 202, stops that and keeps it
 
+use crate::phone;
 use crate::jobs::{Job, JobForm, Queue, State, Store, now, request};
 use crate::assets;
 use crate::backend::LocateBackend;
@@ -42,6 +44,20 @@ pub struct Ctx {
     /// bound to all interfaces, where the LAN address is unknowable.
     pub hosts: Option<Vec<String>>,
     pub looks: Looks,
+    /// Turns the phone's address on. `None` on that address itself and on anything else reached over a network.
+    pub phone: Option<phone::Switch>,
+    /// What a request has to know, on the phone's address.
+    pub key: Option<String>,
+}
+
+/// Answers requests, each on a thread of its own, until the server is unblocked.
+pub fn accept(server: Arc<tiny_http::Server>, ctx: Arc<Ctx>) -> std::io::Result<std::thread::JoinHandle<()>> {
+    std::thread::Builder::new().name("dp-serve-accept".into()).spawn(move || {
+        for req in server.incoming_requests() {
+            let ctx = ctx.clone();
+            let _ = std::thread::Builder::new().name("dp-serve-req".into()).spawn(move || handle(&ctx, req));
+        }
+    })
 }
 
 /// Recordings being looked at. One is listened to at a time, and a page's newer file replaces its older one, so that
@@ -128,6 +144,16 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
     }
     let path = req.url().split('?').next().unwrap_or("").to_string();
     let method = req.method().clone();
+    if let Some(key) = &ctx.key {
+        if path.strip_prefix("/open/").is_some_and(|k| phone::same(k, key)) {
+            let cookie = format!("{COOKIE}={key}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=2592000");
+            return Response::empty(303).with_header(h("Location", "/#new")).with_header(h("Set-Cookie", &cookie)).with_header(h("Referrer-Policy", "no-referrer")).boxed();
+        }
+        let known = header(req, "Cookie").is_some_and(|c| c.split(';').any(|c| c.trim().split_once('=').is_some_and(|(n, v)| n == COOKIE && phone::same(v, key))));
+        if !known {
+            return error(403, "Scan the code on the computer again to open Dopplerprint here.");
+        }
+    }
     if method == Method::Get
         && let Some((body, ctype)) = assets::get(path.trim_start_matches('/'))
     {
@@ -139,7 +165,8 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
     }
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     match (method, parts.as_slice()) {
-        (Method::Get, ["api", "info"]) => ok(json!({ "max_upload_bytes": ctx.max_upload, "version": env!("CARGO_PKG_VERSION") })),
+        (Method::Get, ["api", "info"]) => ok(json!({ "max_upload_bytes": ctx.max_upload, "version": env!("CARGO_PKG_VERSION"), "phone": ctx.phone.as_ref().map(|p| json!({ "on": p.url().is_some() })) })),
+        (Method::Post, ["api", "phone"]) => for_phone(ctx, req),
         (Method::Get, ["api", "jobs"]) => ok(library(ctx, before(req.url()).as_deref())),
         (Method::Post, ["api", "jobs"]) => create(ctx, req),
         (Method::Post, ["api", "look"]) => look(ctx, req),
@@ -299,6 +326,29 @@ fn flight_log(ctx: &Ctx, req: &mut Request) -> Resp {
 
 /// Same audio, new answers (typically after a needs-input result). Requires a JSON content type,
 /// which likewise forces a preflight.
+/// The cookie that lets a phone in once it has opened the address with the secret.
+const COOKIE: &str = "dopplerprint";
+
+fn for_phone(ctx: &Ctx, req: &mut Request) -> Resp {
+    let Some(switch) = &ctx.phone else { return error(403, "Only a page on the computer itself can turn this on.") };
+    let body: Value = match json_body(req) {
+        Ok(b) => serde_json::from_str(&b).unwrap_or_default(),
+        Err(r) => return r,
+    };
+    if body["on"] != json!(true) {
+        switch.off();
+        return ok(json!({ "url": null }));
+    }
+    let ip = match body["ip"].as_str().map(str::parse).transpose() {
+        Ok(i) => i,
+        Err(_) => return error(400, "That isn't a network address."),
+    };
+    match switch.on(ctx, ip).and_then(|url| Ok(json!({ "code": phone::code(&url)?, "url": url }))) {
+        Ok(v) => ok(v),
+        Err(e) => error(409, &e.to_string()),
+    }
+}
+
 fn rerun(ctx: &Ctx, req: &mut Request, id: &str) -> Resp {
     let body = match json_body(req) {
         Ok(b) => b,

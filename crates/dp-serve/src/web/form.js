@@ -5,6 +5,7 @@ import { startField } from "./start.js";
 import { covered } from "./map.js";
 import { metresText } from "./explain.js";
 import { placed } from "./place.js";
+import { phone } from "./phone.js";
 import { recorder } from "./record.js";
 import { sendLog } from "./api.js";
 import { coming } from "./coming.js";
@@ -28,6 +29,7 @@ export class LocateForm extends EventTarget {
     const opt = (rows, sel) => rows.map(([v, t]) => new Option(t, v, v === sel, v === sel));
     const change = () => { this.hints(); this.area(); };
     this.scope = new Scope(() => this.values(), change);
+    this.phone = phone();
     this.look = new Look(() => this.el, () => { this.saved(this.length); if (this.el.isConnected) this.hints(); });
     this.el = h("form", { noValidate: true, onsubmit: (e) => { e.preventDefault(); this.submit(); } },
       h("h1", {}, "Locate a recording"),
@@ -36,7 +38,7 @@ export class LocateForm extends EventTarget {
         h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A")),
         h("input", { id: "file", type: "file", className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.m4a,.aac", onchange: (e) => this.choose(e.target.files[0]) }),
         this.look.heard,
-        recorder((r) => this.recorded(r)),
+        recorder((r) => this.recorded(r)), this.phone.el,
         // Looking goes on while another page is open, when the form isn't in the document.
         coming(() => this.el.querySelector("#near").value.trim() || null, () => this.making(this.fresh)),
         h("label", { className: "check", id: "spot-row", hidden: true }, h("input", { type: "checkbox", id: "spot-on", onchange: (e) => this.remember(e.target.checked) }), h("span", {}, "Remember where I am, to check the answer", h("small", { id: "spot-note" }, "Kept in this browser only. The search doesn't get it."))),

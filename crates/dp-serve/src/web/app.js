@@ -697,7 +697,7 @@ addEventListener("hashchange", go);
 async function start() {
   const get = (n) => fetch(`samples/${n}.json`).then((r) => r.json());
   const base = Promise.all([get("basemap"), get("states")]).then(([b, s]) => map.set({ local: { ...b, features: [...b.features, s] } })).catch(() => {});
-  engine = await api.info().catch(() => null);
+  engine = await api.info().catch(() => null); form.phone.show(engine?.phone);
   if (engine) form.maxUpload = engine.max_upload_bytes;
   $("engine").textContent = engine ? `Engine ${engine.version} ready` : "Preview, no engine";
   $("engine").className = engine ? "ok" : "";

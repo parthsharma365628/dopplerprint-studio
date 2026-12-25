@@ -271,3 +271,5 @@ body.listening .pin-best { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
 .on-air::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--magenta); }
+#phone svg { display: block; width: min(260px, 100%); margin: 10px 0; background: #fff; fill: #000; border: 1px solid var(--line); }
+#phone ol { padding-left: 22px; display: grid; gap: 6px; }

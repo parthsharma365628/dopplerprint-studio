@@ -233,7 +233,7 @@ day is downloaded into the [cache](#cache) unless that would pass `--max-cache-g
 | `--cache`, `--max-cache-gb`, `--config` | as for `locate` | |
 | `--demo` | off | Canned results; no audio is analysed. |
 | `--port` | `8737` | If it is taken, the next free port up to +10 is used. `0` picks any free port. |
-| `--host` | `127.0.0.1` | Only this computer can reach the page. `0.0.0.0` exposes it to your network with **no authentication**. |
+| `--host` | `127.0.0.1` | Only this computer can reach the page. `0.0.0.0` exposes it to your network with **no authentication**. To record with a phone, use "Record with your phone" on the page instead ([how](WEB.md#a-phone-on-the-same-network)). |
 | `--jobs` | `<cache>/jobs` | One folder per recording: `job.json` (form, status, progress, outcome), the audio, `results/`. |
 | `--max-upload-mb` | `1024` | Larger uploads are refused. |
 | `--open` | off | Opens the page in your default browser. |

@@ -24,6 +24,7 @@ for the code rules and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the desi
 | `crates/dp-core/src/app/live.rs`, `adsb/flightlog.rs` | Planes about to pass, from live positions ([research note](docs/research/live_passes_2026-12-25.md)); flight logs of the user's own |
 | `crates/dp-cli` | The `dopplerprint` command |
 | `crates/dp-serve` | The local web server and web app ([docs/WEB.md](docs/WEB.md)) |
+| `crates/dp-serve/src/phone.rs` | The https address for a phone on the same network, and who gets in ([docs/WEB.md](docs/WEB.md#a-phone-on-the-same-network)) |
 | `crates/dp-serve/src/web` | The site: plain JS modules, embedded by `assets.rs`, no build step |
 | `crates/dp-py`, `python/` | Python package and data preparation |
 | `experiments/`, `tools/` | Evaluation configs and scripts |

@@ -64,6 +64,18 @@ const setStart = async (p, iso) => { await p.fill("#day", iso.replace(/^..(..)-(
 const startOf = (p) => p.evaluate(() => document.querySelector("#start").value);
 
 const CHECKS = {
+  "FEAT-20261226-S2: a code opens the site on a phone, and only the computer itself offers it": async (b, base) => {
+    const asked = [], code = ["101", "010", "111"], url = "https://192.168.1.5:8747/open/0123456789abcdef";
+    let fail = true;
+    const answer = (q) => { const { on } = JSON.parse(q.postData()); asked.push(on); return on && fail ? { status: 409, json: { error: "This computer isn't on a network." } } : on ? { url, code } : { url: null }; };
+    const info = (phone) => ({ "GET /api/info": { version: "test", max_upload_bytes: 1e9, ...(phone && { phone }) }, "POST /api/phone": answer });
+    let p = await open(b, base, info({ on: false })); await go(p, base, "new");
+    await p.click("#phone summary"); await p.click("#phone-on"); await p.waitForSelector("text=This computer isn't on a network.");
+    fail = false; await p.click("#phone-on"); await p.waitForSelector("#phone svg");
+    assert.equal((await p.getAttribute("#phone path", "d")).match(/M/g).length, 6); assert.match(await p.textContent("#phone"), /192\.168\.1\.5:8747/); assert.doesNotMatch(await p.textContent("#phone"), /0123456789abcdef/);
+    await p.click("#phone-off"); await p.waitForSelector("#phone-on"); assert.deepEqual(asked, [true, true, false]); await p.close();
+    p = await open(b, base, info(null)); await go(p, base, "new"); await p.waitForSelector("#rec"); assert.ok(await p.isHidden("#phone")); assert.equal(asked.length, 3); await p.close();
+  },
   "FEAT-20261226-S1: recordings of one spot are searched as one": async (b, base) => {
     const d = structuredClone(sample("one-pass")), other = { ...job("inconclusive"), id: "0123456789ab-cdef02", file_name: "bench <b>.wav", attempt: 1 }; let sent;
     const mine = job("found", { attempt: 1 }), far = { ...job("found"), id: "0123456789ab-cdef03", file_name: "far.wav", form: { start: "2026-09-08T09:23:30-04:00", near: "Boston" } }, noTime = { ...job("needs_input"), id: "0123456789ab-cdef04", file_name: "undated.wav", form: {} };
