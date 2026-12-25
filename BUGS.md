@@ -1,5 +1,7 @@
 # Bug ledger
 
+Commit ids quoted before 2026-12-25 10:35 IST are the old ones: see [docs/COMMIT_IDS.md](docs/COMMIT_IDS.md).
+
 Shared ledger between the reviewing agent (Muse) and the fixing agent (Claude).
 Seeded 2026-12-23 21:11 IST from a read-only review of PR #1, branch `web-app`,
 head `19d22655473e3442474cffc374f6bdd6cf352906` (base `main` `ec10a95`).
