@@ -291,6 +291,23 @@ fn a_straight_pass_is_not_joined() {
 }
 
 #[test]
+fn a_line_ends_where_the_plane_fades_not_where_the_wind_does() {
+    let f = Flyover { f0: 110.0, v: 60.0, d: 500.0, ta: 35.0, alt_frac: 0.7, mic_h: 1.5, reflect: 0.0, harmonics: vec![(1, 1.0), (2, 0.6), (3, 0.4)], c: C };
+    let mut rng = Rng(5);
+    let plane = f.render(4000, 90.0, 0.0, &mut rng);
+    // The plane is gone after 50 s; gusts follow, louder than the usual level at every pitch.
+    let samples = plane.iter().enumerate().map(|(i, x)| {
+        let t = i as f64 / 4000.0;
+        let gust = if (50.0..65.0).contains(&t) { 2.0 } else { 1.0 };
+        (if t < 50.0 { *x } else { 0.0 }) + (0.2 * gust * rng.gauss()) as f32
+    });
+    let ev = super::discover_audio(&Audio { sample_rate: 4000, samples: samples.collect() }, &DiscoverConfig::default());
+    let e = ev.iter().max_by(|a, b| a.snr.total_cmp(&b.snr)).expect("an event");
+    let (a, b) = (e.ridge.t[0], *e.ridge.t.last().unwrap());
+    assert!(a < 5.0 && (48.0..53.0).contains(&b), "heard {a:.1}-{b:.1} s, the plane is there until 50 s");
+}
+
+#[test]
 fn a_second_listen_only_when_nothing_was_heard() {
     let plane = Flyover { f0: 95.0, v: 60.0, d: 500.0, ta: 45.0, alt_frac: 0.7, mic_h: 1.5, reflect: 0.3, harmonics: vec![(1, 1.0), (2, 0.6)], c: C };
     let cfg = DiscoverConfig::default();

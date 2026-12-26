@@ -4,6 +4,7 @@ mod candidate;
 mod comb;
 mod cvlm;
 mod discover;
+mod ends;
 pub mod explain;
 mod fit;
 mod linalg;

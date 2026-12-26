@@ -163,6 +163,8 @@ Measured on exact CV passes (`events/measure/fitbias.rs`): |d| â‰¤ 0.5 %, |v| â‰
   - the joint fit's rmse is within a tolerance taken from the *stronger* fragment. A weak, noisy fragment must not loosen it.
 
   A rejected pair is remembered and never retried.
+- **`without_faint_ends`** (`events/ends.rs`). Before the fit, and again for joined pieces, each end is cut back to where the tone last stood out from the pitches
+  beside it: a gust raises those too, so it can't carry a line on ([measurements](research/line_ends_2026-12-26.md)).
 - **`same_source_keep`.** After the fits, the weaker of two events is dropped if the two lines keep a constant log-ratio through a fall of at least 6 bins. This catches piston shaft orders and exhaust-versus-prop ratios that are not small integers.
 
 ## CV fit (`events/fit.rs`, `events/stats.rs`)
@@ -238,6 +240,7 @@ Fit, split and held-out results are in `research_notes/Doppler localization veri
 | One aircraft reported several times | `merge_related` and `same_source_keep` |
 | Faint pass broken into pieces | `stitch` with a prediction check |
 | One circling aircraft cut wherever its pitch rises | `join_turns` (`events/turning.rs`): pieces that carry on from one another become one event; `fit_span` marks the piece its straight fit describes |
+| Line carried on by wind after the plane has faded | `without_faint_ends` |
 | Slow-pass asymptotes whitened away | Quantile floor over 60 s, global MAD |
 | Garbage fits pinned at the limits | `max_speed_mps` and `min_cpa_m` |
 | Gain or level dependence | Fully relative whitening |

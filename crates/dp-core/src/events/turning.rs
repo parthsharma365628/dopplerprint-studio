@@ -5,6 +5,7 @@
 
 use super::candidate::{Cand, measure};
 use super::comb::harmonic_shift;
+use super::ends::without_faint_ends;
 use super::merge::{ridge_of, union_base};
 use super::refine::refined_ridge;
 use super::stats::quantile;
@@ -121,6 +122,7 @@ fn join(run: &[&Judged], spec: &LogSpectrogram, refiner: Option<&IfRefiner>, p: 
     }
     whole.score = run.iter().map(|(c, _)| c.score.powi(2) * c.base.len() as f64).sum::<f64>().sqrt()
         / (run.iter().map(|(c, _)| c.base.len()).max()? as f64).sqrt();
+    whole = without_faint_ends(spec, &whole, p).unwrap_or(whole);
     let ridge = match refiner {
         Some(r) => refined_ridge(spec, &whole, r),
         None => ridge_of(spec, &whole, whole.strongest as f64),
