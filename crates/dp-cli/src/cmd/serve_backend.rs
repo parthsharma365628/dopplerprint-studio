@@ -14,6 +14,8 @@ use serde_json::Value;
 pub struct AppBackend {
     /// Stands in for the CLI's y/N download question, which the page can't ask.
     pub allow_download: bool,
+    /// Searches use only what the cache holds.
+    pub offline: bool,
     pub cache: Option<PathBuf>,
     pub max_cache_gb: f64,
     pub config: Option<PathBuf>,
@@ -35,6 +37,7 @@ impl AppBackend {
             backend: req.options.device.as_deref().filter(|_| self.card().is_some()).map(str::parse).transpose().map_err(anyhow::Error::msg)?,
             flight_logs: req.options.flight_logs.clone(),
             cache: self.cache.clone(),
+            offline: self.offline,
             out: Some(req.out_dir.clone()),
             config: self.config.clone(),
             days: req.options.days.unwrap_or(1),
