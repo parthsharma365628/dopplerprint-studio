@@ -219,7 +219,8 @@ searches them one at a time. Recordings from one spot that should give one answe
 - The browser keeps the ids of the recordings sent, so the table is there again after the page was closed. Files not sent yet have to be added again.
 - In the saved table only a located recording has coordinates. Text that starts like a formula gets an apostrophe in front.
 - Every recording is judged alone. Wrong answers over a long list have not been measured.
-- At most 100 lines, and at most 5,000 files are read out of a dropped folder.
+- At most 100 lines, and at most 5,000 files are read out of a dropped folder. The page says so when there were more.
+- The same file twice counts once: same name, size and time, and the same bytes at the start, middle and end.
 
 ## Bundled third-party files
 
