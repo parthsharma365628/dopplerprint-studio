@@ -26,8 +26,8 @@ mod sweep;
 pub mod together;
 pub mod wander;
 
-pub use backend::{Backend, Scorer, device};
+pub use backend::{Backend, Scorer, card, device};
 pub use catalog::{Catalog, MemCatalog};
 pub use hypothesis::{AssocParams, EventSpec};
-pub use locate::{locate, locate_watched};
+pub use locate::{Ears, Sound, locate, locate_watched};
 pub use pipeline::{Region, SearchInput, SearchParams, SearchResult, search, search_watched};

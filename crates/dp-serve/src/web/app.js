@@ -359,11 +359,14 @@ function progressPanel(job) {
   const last = job.events.at(-1), at = STAGES.findIndex(([k]) => k === job.events.findLast((e) => STAGES.some(([s]) => s === e.stage))?.stage);
   const seen = new Set(job.events.map((e) => e.stage));
   const long = job.events.findLast((e) => e.stage === "long");
+  const first = job.state === "running" && job.events.findLast((e) => e.at);
   const skipped = (k, i) => i < at && !seen.has(k);
   return [h("p", { className: "file" }, job.file_name),
     h("h1", {}, job.state === "queued" ? "Waiting its turn" : "Working on it"),
     h("p", { role: "status" }, job.state === "queued" ? (job.ahead ? `${job.ahead} other recording${job.ahead > 1 ? "s are" : " is"} first.` : "Starting now.") : sentence(last?.message || "Starting")),
     h("progress", { max: 1, "aria-label": "Progress", ...(last?.fraction != null ? { value: last.fraction } : {}) }),
+    first && h("div", { className: "note", id: "first-match" }, h("strong", {}, "First match, still checking"),
+      h("p", {}, `The best match so far is near ${first.at.lat.toFixed(4)}, ${first.at.lon.toFixed(4)}. It is on the map with a question mark. Don't rely on it yet: if flights from other times fit as well, it will be turned down.`)),
     h("ol", { className: "steps" }, STAGES.map(([k, name, text], i) => (skipped(k, i) || (k === "nationwide" && (job.form.near || job.form.claim)) ? null
       : h("li", { className: i < at ? "done" : i === at ? "now" : "" }, h("strong", {}, name), h("span", {}, text))))),
     long && h("p", {}, sentence(long.message)),
@@ -375,7 +378,7 @@ function progressPanel(job) {
 }
 
 async function openJob(id, mine) {
-  let wait = 700, drawnArea = false;
+  let wait = 700, drawnArea = false, pinned = false;
   for (;;) {
     let job;
     try { job = await api.getJob(id); }
@@ -392,6 +395,8 @@ async function openJob(id, mine) {
       const s = searched(job.form);
       if (s) { const { center: [lng, lat], km } = s; map.area(s.center, km * 1000); map.fit([[lng - km / 85, lat - km / 111], [lng + km / 85, lat + km / 111]], 50, 13); }
     }
+    const first = job.state === "running" && job.events.findLast((e) => e.at)?.at;
+    if (first && !pinned) { pinned = true; map.pin("guess", "guess", [first.lon, first.lat], { label: "First match, still checking" }); }
     panel(progressPanel(job));
     await new Promise((r) => setTimeout(r, wait)); wait = Math.min(wait * 1.2, 2500);
     if (mine !== route) return;
@@ -627,11 +632,16 @@ map.addEventListener("cell", ({ detail: d }) => {
 // ---- settings ----
 const KEYS = [["Space", "play or pause"], ["← →", "five seconds back or on"], ["V", "map or 3D"], ["F", "follow the plane"], ["M", "look from the microphone"], ["C", "circle the spot"], ["D", "show or hide the details"], ["Esc", "close a tool or leave a camera"]];
 $("settings").onclick = () => {
-  const pick = (key, label, rows) => h("fieldset", {}, h("legend", {}, label), h("div", { className: "seg" }, rows.map(([v, t]) => h("button", { type: "button", "data-pref": `${key}-${v}`, "aria-pressed": String(prefs.get(key) === v),
-    onclick: (e) => { prefs.set(key, v); for (const b of e.target.parentNode.children) b.setAttribute("aria-pressed", b === e.target); } }, t))));
+  const pick = (key, label, rows, off = false) => h("fieldset", {}, h("legend", {}, label), h("div", { className: "seg" }, rows.map(([v, t]) => h("button", { type: "button", disabled: off, "data-pref": `${key}-${v}`, "aria-pressed": String(prefs.get(key) === v),
+    onclick: (e) => { prefs.set(key, v); const me = e.currentTarget; for (const b of me.parentNode.children) b.setAttribute("aria-pressed", b === me); } }, t))));
   const d = h("dialog", { className: "settings", onclose: () => d.remove(), onclick: (e) => { if (e.target === d) d.close(); } }, h("h2", {}, "Settings"),
     pick("units", "Units", [["metric", "Metres and km/h"], ["us", "Feet, miles and knots"]]),
     pick("theme", "Colours", [["auto", "Like my system"], ["light", "Day"], ["dark", "Night"]]),
+    engine && h("section", { id: "runs-on" }, h("h2", {}, "Where searches run"),
+      pick("light", "Light work", [["cpu", ["Processor", h("small", {}, "Recommended")]], ["card", "Graphics card"]], !engine.card),
+      pick("heavy", "Heavy work", [["cpu", "Processor"], ["card", ["Graphics card", h("small", {}, "Recommended")]]], !engine.card),
+      h("p", { className: "hint" }, engine.card ? `Your card is ${engine.card}. A search has light and heavy parts, so one search can use both. The answer is the same either way. Light work on the card with heavy work on the processor was slower than no card when we timed it. Some matching always runs on the processor.`
+        : "No NVIDIA graphics card that can be used was found on this computer, so the processor does everything.")),
     h("section", {}, h("h2", {}, "Keyboard"), h("dl", {}, KEYS.map(([k, t]) => [h("dt", {}, h("kbd", {}, k)), h("dd", {}, t)]))),
     h("p", { className: "row" }, h("button", { type: "button", onclick: () => d.close() }, "Done")));
   document.body.append(d); d.showModal();

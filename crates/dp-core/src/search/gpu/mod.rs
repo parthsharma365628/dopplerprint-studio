@@ -43,9 +43,15 @@ pub fn device_name() -> Result<&'static str, String> {
     device().map(|d| d.name.as_str())
 }
 
+/// Whether an NVIDIA driver is installed. Quick; the GPU isn't started.
+pub fn has_driver() -> bool {
+    // SAFETY: only looks for the library.
+    unsafe { cudarc::driver::sys::is_culib_present() }
+}
+
 fn open() -> Result<Device, String> {
     // cudarc's dynamic loader panics on first use when libcuda is absent, so probe first.
-    if !unsafe { cudarc::driver::sys::is_culib_present() } {
+    if !has_driver() {
         return Err("no NVIDIA driver (libcuda) found".into());
     }
     let ctx = CudaContext::new(0).map_err(|e| format!("CUDA device 0: {e}"))?;

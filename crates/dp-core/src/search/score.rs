@@ -124,6 +124,22 @@ impl ScoringPlane {
         }
         Self { spec: out, mode: ScoreMode::Zsum }
     }
+
+    /// The same sound with every `rows` rows joined into one, for a quick look. Scaled so that a curve scores about what
+    /// it does on the full plane.
+    pub fn rough(&self, rows: usize) -> Self {
+        let s = &self.spec;
+        let n_t = s.n_t.div_ceil(rows);
+        let mut data = vec![0.0; n_t * s.n_f];
+        for (group, dst) in s.data.chunks(rows * s.n_f).zip(data.chunks_exact_mut(s.n_f)) {
+            for row in group.chunks_exact(s.n_f) {
+                dst.iter_mut().zip(row).for_each(|(d, v)| *d += v);
+            }
+            dst.iter_mut().for_each(|d| *d /= (rows as f32).sqrt());
+        }
+        let spec = LogSpectrogram { t0: s.t0 + 0.5 * (rows - 1) as f64 * s.dt, dt: s.dt * rows as f64, n_t, data, ..*s };
+        Self { spec, mode: self.mode }
+    }
 }
 
 /// Best locked joint score over the clock sweep for one observer position.

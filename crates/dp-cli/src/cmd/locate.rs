@@ -80,7 +80,8 @@ pub struct Args {
     /// Notch mains hum at this frequency (50 or 60) and its harmonics.
     #[arg(long, value_name = "HZ", help_heading = "Advanced")]
     pub mains: Option<f64>,
-    /// Where the standard engine scores: auto (an NVIDIA GPU if there is one), cpu, or cuda (fails without a GPU).
+    /// Where the standard engine scores: auto (heavy parts on an NVIDIA GPU if there is one), cpu,
+    /// cuda (fails without a GPU), or cuda-light (only light parts on the GPU).
     #[arg(long, value_name = "WHERE", help_heading = "Advanced")]
     pub backend: Option<dp_core::search::Backend>,
     /// Experiment TOML overriding search defaults (see experiments/).

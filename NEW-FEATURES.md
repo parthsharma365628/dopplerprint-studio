@@ -422,6 +422,12 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   this line. "Save a report" on a result makes one HTML page that opens and prints without the app. Reuse considered: jsPDF and html2canvas (both MIT) would add
   hundreds of kilobytes and turn text into pictures, and every browser already prints a page to PDF, so no outside code was added. The old link
   "Standalone report" is now called "Interactive map page", because it needs the internet for its map. Proof: the web check "Report: one page". Printed only by Chromium.
+- 2026-12-26 16:10 IST (Claude, thread "Speed up the plane search"), new entries FEAT-20261226-02 and FEAT-20261226-03, asked for by the owner on the condition that nothing gets
+  less accurate: `ACCEPTED` and `DONE` in the commits that name them. **02**: a faster search (a rough look first, the sound prepared once), and the first match shown while it is still
+  being checked. On the 40 phone clips the place and status were the same as before in 200 of 200 searches, right and wrong start times together. **03**: heavy work goes to an NVIDIA
+  card when there is one, and Settings chooses where light and heavy work run. On a laptop RTX 3050 the answers were the same in 80 runs, and whole searches 2 to 2.8 times as fast as on its
+  processor where there is heavy work ([measurements and limits](docs/research/faster_search_2026-12-26.md)). Proof: the web checks with these numbers,
+  `batches_go_where_they_were_sent`, `every_choice_reads_back`, `a_tighter_limit_only_leaves_out_what_costs_more`.
 - 2026-12-26 17:00 IST (Claude, same spot thread), FEAT-20261226-S2: the owner's first try on a real phone could not connect to a Windows PC. Cause: the
   Windows firewall's question had been declined, and Windows doesn't ask twice. Two weak spots found meanwhile: the address was the system's way out, which a VPN takes over, and the page said little. Now the Wi-Fi comes first, another connection can be chosen, and
   the page warns about the firewall beforehand, shows how far the phone got and what to try. Proof: `phone::tests`, `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on`, and the web

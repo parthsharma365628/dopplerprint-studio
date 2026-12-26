@@ -10,6 +10,10 @@ pub trait Ui {
     fn step(&self, _stage: &str, _fraction: f64, msg: &str) {
         self.info(msg);
     }
+    /// The best match of the search, before the chance check has had its say: nothing to rely on yet.
+    fn first_match(&self, _lat: f64, _lon: f64, msg: &str) {
+        self.info(msg);
+    }
     /// Ask a yes/no question; `false` when nobody can answer.
     fn confirm(&self, question: &str) -> bool;
     fn progress(&self, label: &str, done: u64, total: u64);

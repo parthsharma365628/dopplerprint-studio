@@ -141,7 +141,7 @@ fn score_region(
     };
     let catalog = MemCatalog::new(inp.source.load(&q)?);
     let n_tracks = catalog.all().len();
-    let si = SearchInput { scorer: inp.scorer, events, catalog: &catalog, region: r, duration_s: inp.duration_s, dem };
+    let si = SearchInput { scorer: inp.scorer, rough: None, events, catalog: &catalog, region: r, duration_s: inp.duration_s, dem };
     let res = search(&si, &p);
     Ok(RegionOutcome {
         proposal: idx,

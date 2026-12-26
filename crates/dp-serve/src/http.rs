@@ -1,6 +1,6 @@
 //! Routing and handlers. Every API error is `{"error": "<human sentence>"}` with a 4xx/5xx status.
 //!
-//! - `GET  /api/info` → `{max_upload_bytes, version, phone?}`; `phone` is there when this page can turn on an address for a phone
+//! - `GET  /api/info` → `{max_upload_bytes, version, card, phone?}`; `card` names the NVIDIA card that can be used, or is null; `phone` is there when this page can turn on an address for a phone
 //! - `GET  /api/phone` → `{step}`: how far a phone got, "waiting", "reached" or "open"
 //! - `POST /api/phone` `{on, ip?}` → `{url, code, ip, addresses: [{ip, name, unlikely}]}`: turns that address on or off, only for a page on this computer
 //! - `GET  /api/jobs` → `{jobs: [Job], total}`: the newest [`LISTED`], with only what a list shows; `?before={id}` gives
@@ -169,7 +169,7 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
     }
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     match (method, parts.as_slice()) {
-        (Method::Get, ["api", "info"]) => ok(json!({ "max_upload_bytes": ctx.max_upload, "version": env!("CARGO_PKG_VERSION"), "phone": ctx.phone.as_ref().map(|p| json!({ "on": p.is_on() })) })),
+        (Method::Get, ["api", "info"]) => ok(json!({ "max_upload_bytes": ctx.max_upload, "version": env!("CARGO_PKG_VERSION"), "card": ctx.backend.card(), "phone": ctx.phone.as_ref().map(|p| json!({ "on": p.is_on() })) })),
         (Method::Get, ["api", "phone"]) => match &ctx.phone {
             Some(p) => ok(json!({ "step": p.step() })),
             None => not_found(),
@@ -502,6 +502,7 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
     f.claim = clean(f.claim, 200);
     f.flights = clean(f.flights, 16);
     f.engine = clean(f.engine, 16);
+    f.device = clean(f.device, 16);
     f.settings = f.settings.filter(|v| !v.is_null());
     f.passes = f.passes.filter(|v| !v.is_null());
     if f.tolerance_s.is_some_and(|t| !(0.0..=7.0 * 86400.0).contains(&t)) {
@@ -521,6 +522,9 @@ fn parse_form(raw: &str) -> Result<JobForm, String> {
     }
     if f.engine.as_deref().is_some_and(|s| !["standard", "geodoppler"].contains(&s)) {
         return Err("The engine must be \"standard\" or \"geodoppler\".".into());
+    }
+    if f.device.as_deref().is_some_and(|s| !["auto", "cpu", "cuda", "cuda-light"].contains(&s)) {
+        return Err("Where a search runs must be \"auto\", \"cpu\", \"cuda\" or \"cuda-light\".".into());
     }
     if f.also.len() > ALSO {
         return Err(format!("At most {} recordings can be searched together.", ALSO + 1));

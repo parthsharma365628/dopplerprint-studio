@@ -29,6 +29,13 @@ const MAX_PATHS: usize = 8;
 /// Pairings whose traced tone fits worse than the cell's best by this mean cost per point are not scored.
 const PATH_MARGIN: f64 = 0.75;
 
+/// After a rough look at least this many times the cells that are refined are scored in full, also every cell within
+/// `ROUGH_CELL_MARGIN` of the best (unless only the best is wanted), and of each cell the pairings within `ROUGH_MARGIN` of its
+/// best. Measured in docs/research/faster_search_2026-12-26.md.
+const ROUGH_CELLS: usize = 2;
+const ROUGH_MARGIN: f64 = 8.0;
+const ROUGH_CELL_MARGIN: f64 = 20.0;
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct SearchParams {
@@ -126,13 +133,32 @@ impl std::ops::AddAssign for SearchTiming {
     }
 }
 
+/// See `score_promising`.
+#[derive(Clone, Copy)]
+pub struct Rough<'a> {
+    /// Scores the same sound joined over time (`ScoringPlane::rough`).
+    pub scorer: &'a Scorer<'a>,
+    /// Only the best cell is wanted, so the result needs no others.
+    pub best_only: bool,
+}
+
 pub struct SearchInput<'a> {
     pub scorer: &'a Scorer<'a>,
+    /// A quick look before the full scores; `None` scores everything in full.
+    pub rough: Option<Rough<'a>>,
     pub events: &'a [EventSpec],
     pub catalog: &'a dyn Catalog,
     pub region: Region,
     pub duration_s: f64,
     pub dem: Option<&'a Dem>,
+}
+
+impl SearchInput<'_> {
+    /// Where the scoring ran: the GPU if it did any of it.
+    fn device(&self) -> String {
+        let full = self.scorer.device();
+        if full == "cpu" { self.rough.as_ref().map_or(full, |r| r.scorer.device()) } else { full }
+    }
 }
 
 pub fn search(inp: &SearchInput<'_>, p: &SearchParams) -> SearchResult {
@@ -150,7 +176,11 @@ pub fn search_watched(inp: &SearchInput<'_>, p: &SearchParams, seen: &mut dyn Fn
     let (mut hyps, mut cells) = (0usize, 0usize);
     let mut timing = SearchTiming::default();
     loop {
-        let scored = score_level(inp, p, &level, &mut timing, &mut |n| seen(cells + n, expected))?;
+        let mut told = |n| seen(cells + n, expected);
+        let scored = match &inp.rough {
+            Some(rough) => score_promising(inp, rough, p, &level, &mut timing, &mut told)?,
+            None => score_level(inp, p, &level, &mut timing, &mut told)?,
+        };
         cells += level.len();
         hyps += scored.iter().map(|s| s.1).sum::<usize>();
         let mut found: Vec<Candidate> = scored.into_iter().filter_map(|s| s.0).collect();
@@ -162,7 +192,7 @@ pub fn search_watched(inp: &SearchInput<'_>, p: &SearchParams, seen: &mut dyn Fn
         if step / 2 < p.min_step_m || next.is_empty() {
             all.sort_by(|a, b| b.score.total_cmp(&a.score));
             let null_score = p.assoc.null_score(inp.events.len());
-            return Some(SearchResult { ranked: all, cells_scored: cells, hypotheses_scored: hyps, null_score, timing, device: inp.scorer.device() });
+            return Some(SearchResult { ranked: all, cells_scored: cells, hypotheses_scored: hyps, null_score, timing, device: inp.device() });
         }
         level = next;
         finer = finer.saturating_sub(1);
@@ -208,8 +238,17 @@ pub fn score_cell(inp: &SearchInput<'_>, p: &SearchParams, cell: Cell) -> (Optio
 
 /// Best candidate per cell and the number of hypotheses scored there; all cells' hypotheses form one batch.
 pub fn score_cells(inp: &SearchInput<'_>, p: &SearchParams, cells: &[Cell]) -> Vec<(Option<Candidate>, usize)> {
-    let batch = plan_batch(inp, p, cells);
+    let batch = plan_batch(inp, inp.scorer, p, cells);
     score_planned(inp, p, batch)
+}
+
+/// Whether the GPU could score these events: a traced tone is scored with a drifting engine note, on the CPU only.
+fn gpu_can_score(events: &[EventSpec]) -> bool {
+    events.iter().all(|e| e.tone.is_none())
+}
+
+fn batch_cells(scorer: &Scorer<'_>, events: &[EventSpec]) -> usize {
+    if scorer.wants_large_batches() && gpu_can_score(events) { BATCH_CELLS } else { CPU_BATCH_CELLS }
 }
 
 /// `score_cells` over a level in batches, planning batch i+1 on the CPU while batch i scores.
@@ -222,14 +261,14 @@ pub(super) fn score_level(
     timing: &mut SearchTiming,
     seen: &mut dyn FnMut(usize) -> bool,
 ) -> Option<Vec<(Option<Candidate>, usize)>> {
-    let batch = if inp.scorer.defers_offsets() { BATCH_CELLS } else { CPU_BATCH_CELLS };
+    let batch = batch_cells(inp.scorer, inp.events);
     let mut out = Vec::with_capacity(level.len());
     let mut pending: Option<Batch<'_>> = None;
     for chunk in level.chunks(batch).map(Some).chain([None]) {
         let ((next, plan_s), scored) = rayon::join(
             || {
                 let t = Instant::now();
-                (chunk.map(|c| plan_batch(inp, p, c)), t.elapsed().as_secs_f64())
+                (chunk.map(|c| plan_batch(inp, inp.scorer, p, c)), t.elapsed().as_secs_f64())
             },
             || {
                 pending.take().map(|b| {
@@ -251,15 +290,76 @@ pub(super) fn score_level(
     Some(out)
 }
 
+/// `score_level` after a rough look at every cell. Cells that look promising are scored in full, with the pairings that look
+/// about as good as the cell's best. The others keep their rough score, or are left out when only the best is wanted.
+fn score_promising(
+    inp: &SearchInput<'_>,
+    rough: &Rough<'_>,
+    p: &SearchParams,
+    level: &[Cell],
+    timing: &mut SearchTiming,
+    seen: &mut dyn FnMut(usize) -> bool,
+) -> Option<Vec<(Option<Candidate>, usize)>> {
+    let mut looked: Vec<(Candidate, CellPlan<'_>)> = Vec::new();
+    let mut out: Vec<(Option<Candidate>, usize)> = Vec::with_capacity(level.len());
+    let batch = batch_cells(rough.scorer, inp.events);
+    let margin = if rough.best_only { 0.0 } else { ROUGH_CELL_MARGIN };
+    for (i, chunk) in level.chunks(batch).enumerate() {
+        if !seen(i * batch) {
+            return None;
+        }
+        let t = Instant::now();
+        let mut b = plan_batch(inp, rough.scorer, p, chunk);
+        timing.plan_s += t.elapsed().as_secs_f64();
+        let t = Instant::now();
+        let mut scores = rough.scorer.score(&mut b.jobs, &p.score, inp.catalog.all()).into_iter();
+        for mut pl in b.plans {
+            let scores: Vec<Option<JointScore>> = scores.by_ref().take(pl.hyps.len()).collect();
+            let each: Vec<f64> = pl.hyps.iter().zip(&scores).map(|(h, s)| s.as_ref().map_or(f64::NEG_INFINITY, |s| net(h, s, p))).collect();
+            if let Some(best) = best_candidate(&pl, scores.into_iter(), p) {
+                let mut each = each.into_iter();
+                pl.hyps.retain(|_| each.next().is_some_and(|s| s >= best.score - ROUGH_MARGIN));
+                looked.push((best, pl));
+            }
+        }
+        // A cell passed over now would be passed over at the end too, so its plan needn't be held until then.
+        looked.sort_by(|a, b| b.0.score.total_cmp(&a.0.score));
+        let top = looked.first().map_or(0.0, |l| l.0.score);
+        let n = looked.partition_point(|l| l.0.score >= top - margin).max(ROUGH_CELLS * p.keep_top).min(looked.len());
+        let rest = looked.drain(n..).map(|(c, pl)| (Some(c), pl.hyps.len()));
+        if rough.best_only { drop(rest) } else { out.extend(rest) }
+        timing.score_s += t.elapsed().as_secs_f64();
+    }
+    let t = Instant::now();
+    let mut plans = looked.into_iter().map(|l| l.1).peekable();
+    while plans.peek().is_some() {
+        if !seen(level.len()) {
+            return None;
+        }
+        let some: Vec<CellPlan<'_>> = plans.by_ref().take(batch).collect();
+        let jobs: Vec<Vec<Job>> = some.par_iter().map(|pl| jobs_of(inp, inp.scorer, p, pl)).collect();
+        out.extend(score_planned(inp, p, Batch { plans: some, jobs: jobs.into_iter().flatten().collect() }));
+    }
+    timing.score_s += t.elapsed().as_secs_f64();
+    seen(level.len()).then_some(out)
+}
+
 struct Batch<'c> {
     plans: Vec<CellPlan<'c>>,
     jobs: Vec<Job>,
 }
 
-fn plan_batch<'c>(inp: &SearchInput<'c>, p: &SearchParams, cells: &[Cell]) -> Batch<'c> {
-    let mut plans: Vec<CellPlan<'_>> = cells.par_iter().map(|&c| plan_cell(inp, p, c)).collect();
-    let jobs: Vec<Job> = plans.iter_mut().flat_map(|pl| std::mem::take(&mut pl.jobs)).collect();
-    Batch { plans, jobs }
+/// Plans for `cells`, with what `scorer` needs to score them.
+fn plan_batch<'c>(inp: &SearchInput<'c>, scorer: &Scorer<'_>, p: &SearchParams, cells: &[Cell]) -> Batch<'c> {
+    let (plans, jobs): (Vec<CellPlan<'_>>, Vec<Vec<Job>>) = cells
+        .par_iter()
+        .map(|&c| {
+            let pl = plan_cell(inp, p, c);
+            let jobs = jobs_of(inp, scorer, p, &pl);
+            (pl, jobs)
+        })
+        .unzip();
+    Batch { plans, jobs: jobs.into_iter().flatten().collect() }
 }
 
 fn score_planned(inp: &SearchInput<'_>, p: &SearchParams, mut b: Batch<'_>) -> Vec<(Option<Candidate>, usize)> {
@@ -274,11 +374,13 @@ struct CellPlan<'c> {
     cell: Cell,
     lat: f64,
     lon: f64,
+    obs: Vec3,
     nearby: Vec<Nearby<'c>>,
     /// Flight (index into `nearby`) of each pass a hypothesis can name.
     owner: Vec<usize>,
     hyps: Vec<Hypothesis>,
-    jobs: Vec<Job>,
+    /// `Candidate::capped`.
+    capped: bool,
 }
 
 fn plan_cell<'c>(inp: &SearchInput<'c>, p: &SearchParams, cell: Cell) -> CellPlan<'c> {
@@ -306,14 +408,14 @@ fn plan_cell<'c>(inp: &SearchInput<'c>, p: &SearchParams, cell: Cell) -> CellPla
         .iter()
         .map(|e| {
             let tone = e.tone.as_ref()?;
-            let mut m: Vec<(f64, (usize, Admit))> = nearby
-                .iter()
-                .enumerate()
-                .flat_map(|(i, n)| {
-                    let found = path::matches(tone, n.track, obs, &p.atmosphere, p.assoc.t_start_prior, p.track_radius_m);
-                    found.into_iter().map(move |m| (m.cost, (i, m.admit)))
-                })
-                .collect();
+            let mut m: Vec<(f64, (usize, Admit))> = Vec::new();
+            let mut best = f64::INFINITY;
+            for (i, n) in nearby.iter().enumerate() {
+                // What is further than the margin from the best so far would be dropped below.
+                let found = path::matches_under(tone, n.track, obs, &p.atmosphere, p.assoc.t_start_prior, p.track_radius_m, best + PATH_MARGIN);
+                best = found.iter().map(|m| m.cost).fold(best, f64::min);
+                m.extend(found.into_iter().map(|m| (m.cost, (i, m.admit))));
+            }
             m.sort_by(|a, b| a.0.total_cmp(&b.0));
             m.truncate(MAX_PATHS);
             let worst = m.first().map_or(0.0, |b| b.0) + PATH_MARGIN;
@@ -322,9 +424,17 @@ fn plan_cell<'c>(inp: &SearchInput<'c>, p: &SearchParams, cell: Cell) -> CellPla
         })
         .collect();
     let hyps = associate_passes(inp.events, &Passes { cpas: &cpas, owner: &owner }, &followed, inp.duration_s, &p.assoc, half_diag);
-    let spec = &inp.scorer.plane().spec;
-    let defer = inp.scorer.defers_offsets();
-    let jobs = hyps
+
+    let capped = hyps.iter().filter(|h| h.tracks.iter().all(Option::is_some)).count() >= p.assoc.max_hypotheses;
+    CellPlan { cell, lat, lon, obs, nearby, owner, hyps, capped }
+}
+
+/// What `scorer` needs to score every hypothesis of `pl`.
+fn jobs_of(inp: &SearchInput<'_>, scorer: &Scorer<'_>, p: &SearchParams, pl: &CellPlan<'_>) -> Vec<Job> {
+    let CellPlan { obs, nearby, owner, .. } = pl;
+    let spec = &scorer.plane().spec;
+    let defer = scorer.defers_offsets() && gpu_can_score(inp.events);
+    pl.hyps
         .iter()
         .map(|h| {
             let targets: Vec<EventTarget<'_>> = inp
@@ -341,10 +451,14 @@ fn plan_cell<'c>(inp: &SearchInput<'c>, p: &SearchParams, cell: Cell) -> CellPla
                 })
                 .collect();
             let index: Vec<u32> = h.tracks.iter().flatten().map(|&ti| nearby[owner[ti]].index).collect();
-            prepare_job_with(spec, &targets, defer.then_some(&index[..]), obs, &p.atmosphere, h.clock, &p.score)
+            prepare_job_with(spec, &targets, defer.then_some(&index[..]), *obs, &p.atmosphere, h.clock, &p.score)
         })
-        .collect();
-    CellPlan { cell, lat, lon, nearby, owner, hyps, jobs }
+        .collect()
+}
+
+/// The score of `h` less what its pairing costs.
+fn net(h: &Hypothesis, js: &JointScore, p: &SearchParams) -> f64 {
+    js.total - h.penalty(&p.assoc, score_per_nat(p.score.mode, GATE_Z_PER_NAT))
 }
 
 fn best_candidate(
@@ -353,11 +467,9 @@ fn best_candidate(
     p: &SearchParams,
 ) -> Option<Candidate> {
     let mut best: Option<Candidate> = None;
-    let per_nat = score_per_nat(p.score.mode, GATE_Z_PER_NAT);
-    let capped = pl.hyps.iter().filter(|h| h.tracks.iter().all(Option::is_some)).count() >= p.assoc.max_hypotheses;
     for (h, js) in pl.hyps.iter().zip(scores) {
         let Some(js) = js else { continue };
-        let score = js.total - h.penalty(&p.assoc, per_nat);
+        let score = net(h, &js, p);
         if !score.is_finite() {
             continue;
         }
@@ -372,7 +484,7 @@ fn best_candidate(
                 track_ids: h.track_ids(|i| pl.nearby[pl.owner[i]].track.id.clone()),
                 events: h.per_event_scores(js.events),
                 unexplained: h.unexplained,
-                capped,
+                capped: pl.capped,
             });
         }
     }

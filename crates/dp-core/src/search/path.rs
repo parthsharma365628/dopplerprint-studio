@@ -60,6 +60,13 @@ pub struct PathMatch {
 
 /// The best start times within `prior` for `track` heard at `obs`; empty when none fits even loosely.
 pub fn matches(tone: &[[f64; 2]], track: &Track, obs: Vec3, atm: &Atmosphere, prior: (f64, f64), reach_m: f64) -> Vec<PathMatch> {
+    matches_under(tone, track, obs, atm, prior, reach_m, MAX_MEAN)
+}
+
+/// Those of `matches` that cost at most `worst`. One that costs more never keeps out one that costs less, so leaving
+/// them out early changes nothing else.
+pub fn matches_under(tone: &[[f64; 2]], track: &Track, obs: Vec3, atm: &Atmosphere, prior: (f64, f64), reach_m: f64, worst: f64) -> Vec<PathMatch> {
+    let worst = worst.min(MAX_MEAN);
     let (Some(first), Some(last)) = (tone.first(), tone.last()) else { return Vec::new() };
     let late = reach_m / atm.c;
     // Start times at which the path can overlap the tone at all.
@@ -78,10 +85,10 @@ pub fn matches(tone: &[[f64; 2]], track: &Track, obs: Vec3, atm: &Atmosphere, pr
     let pts: Vec<(usize, f64)> = tone.iter().step_by(thin).map(|p| (((p[0] - first[0]) / STEP_S).round() as usize, p[1])).collect();
     let mut left = Vec::with_capacity(pts.len());
     let mut costs: Vec<(f64, usize)> = (0..n_k)
-        .filter(|&k| audible[(k + span).min(n_g)] > audible[k])
+        .filter(|&k| audible[(k + span).min(n_g)] > audible[k] && least_cost(&g[k..], &pts) <= worst + 1e-9)
         .filter_map(|k| {
             let cost = cost_at(&g[k..], &pts, &mut left)?;
-            (cost <= MAX_MEAN).then_some((cost, k))
+            (cost <= worst).then_some((cost, k))
         })
         .collect();
     costs.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -113,7 +120,14 @@ fn doppler(track: &Track, obs: Vec3, atm: &Atmosphere, times: &[f64], reach_m: f
     let mut g = vec![f64::NAN; times.len()];
     let mut near = vec![false; times.len()];
     let arrival = |r: f64, t: f64| t + r / atm.c;
-    for w in track.points.windows(2) {
+    let (Some(first), Some(last)) = (times.first(), times.last()) else { return g };
+    let quick = track.points.partition_point(|p| p.t <= last + HEARD_PAD_S);
+    for w in track.points[..(quick + 1).min(track.points.len())].windows(2) {
+        // Sound from within reach takes `reach_m / c`, and a little longer from the far end of a stretch that ends there.
+        let longest = (reach_m + 2.0 * w[0].vel.norm().max(w[1].vel.norm()) * (w[1].t - w[0].t) + (w[1].pos - w[0].pos).norm()) / atm.c;
+        if w[1].t + longest < first - HEARD_PAD_S {
+            continue;
+        }
         let (ra, rb) = ((w[0].pos - obs).norm(), (w[1].pos - obs).norm());
         // A curved stretch strays from its end points by less than it could fly in that time.
         let stray = w[0].vel.norm().max(w[1].vel.norm()) * (w[1].t - w[0].t);
@@ -138,6 +152,26 @@ fn doppler(track: &Track, obs: Vec3, atm: &Atmosphere, times: &[f64], reach_m: f
 fn residuals(g: &[f64], pts: &[(usize, f64)], left: &mut Vec<f64>) {
     left.clear();
     left.extend(pts.iter().filter_map(|&(j, y)| g.get(j).filter(|x| x.is_finite()).map(|x| y - x)));
+}
+
+/// A lower bound on `cost_at` that needs no median, to pass over most start times quickly. Whatever the engine note, three
+/// points cost together at least the cheapest of: their spread; the spread of the two nearest and one `CAP`; two `CAP`s.
+/// A point without a value costs `CAP`, which the largest of the three also allows for.
+fn least_cost(g: &[f64], pts: &[(usize, f64)]) -> f64 {
+    let third = pts.len() / 3;
+    let (a, rest) = pts.split_at(third);
+    let (b, c) = rest.split_at(third);
+    let at = |&(j, y): &(usize, f64)| y - g.get(j).copied().unwrap_or(f64::NAN);
+    let mut sum = 0.0;
+    for ((a, b), c) in a.iter().zip(b).zip(c) {
+        let (a, b, c) = (at(a), at(b), at(c));
+        let (ab, bc, ca) = ((a - b) * (a - b), (b - c) * (b - c), (c - a) * (c - a));
+        // `f64::min` passes over a NaN, so a missing point leaves the pair of the others, and two leave two `CAP`s.
+        let all = (ab + bc + ca) * (1.0 / 6.0 / (SIGMA_LOG2 * SIGMA_LOG2));
+        let pair = ab.min(bc).min(ca) * (0.25 / (SIGMA_LOG2 * SIGMA_LOG2)) + CAP;
+        sum += (2.0 * CAP).min(pair).min(all);
+    }
+    sum / pts.len().max(1) as f64
 }
 
 fn cost_at(g: &[f64], pts: &[(usize, f64)], left: &mut Vec<f64>) -> Option<f64> {
@@ -187,6 +221,46 @@ mod tests {
             .zip(&times)
             .map(|(e, t)| [t - 1100.0, (90.0 * e.unwrap().factor).log2() + if t - 1100.0 > 60.0 { step } else { 0.0 }])
             .collect()
+    }
+
+    #[test]
+    fn the_quick_bound_never_exceeds_the_cost() {
+        let mut x = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut unit = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let (mut left, mut close, mut n) = (Vec::new(), 0, 0);
+        for round in 0..4000 {
+            let len = 3 + round % 88;
+            // From a perfect match to no match at all, with some of the path not heard.
+            let spread = SIGMA_LOG2 * 12.0 * unit() * unit();
+            let gaps = 0.4 * unit() * unit();
+            let g: Vec<f64> = (0..len).map(|_| if unit() < gaps { f64::NAN } else { spread * (unit() - 0.5) }).collect();
+            let pts: Vec<(usize, f64)> = (0..len).map(|j| (j, 6.5 + if unit() < 0.1 { 0.2 } else { 0.0 })).collect();
+            let Some(cost) = cost_at(&g, &pts, &mut left) else { continue };
+            let least = least_cost(&g, &pts);
+            assert!(least <= cost + 1e-9, "{least} > {cost}");
+            (close, n) = (close + usize::from(least > 0.4 * cost), n + 1);
+        }
+        assert!(n > 3000 && close > n / 2, "a bound far below the cost would skip nothing: {close} of {n}");
+    }
+
+    #[test]
+    fn a_tighter_limit_only_leaves_out_what_costs_more() {
+        // Near the middle of the circle the pitch hardly changes, so many start times fit.
+        let (tr, obs, near, atm) = (circling(), at(200.0, 0.0, 0.0), at(150.0, 200.0, 0.0), Atmosphere::default());
+        let tone = heard(&tr, obs, 0.01);
+        let key = |v: Vec<PathMatch>| v.into_iter().map(|m| (m.cost, m.admit.clock, m.admit.f0_range)).collect::<Vec<_>>();
+        let all = key(matches(&tone, &tr, near, &atm, (1000.0, 1200.0), 5000.0));
+        assert_eq!(all.len(), 2);
+        for worst in [all[0].0, 0.5 * (all[0].0 + all[1].0), all[1].0] {
+            let want: Vec<_> = all.iter().filter(|m| m.0 <= worst).copied().collect();
+            assert_eq!(key(matches_under(&tone, &tr, near, &atm, (1000.0, 1200.0), 5000.0, worst)), want);
+        }
+        assert!(matches_under(&tone, &tr, near, &atm, (1000.0, 1200.0), 5000.0, 0.9 * all[0].0).is_empty());
     }
 
     #[test]

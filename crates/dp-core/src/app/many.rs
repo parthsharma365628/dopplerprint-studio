@@ -215,7 +215,13 @@ pub fn estimate(req: &LocateRequest, ui: &dyn Ui) -> Result<Estimate> {
         return Err(NeedsInput("--backend cuda needs an NVIDIA GPU that can be used, and there is none; use auto or cpu.".into()).into());
     }
     let Days { checkable, future_from_utc, .. } = plan.report();
-    let rounds = if !checkable { 0 } else if near.is_none() { decoy::NATIONWIDE } else { decoy::REGIONAL };
+    let rounds = match () {
+        () if !checkable => 0.0,
+        () if near.is_none() => decoy::NATIONWIDE as f64,
+        // The geodoppler engine and recordings searched together repeat the whole search each time.
+        () if req.engine == Engine::Geodoppler || !req.also.is_empty() => decoy::REGIONAL as f64,
+        () => decoy::REGIONAL as f64 * decoy::QUICK_SHARE,
+    };
     let search = one * plan.windows.len() as f64;
     Ok(Estimate {
         days: plan.searched_days(),
@@ -227,7 +233,7 @@ pub fn estimate(req: &LocateRequest, ui: &dyn Ui) -> Result<Estimate> {
         used_gb: gb(cache.size_bytes()),
         limit_gb: req.max_cache_gb,
         free_gb: cache.free_bytes().map(gb),
-        search_s: (search, search * (1 + rounds) as f64),
+        search_s: (search, search * (1.0 + rounds)),
         device,
     })
 }
@@ -256,7 +262,7 @@ mod tests {
         let (day, week, month) = (get(1, "10m", near), get(7, "10m", near), get(31, "10m", near));
         assert_eq!((day.windows, week.windows, month.windows), (1, 7, 31));
         assert!(week.download_gb > 6.0 * day.download_gb && month.download_gb > 4.0 * week.download_gb, "{week:?}");
-        assert!(week.checkable && week.search_s.1 > 9.0 * week.search_s.0);
+        assert!(week.checkable && week.search_s.1 > 2.0 * week.search_s.0);
         let any = get(7, "12h", near);
         assert!(any.windows == 168 && !any.checkable && any.search_s.0 == any.search_s.1, "{any:?}");
         // The whole country needs whole days.

@@ -37,6 +37,10 @@ pub struct LocateOptions {
     /// Search method: "standard" or "geodoppler".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
+    /// What scores the light and heavy parts: "auto" (processor, NVIDIA card), "cpu", "cuda" (the card for both) or "cuda-light"
+    /// (card, processor). Without a usable card the processor does everything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
     /// Detection settings and hand-picked passes, in the backend's own format; see `trace`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<serde_json::Value>,
@@ -100,6 +104,9 @@ pub struct Progress {
     pub fraction: Option<f64>,
     /// One human sentence shown under the progress bar.
     pub message: String,
+    /// Stage `first` only: the best match so far, which is still being checked and may be withheld in the end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<Location>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -180,6 +187,11 @@ pub trait LocateBackend: Send + Sync + 'static {
     /// Runs one locate. Called from a single worker thread, one job at a time.
     /// An `Err` is reported to the user as an error outcome with the error's message.
     fn locate(&self, req: LocateRequest, page: &Link<'_>) -> anyhow::Result<LocateOutcome>;
+
+    /// The NVIDIA card that can score searches, by name.
+    fn card(&self) -> Option<String> {
+        None
+    }
 
     /// How passes are found in a recording, step by step, under `settings` (null for the defaults).
     /// Called from request threads; an `Err` is shown to the user.

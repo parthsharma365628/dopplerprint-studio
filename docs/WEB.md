@@ -37,7 +37,7 @@
 | Before you share | On a result: whether the recording gives its place away, and what to do about it if it should stay private |
 | Save | The view as a picture, or the flyover as a film with its sound, both with the map credits |
 | Save a report | On a result: one page for someone without the app, with the map, planes, pitch curves, how sure it is and its limits (`report.js`). It has no scripts and fetches nothing, and prints to two or three A4 pages. A result that isn't `found` gets a report without a map or a place. Before saving, it says what the page gives away; the recording and a true spot you gave are never in it |
-| Settings | Metric or US units, day or night colours, keyboard shortcuts. Kept in the browser |
+| Settings | Metric or US units, day or night colours, keyboard shortcuts, and whether light and heavy work each run on the processor or an NVIDIA card. The usual choice, marked Recommended, is light on the processor and heavy on the card. Kept in the browser |
 
 Only status `found` is drawn as an answer. For `inconclusive`, "What it considered" says how far the search got. When
 there was a best candidate, opening it also shows that spot and the areas that came closest.
@@ -133,7 +133,7 @@ chance check, so the site shows the count beside the result and in the editor.
 
 | Endpoint | Returns | Used by |
 |---|---|---|
-| `GET /api/info` | Version, upload limit, and `phone: {on}` when this page can turn on an address for a phone | Header, form |
+| `GET /api/info` | Version, upload limit, `card`, the name of the NVIDIA card that can be used, or null, and `phone: {on}` when this page can turn on an address for a phone | Header, form |
 | `GET /api/phone` | `{step}`: "waiting", "reached" when a phone connected but has no page yet, "open", or null when off | Record with your phone |
 | `POST /api/phone` | `{on, ip?}` turns that address on or off and gives `{url, code, ip, addresses: [{ip, name, unlikely}]}`, the code as rows of 0 and 1. Refused on the phone's own address | Record with your phone |
 | `GET /api/jobs` | The newest 200 recordings, without their files or progress, and how many there are in all. `?before={id}` gives the next 200 older than that one | My recordings |

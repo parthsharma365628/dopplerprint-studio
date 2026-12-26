@@ -301,7 +301,7 @@ impl<'a> Together<'a> {
                 if let Some(w) = self.window(i, round) {
                     params.assoc.t_start_prior = (w.lo, w.hi);
                 }
-                Member { inp: SearchInput { scorer, events: &s.specs, catalog, region, duration_s: s.duration_s, dem: self.dem }, params }
+                Member { inp: SearchInput { scorer, rough: None, events: &s.specs, catalog, region, duration_s: s.duration_s, dem: self.dem }, params }
             })
             .collect();
         work(&members).map(Some)

@@ -70,7 +70,7 @@ export class Scope {
       + (e.future_from_utc ? dayFirst(`Times from ${e.future_from_utc} on are still to come and are left out. `) : "")
       + (e.download_gb > 0 ? `It downloads about ${gigabytes(e.download_gb)} of flight data and needs up to ${gigabytes(e.disk_gb)} of disk space. ` : "The flight data is already on this computer. ")
       + `The search itself takes very roughly ${secondsText(Math.max(60, alone))} on this computer's processor${e.checkable ? `, and up to ${secondsText(Math.max(60, checked))} if a match turns up and has to be checked against chance` : ""}.`
-      + (gpu ? " An NVIDIA graphics card was found and will do the scoring. That can be faster, but searches over many days haven't been tested on one." : "");
+      + (gpu ? " An NVIDIA graphics card was found and can do part of the work, as chosen in Settings. That can be faster, but searches over many days haven't been tested on one." : "");
     const luck = $("scope-luck"); luck.hidden = e.checkable && e.windows < 5;
     luck.textContent = !e.checkable ? "With the time of day this open, no other times are left to compare with. The search can then only list possible matches. It can't confirm one. If you can, give the time of day within an hour."
       : "The more days are searched, the more flights there are that could fit by luck. The check for that covers every day at once, so a true match can also end up as “can't tell”.";

@@ -26,8 +26,8 @@ pub struct Watch<'a> {
     /// Searches in this stage, and how many are done.
     pub rounds: usize,
     pub round: usize,
-    /// Searches of the same length that may follow this stage.
-    after: usize,
+    /// Time that may follow this stage, in searches of the same length.
+    after: f64,
     /// How to make a long search shorter.
     advice: String,
     begun: Instant,
@@ -39,7 +39,7 @@ pub struct Watch<'a> {
 
 impl<'a> Watch<'a> {
     pub fn new(ui: &'a dyn Ui, stage: &'static str, label: &'static str, span: (f64, f64), rounds: usize) -> Self {
-        Watch { ui, stage, label, span, rounds: rounds.max(1), round: 0, after: 0, advice: String::new(), begun: Instant::now(), told: None, warned: true, shown: 0.0 }
+        Watch { ui, stage, label, span, rounds: rounds.max(1), round: 0, after: 0.0, advice: String::new(), begun: Instant::now(), told: None, warned: true, shown: 0.0 }
     }
 
     /// The search starts over with fewer passes. One on its own is timed afresh; among several, time already spent counts.
@@ -56,7 +56,7 @@ impl<'a> Watch<'a> {
     }
 
     /// Warn once when this and `after` more searches of the same length would take long.
-    pub fn warn(mut self, after: usize, advice: String) -> Self {
+    pub fn warn(mut self, after: f64, advice: String) -> Self {
         (self.after, self.advice, self.warned) = (after, advice, false);
         self
     }
@@ -77,10 +77,10 @@ impl<'a> Watch<'a> {
         self.ui.working(self.stage, self.span.0 + self.shown * (self.span.1 - self.span.0), &format!("{}: {:.0}% done{time}", self.label, 100.0 * share));
         if let Some(left) = left.filter(|_| !self.warned) {
             let one = left / (1.0 - share);
-            let all = left + self.after as f64 * one;
+            let all = left + self.after * one;
             if all > LONG_S {
                 self.warned = true;
-                let checks = if self.after == 0 { String::new() } else { format!(": {} for the search, the rest to check a match against other times", about(left)) };
+                let checks = if self.after == 0.0 { String::new() } else { format!(": {} for the search, the rest to check a match against other times", about(left)) };
                 self.ui.step("long", self.span.0 + self.shown * (self.span.1 - self.span.0), &format!("This may take up to {} (an estimate){checks}. {}", about(all), self.advice));
             }
         }
@@ -130,7 +130,7 @@ mod tests {
     #[test]
     fn a_long_search_says_so_once_with_advice() {
         let ui = Log::default();
-        let mut w = Watch::new(&ui, "search", "Searching", (0.5, 0.7), 1).warn(9, "Do less.".into());
+        let mut w = Watch::new(&ui, "search", "Searching", (0.5, 0.7), 1).warn(9.0, "Do less.".into());
         w.begun = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
         for done in [100, 200] {
             w.told = None;
@@ -147,7 +147,7 @@ mod tests {
     #[test]
     fn a_search_that_slows_down_still_warns() {
         let ui = Log::default();
-        let mut w = Watch::new(&ui, "search", "Searching", (0.5, 0.7), 1).warn(0, "Do less.".into());
+        let mut w = Watch::new(&ui, "search", "Searching", (0.5, 0.7), 1).warn(0.0, "Do less.".into());
         for (spent, done) in [(10, 500), (400, 510)] {
             w.begun = Instant::now().checked_sub(Duration::from_secs(spent)).unwrap();
             w.told = None;
@@ -182,7 +182,7 @@ mod tests {
     #[test]
     fn a_short_search_does_not_warn_and_can_be_stopped() {
         let ui = Log::default();
-        let mut w = Watch::new(&ui, "search", "Searching", (0.5, 0.7), 1).warn(9, "Do less.".into());
+        let mut w = Watch::new(&ui, "search", "Searching", (0.5, 0.7), 1).warn(9.0, "Do less.".into());
         assert!(w.seen(500, 1000) && w.seen(600, 1000), "updates come at most once a second");
         assert_eq!(*ui.said.borrow(), ["Searching: 50% done"]);
         ui.stop.set(true);
