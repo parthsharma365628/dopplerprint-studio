@@ -29,6 +29,10 @@ pub struct Args {
     /// Your own log of an aircraft, searched along with the public flights: GPX, KML, CSV or readsb trace (repeatable).
     #[arg(long, value_name = "FILE")]
     pub flight_log: Vec<PathBuf>,
+    /// Another recording made at the same spot, at any time: FILE or "FILE@START", with START as for --start (repeatable, up
+    /// to 7). All are searched as one, which needs --near.
+    #[arg(long, value_name = "FILE[@START]")]
+    pub also: Vec<dp_core::app::together::Also>,
     /// Search method: standard, or geodoppler (a separate method for a second opinion; needs --near).
     #[arg(long, value_name = "ENGINE", default_value = "standard")]
     pub engine: dp_core::app::engine::Engine,
@@ -111,6 +115,7 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
         keep_raw: a.keep_raw,
         max_cache_gb: a.max_cache_gb,
         max_events: a.max_events,
+        also: a.also,
         ..LocateRequest::default()
     };
     let ui = ConsoleUi::new(true, a.quiet || a.json);

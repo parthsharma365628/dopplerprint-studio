@@ -1,0 +1,162 @@
+//! Was the recording's clock right? The same search over a looser start window shows which start times fit. When only one
+//! outside what was given does, the clock was off and that start is used instead. One plane flying straight past fits any
+//! start equally well, with the spot moved along its path, so often nothing can be said but how much rests on the time.
+//! docs/research/clock_error_2026-12-26.md.
+
+use super::when::{StartPrior, fmt_duration};
+use crate::eval::distance_m;
+use crate::search::pipeline::Candidate;
+
+/// Start times looked at on either side of the one given (s).
+pub const REACH_S: f64 = 120.0;
+/// Below this width the search scores a shorter stretch of sound (`ScoreParams::window_pad_s`), so scores from a tighter
+/// window can't be compared with those of the looser one.
+pub const COMPARABLE_S: f64 = 20.0;
+/// A start counts as fitting while it scores within this of the best (z units).
+const FITS: f64 = 5.0;
+/// Starts this near the best one (s) are the same answer.
+const SAME_S: f64 = 15.0;
+/// The error the reader is told the effect of (s).
+pub const SLIP_S: f64 = 30.0;
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ClockCheck {
+    /// The recording started outside the times given; the answer is for the start that fits.
+    pub corrected: bool,
+    /// Only starts near the one found fit.
+    pub pinned: bool,
+    /// Range of starts that fit about as well, in seconds after the time given.
+    pub earliest_s: f64,
+    pub latest_s: f64,
+    /// What was given, and how far to either side was looked (s).
+    pub given_tolerance_s: f64,
+    pub searched_s: f64,
+    /// How far the spot moves if the start is `SLIP_S` out; `None` when that is not known.
+    pub moves_m: Option<f64>,
+}
+
+impl ClockCheck {
+    /// One plain sentence or two for the text output.
+    pub fn sentence(&self) -> String {
+        let shift = |s: f64| if s.abs() < 1.0 { "the time given".into() } else { format!("{} {}", fmt_duration(s), if s < 0.0 { "earlier" } else { "later" }) };
+        let range = format!("{} to {}", shift(self.earliest_s), shift(self.latest_s));
+        match (self.corrected, self.pinned) {
+            (true, _) => format!("that is outside the ±{} given, but the sound fits no start within it, so the clock was probably off", fmt_duration(self.given_tolerance_s)),
+            (false, true) => format!("the sound itself fits only this start ({range})"),
+            (false, false) => {
+                let moves = self.moves_m.map_or_else(String::new, |m| format!("; if the clock was {} off, the spot is about {:.1} km from here", fmt_duration(SLIP_S), m / 1000.0));
+                format!("the sound can't confirm it: other starts fit as well ({range}){moves}")
+            }
+        }
+    }
+}
+
+/// The looser window to compare with, or `None` when the given one is as loose already.
+pub fn looser(given: &StartPrior) -> Option<StartPrior> {
+    (given.hi - given.lo < 2.0 * REACH_S).then(|| around(given, REACH_S))
+}
+
+/// `given` with another tolerance.
+pub fn around(given: &StartPrior, tolerance_s: f64) -> StartPrior {
+    StartPrior { lo: given.nominal - tolerance_s, hi: given.nominal + tolerance_s, ..given.clone() }
+}
+
+/// Whether the best of the looser search is at a start outside `given`, and no start far from it fits.
+pub fn suspect(ranked: &[Candidate], given: &StartPrior) -> bool {
+    let tolerance = (0.5 * (given.hi - given.lo)).max(COMPARABLE_S);
+    ranked.first().is_some_and(|b| (b.clock - given.nominal).abs() > tolerance) && pinned(ranked)
+}
+
+/// Whether the looser search beats the best score `within` the times given by enough to say that they are wrong.
+pub fn wrong(looser: &[Candidate], within: Option<f64>) -> bool {
+    looser.first().is_some_and(|b| within.is_none_or(|w| b.score - w >= FITS))
+}
+
+/// What the looser search `ranked` says about the start of `answer`.
+pub fn describe(ranked: &[Candidate], answer: &Candidate, given: &StartPrior, corrected: bool) -> Option<ClockCheck> {
+    let (lo, hi) = fitting(ranked).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), c| (lo.min(c.clock), hi.max(c.clock)));
+    // A start that another plane or another spot explains says nothing about this answer.
+    let pinned = pinned(ranked) && (ranked[0].clock - answer.clock).abs() <= SAME_S;
+    (lo <= hi).then(|| ClockCheck {
+        corrected,
+        pinned,
+        earliest_s: lo.min(answer.clock) - given.nominal,
+        latest_s: hi.max(answer.clock) - given.nominal,
+        given_tolerance_s: 0.5 * (given.hi - given.lo),
+        searched_s: REACH_S.max(0.5 * (given.hi - given.lo)),
+        moves_m: if pinned { None } else { moves(ranked, answer) },
+    })
+}
+
+fn fitting(ranked: &[Candidate]) -> impl Iterator<Item = &Candidate> {
+    let best = ranked.first().map_or(0.0, |b| b.score);
+    ranked.iter().take_while(move |c| best - c.score < FITS)
+}
+
+fn pinned(ranked: &[Candidate]) -> bool {
+    ranked.first().is_some_and(|b| fitting(ranked).all(|c| (c.clock - b.clock).abs() <= SAME_S))
+}
+
+/// How far the spots of the same flights move for `SLIP_S`, the larger of an earlier and a later start. The nearest spot
+/// that fits is taken, so that the mirror image across the path doesn't count.
+fn moves(ranked: &[Candidate], answer: &Candidate) -> Option<f64> {
+    [-1.0, 1.0]
+        .into_iter()
+        .filter_map(|side| {
+            fitting(ranked)
+                .filter(|c| c.track_ids == answer.track_ids)
+                .filter_map(|c| {
+                    let dt = side * (c.clock - answer.clock);
+                    let d = distance_m(answer.lat_deg, answer.lon_deg, c.lat_deg, c.lon_deg);
+                    (0.5 * SLIP_S..=1.5 * SLIP_S).contains(&dt).then_some(d * SLIP_S / dt)
+                })
+                .reduce(f64::min)
+        })
+        .reduce(f64::max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geo::albers::Cell;
+
+    fn at(clock: f64, score: f64, north_m: f64, id: &str) -> Candidate {
+        let cell = Cell { ix: 0, iy: 0, step_m: 25 };
+        Candidate { cell, lat_deg: 40.0 + north_m / 111_035.0, lon_deg: -83.0, score, raw: score, clock, track_ids: vec![id.into()], events: vec![], unexplained: 0, capped: false }
+    }
+
+    fn given(tolerance: f64) -> StartPrior {
+        StartPrior { lo: 1000.0 - tolerance, hi: 1000.0 + tolerance, nominal: 1000.0, source: String::new() }
+    }
+
+    #[test]
+    fn a_straight_pass_only_says_how_much_rests_on_the_time() {
+        // 60 m along the path for each second.
+        let ranked = [at(1005.0, 40.0, 0.0, "a"), at(1035.0, 39.0, 1800.0, "a"), at(975.0, 38.0, -1800.0, "a"), at(975.0, 38.0, 300.0, "b"), at(1100.0, 34.0, 5700.0, "a")];
+        assert!(!suspect(&ranked, &given(10.0)));
+        let c = describe(&ranked, &ranked[0], &given(10.0), false).unwrap();
+        assert_eq!((c.pinned, c.corrected, c.earliest_s, c.latest_s), (false, false, -25.0, 35.0));
+        assert!((c.moves_m.unwrap() - 1800.0).abs() < 15.0, "{c:?}");
+    }
+
+    #[test]
+    fn a_start_is_corrected_only_when_no_other_fits() {
+        let off = [at(926.0, 130.0, 0.0, "a"), at(920.0, 129.0, 100.0, "a"), at(940.0, 124.0, 900.0, "a")];
+        assert!(suspect(&off, &given(10.0)) && !suspect(&off, &given(90.0)));
+        assert!(wrong(&off, None) && wrong(&off, Some(100.0)) && !wrong(&off, Some(126.0)));
+        let c = describe(&off, &off[0], &given(10.0), true).unwrap();
+        assert_eq!((c.pinned, c.earliest_s, c.latest_s, c.moves_m), (true, -80.0, -74.0, None));
+        // Another start that fits nearly as well settles nothing.
+        assert!(!suspect(&[off[0].clone(), at(1002.0, 126.0, 0.0, "b")], &given(10.0)));
+        // Within what was given, or what can't be compared, nothing is wrong.
+        assert!(!suspect(&[at(1018.0, 50.0, 0.0, "a")], &given(10.0)));
+        assert!(!suspect(&[], &given(10.0)) && !wrong(&[], None) && describe(&[], &off[0], &given(10.0), false).is_none());
+    }
+
+    #[test]
+    fn a_loose_start_needs_no_second_search() {
+        assert!(looser(&given(120.0)).is_none());
+        let w = looser(&given(10.0)).unwrap();
+        assert_eq!((w.lo, w.hi, w.nominal), (880.0, 1120.0, 1000.0));
+    }
+}

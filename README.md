@@ -118,9 +118,11 @@ It can also:
 
 - **Fix the curves:** leave out, move or redraw a pitch curve, then search again.
 - **Try a spot:** drag a pin and compare the pitch heard there with your recording.
+- **Combine recordings:** search several recordings from one spot as one. A second plane can rule out the mirror spot ([what was measured](docs/research/recordings_together_2026-12-26.md)).
 - **Check a claim:** ask whether a recording fits the place someone says it was made.
 - **Get a second opinion:** search again with a separate method, or compare with another program's answer.
 - **Record here:** record with the computer's microphone, and see if a plane is about to pass.
+- **Record with your phone:** scan a code to record on a phone in the same network, while the computer does the search. Not tried on a real phone yet.
 - **Use your own flight log:** add a GPX, KML or CSV file for a plane the public data misses.
 - **Save:** export a picture, a film of the flyover, or files for other mapping programs.
 
@@ -164,7 +166,8 @@ were cut around a moment when a propeller plane is known to have passed close by
 | Time to 2 minutes, place to 5 km | **6** | 0 | 4 |
 
 - The three wrong answers are at sites where the recorder's clock seems to have been 25 to 78 seconds off. Unless you are sure of the clock, give a
-  2-minute window.
+  2-minute window. The search now notices a wrong clock when only another start fits, which puts two of the three right
+  ([clock errors](docs/research/clock_error_2026-12-26.md)); mostly it can't.
 - Ten clips are few, and the 2-minute runs were made after the first results were known. No wind data was used.
 - These clips were not tried with a wrong start time, so they don't show how often the app answers when it shouldn't.
 

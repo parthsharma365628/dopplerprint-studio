@@ -2,12 +2,21 @@
 
 const RATE = 48000;
 
+/** Samples `a` to `b` of all channels in one: their mean, or the loudest one where they cancel each other out, as the engine does it. */
+export function mono(buf, a = 0, b = buf.length) {
+  const n = buf.numberOfChannels, x = new Float32Array(Math.max(0, b - a)), energy = (c) => c.reduce((s, v) => s + v * v, 0);
+  const all = Array.from({ length: n }, (_, ch) => buf.getChannelData(ch).subarray(a, Math.max(a, b)));
+  for (const c of all) for (let i = 0; i < x.length; i++) x[i] += c[i] / n;
+  if (n < 2) return x;
+  const each = all.map(energy), most = Math.max(...each);
+  return energy(x) < 0.01 * most ? all[each.indexOf(most)] : x;
+}
+
 /** Seconds `from` to `to` of an audio file as a 16-bit mono WAV file. */
 export async function cut(file, from, to, name = `${file.name.replace(/\.[^.]+$/, "")} (part).wav`) {
   const buf = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await file.arrayBuffer());
-  const a = Math.max(0, Math.round(from * RATE)), b = Math.min(buf.length, Math.round(to * RATE)), x = new Float32Array(Math.max(0, b - a));
-  for (let ch = 0; ch < buf.numberOfChannels; ch++) { const c = buf.getChannelData(ch); for (let i = 0; i < x.length; i++) x[i] += c[a + i] / buf.numberOfChannels; }
-  return new File([wav(x, RATE)], name, { type: "audio/wav", lastModified: file.lastModified });
+  const a = Math.max(0, Math.round(from * RATE)), b = Math.min(buf.length, Math.round(to * RATE));
+  return new File([wav(mono(buf, a, b), RATE)], name, { type: "audio/wav", lastModified: file.lastModified });
 }
 
 /* From audiobuffer-to-wav (https://github.com/Jam3/audiobuffer-to-wav), cut down to 16-bit mono.

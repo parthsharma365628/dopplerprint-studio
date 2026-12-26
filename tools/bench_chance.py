@@ -2,7 +2,8 @@
 
 Each case takes one propeller aircraft or helicopter pass from an ingested ADS-B day, puts a microphone near its
 track, renders the sound (`dopplerprint sim`) and runs `locate` against the whole real day. The wrong-time run
-claims a start 100-200 min off, so any location it returns is false. Traffic is real, sound is not: this tests
+claims a start 100-200 min off, so any location it returns is false. The `slip` arm claims one 15-80 s off, as a
+recorder with a wrong clock would. Traffic is real, sound is not: this tests
 the chance check, not detection in real noise. `--clips` searches real phone recordings instead.
 
 `--rises 0.06` keeps flights heard to climb in pitch again (turning back), `--turning` those that change heading;
@@ -156,6 +157,11 @@ points = {c['pts']}
 """
 
 
+def slip(c):
+    rng = random.Random(c["id"] + "slip")
+    return rng.choice([-1, 1]) * rng.uniform(15, 80)
+
+
 def km(a, b, c, d):
     return math.hypot((a - c) * 111.13, (b - d) * 111.32 * math.cos(math.radians(a)))
 
@@ -167,7 +173,7 @@ def main():
         ap.add_argument(x)
     ap.add_argument("--clips", help="final_results_40_cases.csv of the Livermore phone recordings, instead of synthetic sound")
     ap.add_argument("--setups", default="tight,rough")
-    ap.add_argument("--arms", default="right,wrong")
+    ap.add_argument("--arms", default="right,wrong", help="also slip")
     ap.add_argument("--dur", type=float, default=DUR, help="seconds of synthetic sound")
     ap.add_argument("--turning", type=float, default=0.0, help="keep only flights turning at least this many degrees while recorded")
     ap.add_argument("--jitter", type=float, default=0.001, help="RMS wander of the engine note, as a share of it")
@@ -209,7 +215,7 @@ def main():
             # The centre is up to half the radius away; the clock is off by up to half the tolerance.
             la = c["lat"] + 0.5 * rad * c["d"] * math.cos(c["ang"]) / 111.13
             lo = c["lon"] + 0.5 * rad * c["d"] * math.sin(c["ang"]) / (111.32 * math.cos(math.radians(la)))
-            t = c["start"] + 0.5 * tol * math.sin(c["ang"]) + (c["wrong_s"] if arm == "wrong" else 0)
+            t = c["start"] + 0.5 * tol * math.sin(c["ang"]) + {"wrong": c["wrong_s"], "slip": slip(c)}.get(arm, 0)
             iso = dt.datetime.fromtimestamp(round(t), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             r = subprocess.run([a.bin, "locate", c["wav"], "--start", iso, "--start-tolerance", f"{tol}s",
                                 "--near", f"{la:.5f},{lo:.5f},{rad}", "--cache", a.cache, "--offline", *([] if a.weather else ["--no-weather"]), "--json", "--engine", a.engine,
@@ -222,6 +228,9 @@ def main():
         dec = j["decoy"]
         row = dict(case=c["id"], setup=setup, arm=arm, status=j["status"], codes=[x["code"] for x in j["reasons"]], runtime_s=j["runtime_s"],
                    err_km=spot and km(c["lat"], c["lon"], spot["lat"], spot["lon"]), p=dec and dec["p_chance"], n=dec and dec["compared"])
+        k = j.get("clock_check") or {}
+        row.update(corrected=k.get("corrected"), pinned=k.get("pinned"), moves_m=k.get("moves_m"),
+                   start_err_s=j["clock"] and j["clock"]["start_unix"] - c["start"])
         # The rule before this check: found unless one of the first two decoys (- and + the first shift) did as well.
         first = max(900.0, 2 * tol + DUR + 600.0)
         row["flights"] = sorted({m.get("registration") or m.get("icao") or "?" for m in j["aircraft"]}) if spot else []
@@ -240,7 +249,7 @@ def main():
     for s in setups:
         for m in arms:
             q = [r for r in rows if r["setup"] == s and r["arm"] == m]
-            good = lambda k: sum(k(r) and m == "right" and r["err_km"] <= 1 for r in q)
+            good = lambda k: sum(k(r) and m != "wrong" and r["err_km"] <= 1 for r in q)
             old, new = (lambda r: r["old_found"]), (lambda r: r["status"] == "found")
             codes = {}
             for r in q:

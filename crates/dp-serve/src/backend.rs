@@ -45,6 +45,21 @@ pub struct LocateOptions {
     /// The user's own flight logs, searched along with the public flights.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub flight_logs: Vec<PathBuf>,
+    /// Other recordings made at the same spot, searched together with this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<Other>,
+}
+
+/// Another recording, as its own form describes it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Other {
+    pub audio: PathBuf,
+    /// Its file name as uploaded, for messages.
+    pub name: String,
+    pub start: Option<String>,
+    pub tolerance_s: Option<f64>,
+    pub settings: Option<serde_json::Value>,
+    pub passes: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]

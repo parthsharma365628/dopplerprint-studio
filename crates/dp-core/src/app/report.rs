@@ -87,6 +87,8 @@ pub enum Code {
     OtherTime,
     /// One of several possible matches, shown on its own.
     Possible,
+    /// The other recordings given with this one agree on a spot that it doesn't fit.
+    NotWithOthers,
     /// Too little ADS-B from other times to tell a match from chance.
     Unchecked,
 }
@@ -110,6 +112,9 @@ pub struct Report {
     pub alternatives: Vec<Alternative>,
     pub aircraft: Vec<Matched>,
     pub clock: Option<Clock>,
+    /// What the sound says about the start time that was given; `None` when that was not looked at.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clock_check: Option<super::clock::ClockCheck>,
     pub start: Option<StartPrior>,
     pub area: Option<Area>,
     pub terrain: String,
@@ -140,6 +145,9 @@ pub struct Report {
     /// only `status` says whether the first is trusted. Empty when nothing else came close.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub possible: Vec<super::possible::Possible>,
+    /// Every recording searched together, this one first; empty when it was searched alone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recordings: Vec<super::together::Part>,
     /// Where the search ran ("cpu" or "cuda (<name>)") and how long planning and scoring took.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub device: String,
@@ -164,6 +172,7 @@ impl Report {
             alternatives: Vec::new(),
             aircraft: Vec::new(),
             clock: None,
+            clock_check: None,
             start: None,
             area: None,
             terrain: String::new(),
@@ -181,6 +190,7 @@ impl Report {
             flight_logs: Vec::new(),
             days: None,
             possible: Vec::new(),
+            recordings: Vec::new(),
             device: String::new(),
             timing: Default::default(),
             engine: Engine::Standard,

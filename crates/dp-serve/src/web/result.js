@@ -4,6 +4,7 @@ import { dayFirst } from "./when.js";
 import { clock } from "./timeline.js";
 import { truthText } from "./record.js";
 import { tabsOf, tabBar, values, searched } from "./possible.js";
+import { joint, recordings } from "./together.js";
 import { STATUS, TIPS, failedTip, ENGINE, confidenceText, metresText, areaText, coordText, sentence, secondsText } from "./explain.js";
 
 const osm = (lat, lon) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=15/${lat}/${lon}`;
@@ -58,7 +59,7 @@ function spots(r, on) {
   const modes = r.posterior?.modes || [];
   if (modes.length < 2 || modes[0].probability > 0.97) return null;
   return h("section", {}, h("h2", {}, "Possible areas"),
-    r.posterior.side_resolved === false && h("p", {}, "Only one straight pass was matched. A plane sounds the same from equal distances on either side of its path, so there is a mirror spot. A second aircraft, or a turn, would settle it."),
+    r.posterior.side_resolved === false && h("p", {}, joint(r) ? "The planes in these recordings flew along much the same line, so there is still a mirror spot on its other side. A recording of a plane crossing that line would settle it." : "Only one straight pass was matched. A plane sounds the same from equal distances on either side of its path, so there is a mirror spot. A second aircraft, or a turn, would settle it."),
     areas(modes, "Best spot", on));
 }
 
@@ -142,6 +143,19 @@ const FROM = {
   edited: "These curves were picked or drawn by hand, so the answer is only as good as they are.",
 };
 
+/** What the sound says about the start time given. `c` is missing in older results and from the other engine. */
+function clockSection(c, off) {
+  const than = (s) => (Math.abs(s) < 1 ? "the time given" : `${secondsText(s)} ${s < 0 ? "earlier" : "later"}`);
+  const best = off != null && Math.abs(off) > 1 ? `The recording fits best if it started ${than(off)} than the time given. ` : "";
+  if (!c) return best && h("section", {}, h("h2", {}, "Clock"), h("p", {}, best));
+  if (c.corrected) return h("section", { id: "clock-check", className: "note" }, h("h2", {}, "The clock was probably wrong"),
+    h("p", {}, `The sound fits no start within ${secondsText(c.given_tolerance_s)} of the time given. It does fit if the recording started ${than(off)}, so this answer is for that start.`));
+  return h("section", { id: "clock-check" }, h("h2", {}, "Clock"), h("p", {}, best, c.pinned
+    ? `No other start within ${secondsText(c.searched_s)} fits, so the sound itself backs the start time.`
+    : `The sound can't confirm the start time: anything from ${than(c.earliest_s)} to ${than(c.latest_s)} fits about as well.`),
+    !c.pinned && c.moves_m != null && h("p", {}, `So this answer rests on the time. If the clock was 30 seconds off, the true spot is about ${metresText(c.moves_m)} from here.`));
+}
+
 /** `chosen` is a possible match on show, `{rank, report}`, when the search has any. */
 export function resultPanel(cur, on, chosen) {
   const { result: r, job, title, truth } = cur, at = answer(r), out = [];
@@ -161,10 +175,10 @@ export function resultPanel(cur, on, chosen) {
       h("section", {}, h("h2", {}, `Confidence: ${r.confidence?.level || "not rated"}`), h("p", {}, confidenceText(r.confidence)),
         all != null && h("p", {}, `The outlined region should hold the true spot 9 times in 10. It covers ${areaText(all)}${area && area < all * 0.95 ? ` in total, ${areaText(area)} of it around the best spot` : ""}.`),
         cur.distance && h("p", { className: "truth" }, truthText(truth, cur.distance(at), true))),
-      spots(r, on), aircraft(r, on),
+      recordings(r, job), spots(r, on), aircraft(r, on),
       h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)),
       r.days && h("section", {}, h("h2", {}, "When"), h("p", {}, `It fits best if the recording started ${dayFirst(r.clock?.start_utc)}.`)), searched(r.days),
-      !r.days && off != null && Math.abs(off) > 1 && h("section", {}, h("h2", {}, "Clock"), h("p", {}, `The recording fits best if it started ${secondsText(off)} ${off < 0 ? "earlier" : "later"} than the time given.`)));
+      !r.days && clockSection(r.clock_check, off));
   } else {
     const reasons = r?.reasons?.length ? r.reasons : [{ code: "", message: r?.message || job?.outcome?.message }];
     const failed = job?.outcome?.status === "error";
@@ -173,7 +187,7 @@ export function resultPanel(cur, on, chosen) {
       !failed && h("p", {}, "That is a real result: the evidence isn't strong enough, so no location is given."),
       !failed && claimed(r, on),
       !failed && match && [h("section", {}, h("h2", {}, tabs.length > 1 ? "Planes that could fit" : "A plane that could fit"), bar), shown],
-      !failed && searched(r?.days),
+      !failed && recordings(r, job), !failed && searched(r?.days),
       h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, (failed ? [failedTip(reasons[0].message)] : [...new Set(codes(r).map((c) => TIPS[c === "unchecked" && r.days?.checkable === false ? "any_time" : c]).filter(Boolean))]).map((t) => h("li", {}, t)))));
     if (r && !failed && !match) out.push(considered(r, on));
     else if (match && r.decoy) out.push(h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)));

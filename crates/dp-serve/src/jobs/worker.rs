@@ -1,7 +1,7 @@
 //! The one worker thread: runs queued jobs through the backend, one at a time.
 
-use super::{Job, JobForm, Queue, State, Store, now};
-use crate::backend::{LocateBackend, LocateOptions, LocateOutcome, LocateRequest, Link, Progress};
+use super::{Also, Job, JobForm, Queue, State, Store, now};
+use crate::backend::{LocateBackend, LocateOptions, LocateOutcome, LocateRequest, Link, Other, Progress};
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -37,9 +37,16 @@ pub fn request(store: &Store, f: &JobForm) -> LocateRequest {
             settings: f.settings.clone(),
             passes: f.passes.clone(),
             flight_logs: f.logs.iter().filter_map(|l| store.log(l)).collect(),
+            also: f.also.iter().map(|a| other(store, a)).collect(),
         },
         ..LocateRequest::default()
     }
+}
+
+/// One that was deleted meanwhile keeps its name and has no file, which the backend then says.
+fn other(store: &Store, a: &Also) -> Other {
+    let Some(j) = store.load(&a.id) else { return Other { name: a.name.clone(), ..Other::default() } };
+    Other { audio: store.dir(&j.id).join(&j.audio), name: j.file_name, start: j.form.start, tolerance_s: j.form.tolerance_s, settings: j.form.settings, passes: j.form.passes }
 }
 
 fn run_job(store: &Store, queue: &Queue, backend: &dyn LocateBackend, mut job: Job) {

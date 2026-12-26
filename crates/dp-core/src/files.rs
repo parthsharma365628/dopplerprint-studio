@@ -4,6 +4,7 @@
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 /// `std::fs::rename`, tried again for some 3 seconds while another program holds the file.
@@ -60,14 +61,19 @@ pub struct WorkDir {
 const UNLOCKED_FOR: Duration = Duration::from_secs(86_400);
 
 impl WorkDir {
-    /// `parent/<prefix><process id>`, empty.
+    /// `parent/<prefix><process id>-<number>`, empty.
     pub fn claim(parent: &Path, prefix: &str) -> io::Result<WorkDir> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        std::fs::create_dir_all(parent)?;
+        // One at a time, or a folder just made could look abandoned to another before it is locked.
+        let turn = File::options().create(true).append(true).read(true).open(parent.join(format!("{prefix}turn")))?;
+        let _ = turn.lock();
         for e in std::fs::read_dir(parent).into_iter().flatten().flatten() {
-            if e.file_name().to_str().is_some_and(|n| n.starts_with(prefix)) && abandoned(&e.path()) {
+            if e.file_name().to_str().is_some_and(|n| n.starts_with(prefix)) && e.path().is_dir() && abandoned(&e.path()) {
                 let _ = std::fs::remove_dir_all(e.path());
             }
         }
-        let path = parent.join(format!("{prefix}{}", std::process::id()));
+        let path = parent.join(format!("{prefix}{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         std::fs::create_dir_all(&path)?;
         let lock = File::create(path.join("lock"))?;
         // Some network drives have no locks. Then the folder is only cleared up after a day.
@@ -157,8 +163,22 @@ mod tests {
         assert!(!crashed.exists() && busy.exists() && unknown.exists());
         let mine = w.path().to_path_buf();
         std::fs::write(mine.join("a"), "x").unwrap();
+        // Another one in the same program, and many at once.
+        let other = WorkDir::claim(dir.path(), ".work-").unwrap();
+        assert!(other.path() != mine && mine.exists());
         drop(w);
-        assert!(!mine.exists());
+        assert!(!mine.exists() && other.path().exists());
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    for _ in 0..20 {
+                        let w = WorkDir::claim(dir.path(), ".work-").unwrap();
+                        std::fs::write(w.path().join("a"), "x").unwrap();
+                        assert!(w.path().join("a").exists() && w.path().join("lock").exists());
+                    }
+                });
+            }
+        });
     }
 
     #[cfg(windows)]

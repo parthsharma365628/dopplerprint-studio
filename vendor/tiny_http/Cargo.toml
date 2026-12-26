@@ -1,5 +1,6 @@
-# tiny_http 0.12.0 (https://github.com/tiny-http/tiny-http, MIT or Apache-2.0) with one change, in src/util/task_pool.rs:
-# connections that arrive together no longer count on the same idle thread, which left some of them without an answer.
+# tiny_http 0.12.0 (https://github.com/tiny-http/tiny-http, MIT or Apache-2.0) with two changes:
+# - src/util/task_pool.rs: connections that arrive together no longer count on the same idle thread, which left some without an answer.
+# - src/ssl/rustls.rs: HTTPS uses a current rustls (0.23) instead of 0.20. The OpenSSL variant stays undeclared.
 [package]
 name = "tiny_http"
 version = "0.12.0"
@@ -18,8 +19,13 @@ ascii = "1.0"
 chunked_transfer = "1"
 httpdate = "1.0.2"
 log = "0.4.4"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+zeroize = { version = "1", optional = true }
+
+[features]
+ssl-rustls = ["dep:rustls", "dep:zeroize"]
 
 [lints.rust]
 dead_code = "allow"
-unexpected_cfgs = "allow" # HTTPS is left out: its features and their libraries aren't declared
+unexpected_cfgs = "allow" # ssl-openssl isn't declared
 unused_imports = "allow"

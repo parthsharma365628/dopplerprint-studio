@@ -10,10 +10,9 @@ use anyhow::{Context, Result, bail, ensure};
 use super::NeedsInput;
 use super::cache::{Cache, gb};
 use super::http::{self, Fetched};
-use super::trouble::disk_full;
 use super::ui::Ui;
 use super::watch::Stopped;
-use crate::adsb::{IngestOptions, ingest_day};
+use crate::adsb::{BadArchive, IngestOptions, ingest_day};
 
 /// docs/DATA.md: a ~3.5 GB day becomes a ~1.5 GB store.
 const STORE_PER_RAW: f64 = 0.45;
@@ -240,8 +239,8 @@ fn fetch_day(cache: &Cache, d: &Day, keep_raw: bool, ui: &dyn Ui) -> Result<()> 
     let opts = IngestOptions { typedb_dir: Some(cache.typedb()), ..IngestOptions::default() };
     let mf = ingest_day(&dir.join(&d.parts[0].name), &cache.store(), &opts)
         .inspect_err(|e| {
-            // The size was right, so what is in there is damaged, and would be again the next time.
-            if !disk_full(e) {
+            // It would be damaged the next time as well. Any other failure leaves a good archive.
+            if e.is::<BadArchive>() {
                 let _ = crate::files::remove_dir_all(&dir);
             }
         })

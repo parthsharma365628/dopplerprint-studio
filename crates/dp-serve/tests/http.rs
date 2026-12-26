@@ -205,6 +205,28 @@ fn flight_logs_are_kept_only_when_they_can_be_read() {
 }
 
 #[test]
+fn recordings_of_one_spot_can_be_searched_together() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let send = |name: &str, form: Value| upload(&h, name, form, WAV).json()["id"].as_str().unwrap().to_string();
+    let (a, b, timeless) = (send("a.wav", json!({ "start": START, "near": "Livermore" })), send("b.wav", json!({ "start": START })), send("c.wav", json!({})));
+    let join = |form: Value| request(&h, "POST", &format!("/api/jobs/{a}/rerun"), &[("Content-Type", "application/json")], form.to_string().as_bytes());
+    let form = |ids: &[&str]| json!({ "start": START, "near": "Livermore", "also": ids.iter().map(|i| json!({ "id": i })).collect::<Vec<_>>() });
+    let r = join(form(&[&b]));
+    assert_eq!((r.status, r.json()["form"]["also"][0]["name"].clone()), (202, json!("b.wav")));
+    let again = r.json()["id"].as_str().unwrap().to_string();
+    for ids in [vec![a.as_str()], vec![again.as_str()], vec![b.as_str(), b.as_str()], vec![timeless.as_str()], vec!["0123456789ab-cdef01"], vec![b.as_str(); 8]] {
+        assert_eq!(join(form(&ids)).status, 400, "{ids:?}");
+    }
+    assert_eq!(join(json!({ "start": START, "also": [{ "id": b }] })).status, 400, "no place");
+    let mut other = form(&[&b]);
+    other["engine"] = json!("geodoppler");
+    assert_eq!(join(other).status, 400);
+    assert_eq!(upload(&h, "d.wav", form(&[&b]), WAV).status, 400);
+    h.stop();
+}
+
+#[test]
 fn bad_uploads_are_rejected_and_leave_nothing_behind() {
     let tmp = tempfile::tempdir().unwrap();
     let h = serve(tmp.path());
@@ -454,6 +476,54 @@ fn a_look_at_a_recording_keeps_nothing() {
 }
 
 #[test]
+fn a_phone_gets_in_over_https_with_the_code_only_while_it_is_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let turn = |on: bool| request(&h, "POST", "/api/phone", &[("Content-Type", "application/json")], json!({ "on": on, "ip": "127.0.0.1" }).to_string().as_bytes());
+    assert_eq!(request(&h, "GET", "/api/info", &[], b"").json()["phone"]["on"], false);
+    assert_eq!(request(&h, "POST", "/api/phone", &[("Content-Type", "text/plain")], b"{\"on\":true}").status, 415, "another site can't turn it on");
+    let r = turn(true).json();
+    let url = r["url"].as_str().unwrap().to_string();
+    let (base, key) = url.split_once("/open/").unwrap();
+    assert!(base.starts_with("https://127.0.0.1:") && key.len() == 32, "{url}");
+    let rows: Vec<&str> = r["code"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    assert!(rows.len() >= 21 && rows.iter().all(|x| x.len() == rows.len()) && rows[0].starts_with("11111110"));
+    assert_eq!(turn(true).json()["url"], url.as_str(), "a phone keeps its access");
+
+    let tls = ureq::tls::TlsConfig::builder().disable_verification(true).build();
+    let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(tls).http_status_as_error(false).max_redirects(0).timeout_global(Some(Duration::from_secs(10))).build().into();
+    let get = |path: &str, cookie: &str| {
+        let mut r = agent.get(format!("{base}{path}")).header("Cookie", cookie).call().unwrap();
+        let cookie = r.headers().get("set-cookie").map(|v| v.to_str().unwrap().to_string());
+        (r.status().as_u16(), cookie, r.body_mut().read_to_string().unwrap())
+    };
+    for (path, cookie) in [("/", "x=1"), ("/api/jobs", "x=1"), ("/api/jobs", "dopplerprint=0123"), ("/open/0123", "x=1")] {
+        assert_eq!(get(path, cookie).0, 403, "{path} {cookie}");
+    }
+    let (status, cookie, _) = get(&format!("/open/{key}"), "x=1");
+    let cookie = cookie.unwrap();
+    assert!(status == 303 && cookie.contains("; Secure; HttpOnly; SameSite=Lax"), "{status} {cookie}");
+    let cookie = cookie.split(';').next().unwrap();
+    assert!(get("/", cookie).2.contains("<html"));
+    let info: Value = serde_json::from_str(&get("/api/info", cookie).2).unwrap();
+    assert!(info["phone"].is_null(), "only the computer itself can turn it on or off");
+    assert_eq!(agent.post(format!("{base}/api/phone")).header("Cookie", cookie).content_type("application/json").send("{\"on\":false}").unwrap().status(), 403);
+    // A recording sent from the phone is on the computer.
+    let sound = WAV.repeat(2000);
+    let mut sent = agent.post(format!("{base}/api/jobs")).header("Cookie", cookie).header("X-Filename", "phone.wav").header("X-Locate", "%7B%7D").send(&sound[..]).unwrap();
+    assert_eq!(sent.status(), 202, "{:?}", sent.body_mut().read_to_string());
+    assert_eq!(request(&h, "GET", "/api/jobs", &[], b"").json()["jobs"][0]["file_name"], "phone.wav");
+
+    assert!(turn(false).json()["url"].is_null());
+    std::thread::sleep(Duration::from_millis(200));
+    let shut = agent.get(format!("{base}/api/info")).header("Cookie", cookie).config().timeout_global(Some(Duration::from_secs(1))).build().call();
+    assert!(shut.is_err(), "{shut:?}");
+    let again = turn(true).json()["url"].as_str().unwrap().to_string();
+    assert!(!again.ends_with(key), "a new secret each time");
+    h.stop();
+}
+
+#[test]
 fn an_upload_that_was_cut_off_is_not_kept() {
     let tmp = tempfile::tempdir().unwrap();
     let h = serve(tmp.path());
@@ -493,6 +563,27 @@ fn what_a_crash_leaves_is_cleared_up_or_saved() {
     let again = request(&h, "POST", &format!("/api/jobs/{id}/rerun"), &[("Content-Type", "application/json")], json!({ "start": START }).to_string().as_bytes());
     assert_eq!(wait_done(&h, again.json()["id"].as_str().unwrap())["outcome"]["status"], "found");
     h.stop();
+}
+
+/// The last start saved the sound of a damaged recording, but had no room to write its new details.
+#[test]
+fn a_saved_recording_outlives_the_next_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let [kept, empty] = ["00000000abcd-00000a", "00000000abce-00000b"].map(|id| {
+        std::fs::create_dir(tmp.path().join(id)).unwrap();
+        id
+    });
+    std::fs::write(tmp.path().join(kept).join("job.json.damaged"), [0; 300]).unwrap();
+    std::fs::write(tmp.path().join(kept).join("audio.wav"), WAV).unwrap();
+    // Nothing is left of this one.
+    std::fs::write(tmp.path().join(empty).join("job.json"), [0; 300]).unwrap();
+    for _ in 0..2 {
+        let h = serve(tmp.path());
+        let list = request(&h, "GET", "/api/jobs", &[], b"").json();
+        assert_eq!((&list["total"], &list["jobs"][0]["id"]), (&json!(1), &json!(kept)));
+        assert!(!tmp.path().join(empty).exists());
+        h.stop();
+    }
 }
 
 /// A full disk can't be made in a test, but a folder in the place of the file can't be written over either.
