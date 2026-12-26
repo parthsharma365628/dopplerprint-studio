@@ -24,6 +24,11 @@ impl Cand {
     pub fn end(&self) -> usize {
         self.start + self.base.len().saturating_sub(1)
     }
+    /// The frames `r`, counted from `start`.
+    pub fn part(&self, r: std::ops::Range<usize>) -> Self {
+        let (base, fund_hz, peak_z) = (self.base[r.clone()].to_vec(), self.fund_hz[r.clone()].to_vec(), self.peak_z[r.clone()].to_vec());
+        Self { start: self.start + r.start, base, fund_hz, peak_z, harmonics: self.harmonics.clone(), ..*self }
+    }
     pub fn base_at(&self, t: usize) -> Option<f32> {
         t.checked_sub(self.start).and_then(|i| self.base.get(i).copied())
     }
@@ -38,23 +43,26 @@ fn pooled(row: &[f32], pos: f64) -> Option<f32> {
     Some(row[i - 1].max(row[i]).max(row[i + 1]))
 }
 
+/// Multiple `h` of a tone at bin `u` against the pitches either side: (pooled z minus their mean, their difference).
+fn contrast(row: &[f32], bpo: u32, u: f64, h: u32) -> Option<(f64, f64)> {
+    let pos = u + harmonic_shift(bpo, h as f64);
+    let off = (0.4 * harmonic_shift(bpo, (h + 1) as f64 / h as f64)).max(3.0);
+    let (on, lo, hi) = (pooled(row, pos)?, pooled(row, pos - off)?, pooled(row, pos + off)?);
+    Some(((on - 0.5 * (lo + hi)) as f64, (lo - hi) as f64))
+}
+
+/// `contrast` of each of `harmonics` in every frame of the track `base`.
+pub(super) fn contrasts(spec: &LogSpectrogram, start: usize, base: &[f32], harmonics: &[u32]) -> Vec<Vec<(f64, f64)>> {
+    let frame = |(i, &u): (usize, &f32)| harmonics.iter().filter_map(|&h| contrast(spec.row(start + i), spec.bins_per_octave, u as f64, h)).collect();
+    base.iter().enumerate().map(frame).collect()
+}
+
 /// Presence z of multiple `h` of the base track: on-track pooled z minus the mean of two off-track controls.
 /// The null spread comes from the controls' difference, so a line that fades (Lloyd nulls, crossings) is not
 /// penalised for its own amplitude variation.
 fn presence(spec: &LogSpectrogram, start: usize, base: &[f32], h: u32, p: &DiscoverParams) -> Option<f64> {
     let bpo = spec.bins_per_octave;
-    let s = harmonic_shift(bpo, h as f64);
-    let off = (0.4 * harmonic_shift(bpo, (h + 1) as f64 / h as f64)).max(3.0);
-    let d: Vec<(f64, f64)> = base
-        .iter()
-        .enumerate()
-        .filter_map(|(i, &u)| {
-            let row = spec.row(start + i);
-            let pos = u as f64 + s;
-            let (on, lo, hi) = (pooled(row, pos)?, pooled(row, pos - off)?, pooled(row, pos + off)?);
-            Some(((on - 0.5 * (lo + hi)) as f64, (lo - hi) as f64))
-        })
-        .collect();
+    let d: Vec<(f64, f64)> = base.iter().enumerate().filter_map(|(i, &u)| contrast(spec.row(start + i), bpo, u as f64, h)).collect();
     if d.len() < 4 || d.len() * 2 < base.len() {
         return None;
     }
