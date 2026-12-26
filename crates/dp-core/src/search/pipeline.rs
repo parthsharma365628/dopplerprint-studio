@@ -153,6 +153,14 @@ pub struct SearchInput<'a> {
     pub dem: Option<&'a Dem>,
 }
 
+impl SearchInput<'_> {
+    /// Where the scoring ran: the GPU if it did any of it.
+    fn device(&self) -> String {
+        let full = self.scorer.device();
+        if full == "cpu" { self.rough.as_ref().map_or(full, |r| r.scorer.device()) } else { full }
+    }
+}
+
 pub fn search(inp: &SearchInput<'_>, p: &SearchParams) -> SearchResult {
     search_watched(inp, p, &mut |_, _| true).expect("nothing stops it")
 }
@@ -184,7 +192,7 @@ pub fn search_watched(inp: &SearchInput<'_>, p: &SearchParams, seen: &mut dyn Fn
         if step / 2 < p.min_step_m || next.is_empty() {
             all.sort_by(|a, b| b.score.total_cmp(&a.score));
             let null_score = p.assoc.null_score(inp.events.len());
-            return Some(SearchResult { ranked: all, cells_scored: cells, hypotheses_scored: hyps, null_score, timing, device: inp.scorer.device() });
+            return Some(SearchResult { ranked: all, cells_scored: cells, hypotheses_scored: hyps, null_score, timing, device: inp.device() });
         }
         level = next;
         finer = finer.saturating_sub(1);
@@ -234,6 +242,10 @@ pub fn score_cells(inp: &SearchInput<'_>, p: &SearchParams, cells: &[Cell]) -> V
     score_planned(inp, p, batch)
 }
 
+fn batch_cells(scorer: &Scorer<'_>) -> usize {
+    if scorer.defers_offsets() { BATCH_CELLS } else { CPU_BATCH_CELLS }
+}
+
 /// `score_cells` over a level in batches, planning batch i+1 on the CPU while batch i scores.
 /// Timing fields are per-stage busy time, so plan_s + score_s can exceed the wall time. `seen` gets the cells done after
 /// each batch, and stops it by returning false.
@@ -244,7 +256,7 @@ pub(super) fn score_level(
     timing: &mut SearchTiming,
     seen: &mut dyn FnMut(usize) -> bool,
 ) -> Option<Vec<(Option<Candidate>, usize)>> {
-    let batch = if inp.scorer.defers_offsets() { BATCH_CELLS } else { CPU_BATCH_CELLS };
+    let batch = batch_cells(inp.scorer);
     let mut out = Vec::with_capacity(level.len());
     let mut pending: Option<Batch<'_>> = None;
     for chunk in level.chunks(batch).map(Some).chain([None]) {
@@ -285,9 +297,10 @@ fn score_promising(
 ) -> Option<Vec<(Option<Candidate>, usize)>> {
     let mut looked: Vec<(Candidate, CellPlan<'_>)> = Vec::new();
     let mut out: Vec<(Option<Candidate>, usize)> = Vec::with_capacity(level.len());
+    let batch = batch_cells(rough.scorer);
     let margin = if rough.best_only { 0.0 } else { ROUGH_CELL_MARGIN };
-    for (i, chunk) in level.chunks(CPU_BATCH_CELLS).enumerate() {
-        if !seen(i * CPU_BATCH_CELLS) {
+    for (i, chunk) in level.chunks(batch).enumerate() {
+        if !seen(i * batch) {
             return None;
         }
         let t = Instant::now();
@@ -318,7 +331,7 @@ fn score_promising(
         if !seen(level.len()) {
             return None;
         }
-        let some: Vec<CellPlan<'_>> = plans.by_ref().take(CPU_BATCH_CELLS).collect();
+        let some: Vec<CellPlan<'_>> = plans.by_ref().take(batch).collect();
         let jobs: Vec<Vec<Job>> = some.par_iter().map(|pl| jobs_of(inp, inp.scorer, p, pl)).collect();
         out.extend(score_planned(inp, p, Batch { plans: some, jobs: jobs.into_iter().flatten().collect() }));
     }

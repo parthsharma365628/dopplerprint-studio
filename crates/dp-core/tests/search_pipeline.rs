@@ -127,7 +127,7 @@ fn two_event_search_recovers_observer() {
     // DP_BACKEND=cpu|cuda forces a backend, for CPU↔GPU dump comparisons.
     let backend = std::env::var("DP_BACKEND").map_or(p.backend, |b| serde_json::from_value(b.into()).unwrap());
     let scorer = Scorer::new(&plane, backend).unwrap();
-    eprintln!("scoring on {}", scorer.device());
+    eprintln!("scoring on {}", dp_core::search::device(backend));
     let inp = SearchInput {
         scorer: &scorer,
         rough: None,

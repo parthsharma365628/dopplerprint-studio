@@ -1,5 +1,5 @@
-//! Where the f0 sweep runs. `Auto` (default) uses CUDA when a usable NVIDIA GPU is present, else the CPU.
-//! Given the same Doppler offsets both sweeps are bit-identical; CUDA computes offsets on the device,
+//! Where the f0 sweep runs. `Auto` (default) gives large batches to an NVIDIA GPU when a usable one is present, and the rest to the
+//! CPU. Given the same Doppler offsets both sweeps are bit-identical; CUDA computes offsets on the device,
 //! equal to the CPU's to rounding (see search/gpu/mod.rs), so scores agree to ~1e-9 relative.
 
 use super::job::{Job, materialise};
@@ -10,10 +10,15 @@ use crate::track::Track;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Backend {
+    /// Light batches on the CPU, heavy ones on the GPU.
     #[default]
     Auto,
     Cpu,
+    /// Everything the GPU can score.
     Cuda,
+    /// Light batches on the GPU, heavy ones on the CPU.
+    #[serde(rename = "cuda-light")]
+    CudaLight,
 }
 
 impl std::str::FromStr for Backend {
@@ -23,31 +28,72 @@ impl std::str::FromStr for Backend {
             "auto" => Ok(Self::Auto),
             "cpu" => Ok(Self::Cpu),
             "cuda" => Ok(Self::Cuda),
-            _ => Err(format!("\"{s}\" is not auto, cpu or cuda")),
+            "cuda-light" => Ok(Self::CudaLight),
+            _ => Err(format!("\"{s}\" is not auto, cpu, cuda or cuda-light")),
         }
     }
 }
 
+/// The name of the NVIDIA GPU that can be used. Starts it, which takes a moment the first time.
+pub fn card() -> Option<String> {
+    #[cfg(feature = "cuda")]
+    return super::gpu::device_name().ok().map(Into::into);
+    #[cfg(not(feature = "cuda"))]
+    None
+}
+
 /// Where a sweep would run: "cpu" or "cuda (<device name>)".
 pub fn device(backend: Backend) -> String {
-    #[cfg(feature = "cuda")]
-    if backend != Backend::Cpu
-        && let Ok(name) = super::gpu::device_name()
-    {
-        return format!("cuda ({name})");
+    match card().filter(|_| backend != Backend::Cpu) {
+        Some(name) => format!("cuda ({name})"),
+        None => "cpu".into(),
     }
-    let _ = backend;
-    "cpu".into()
 }
+
+/// A batch with at least this many steps of arithmetic (`work`) is heavy: about 25 ms on a laptop processor with 16 threads, far more
+/// than starting a batch on a graphics card should cost. An estimate; see docs/research/faster_search_2026-12-26.md.
+#[cfg(feature = "cuda")]
+const HEAVY: u64 = 300_000_000;
 
 pub struct Scorer<'a> {
     plane: &'a ScoringPlane,
     #[cfg(feature = "cuda")]
-    gpu: Option<super::gpu::GpuPlane>,
+    gpu: Option<Gpu>,
+}
+
+/// The GPU's part of a `Scorer`. Starting the GPU takes time, so it waits for the first batch that goes there.
+#[cfg(feature = "cuda")]
+struct Gpu {
+    light: bool,
+    heavy: bool,
+    plane: std::sync::OnceLock<Result<super::gpu::GpuPlane, String>>,
+    /// Whether it scored anything.
+    used: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(feature = "cuda")]
+impl Gpu {
+    fn plane(&self, plane: &ScoringPlane) -> Result<&super::gpu::GpuPlane, String> {
+        self.plane.get_or_init(|| super::gpu::GpuPlane::new(&plane.spec)).as_ref().map_err(Clone::clone)
+    }
+
+    /// Whether these jobs should and can be scored here. Drifting engine notes run on the CPU only.
+    fn takes(&self, jobs: &[Job], p: &ScoreParams) -> bool {
+        // TODO: CUDA drift sweep (gpu/sweep.cu); until then a drift grid scores on the CPU.
+        let can = p.drift_grid.is_empty() && !jobs.iter().any(|j| j.events.iter().any(|e| e.wander));
+        can && if work(jobs, p) >= HEAVY { self.heavy } else { self.light }
+    }
+}
+
+/// Steps of arithmetic in scoring `jobs`: frames, start times, pitches and harmonics.
+#[cfg(feature = "cuda")]
+fn work(jobs: &[Job], p: &ScoreParams) -> u64 {
+    let one = |j: &Job| j.events.iter().map(|e| (e.frames.len() * e.n_steps) as u64).sum::<u64>() * j.n_k() as u64;
+    jobs.iter().map(one).sum::<u64>() * p.harmonics.len() as u64
 }
 
 impl<'a> Scorer<'a> {
-    /// `Cuda` fails without a usable GPU; `Auto` falls back to the CPU.
+    /// `Cuda` fails without a usable GPU; the mixed choices fall back to the CPU.
     pub fn new(plane: &'a ScoringPlane, backend: Backend) -> anyhow::Result<Self> {
         if plane.mode == ScoreMode::PowerLlr {
             anyhow::ensure!(backend != Backend::Cuda, "mode = \"power_llr\" runs on the CPU only");
@@ -55,8 +101,13 @@ impl<'a> Scorer<'a> {
         }
         match backend {
             Backend::Cpu => Ok(Self::cpu(plane)),
-            Backend::Auto => Ok(Self::with_gpu(plane).unwrap_or_else(|_| Self::cpu(plane))),
-            Backend::Cuda => Self::with_gpu(plane).map_err(|e| anyhow::anyhow!("backend = \"cuda\": {e}")),
+            Backend::Auto => Ok(Self::with_gpu(plane, false, true)),
+            Backend::CudaLight => Ok(Self::with_gpu(plane, true, false)),
+            Backend::Cuda => {
+                let s = Self::with_gpu(plane, true, true);
+                s.start().map_err(|e| anyhow::anyhow!("backend = \"cuda\": {e}"))?;
+                Ok(s)
+            }
         }
     }
 
@@ -69,12 +120,23 @@ impl<'a> Scorer<'a> {
     }
 
     #[cfg(feature = "cuda")]
-    fn with_gpu(plane: &'a ScoringPlane) -> Result<Self, String> {
-        Ok(Self { plane, gpu: Some(super::gpu::GpuPlane::new(&plane.spec)?) })
+    fn with_gpu(plane: &'a ScoringPlane, light: bool, heavy: bool) -> Self {
+        let gpu = super::gpu::has_driver().then(|| Gpu { light, heavy, plane: Default::default(), used: Default::default() });
+        Self { plane, gpu }
+    }
+
+    #[cfg(feature = "cuda")]
+    fn start(&self) -> Result<(), String> {
+        self.gpu.as_ref().ok_or("no NVIDIA driver (libcuda) found")?.plane(self.plane).map(|_| ())
     }
 
     #[cfg(not(feature = "cuda"))]
-    fn with_gpu(_: &'a ScoringPlane) -> Result<Self, String> {
+    fn with_gpu(plane: &'a ScoringPlane, _: bool, _: bool) -> Self {
+        Self::cpu(plane)
+    }
+
+    #[cfg(not(feature = "cuda"))]
+    fn start(&self) -> Result<(), String> {
         Err("built without the `cuda` feature".into())
     }
 
@@ -82,11 +144,14 @@ impl<'a> Scorer<'a> {
         self.plane
     }
 
-    /// "cpu" or "cuda (<device name>)".
+    /// Where the scoring so far ran: "cpu", or "cuda (<device name>)" once the GPU has scored anything.
     pub fn device(&self) -> String {
         #[cfg(feature = "cuda")]
-        if let Some(g) = &self.gpu {
-            return format!("cuda ({})", g.device_name());
+        if let Some(g) = &self.gpu
+            && g.used.load(std::sync::atomic::Ordering::Relaxed)
+            && let Ok(plane) = g.plane(self.plane)
+        {
+            return format!("cuda ({})", plane.device_name());
         }
         "cpu".into()
     }
@@ -108,11 +173,15 @@ impl<'a> Scorer<'a> {
             materialise(&self.plane.spec, jobs, tracks, &[]);
             return super::power_llr::score_jobs(&self.plane.spec, jobs, p);
         }
-        // TODO: CUDA drift sweep (gpu/sweep.cu); until then a drift grid scores on the CPU.
         #[cfg(feature = "cuda")]
-        if let Some(g) = self.gpu.as_ref().filter(|_| p.drift_grid.is_empty() && !jobs.iter().any(|j| j.events.iter().any(|e| e.wander))) {
-            match g.sweep(&self.plane.spec, jobs, p, tracks) {
-                Ok((picks, evs)) => return joint_scores(self.plane, jobs, p, &picks, &evs),
+        if let Some(g) = self.gpu.as_ref().filter(|g| g.takes(jobs, p))
+            && let Ok(plane) = g.plane(self.plane)
+        {
+            match plane.sweep(&self.plane.spec, jobs, p, tracks) {
+                Ok((picks, evs)) => {
+                    g.used.store(true, std::sync::atomic::Ordering::Relaxed);
+                    return joint_scores(self.plane, jobs, p, &picks, &evs);
+                }
                 Err(e) => eprintln!("warning: {e}; scoring this batch on the CPU"),
             }
         }
@@ -139,4 +208,40 @@ fn joint_scores(
             Some(super::job::joint(&plane.spec, job, p, pick, win))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_choice_reads_back() {
+        for (b, s) in [(Backend::Auto, "auto"), (Backend::Cpu, "cpu"), (Backend::Cuda, "cuda"), (Backend::CudaLight, "cuda-light")] {
+            assert_eq!(s.parse(), Ok(b));
+            assert_eq!(serde_json::to_value(b).unwrap(), s);
+        }
+        assert!("gpu".parse::<Backend>().is_err());
+    }
+
+    /// Light and heavy batches go where they were sent, and a drifting note never to the GPU.
+    #[cfg(feature = "cuda")]
+    #[test]
+    fn batches_go_where_they_were_sent() {
+        use crate::search::job::Prepared;
+        let p = ScoreParams::default();
+        let job = |steps: usize, wander: bool| Job {
+            events: vec![Prepared { frames: 0..1000, offsets: Vec::new(), emit: None, drift: Vec::new(), b0_start: 0.0, b0_start_fx: 0, n_steps: steps, norm: 1.0, wander }],
+            clock_nominal: 0.0,
+            k_max: 0,
+        };
+        let gpu = |light, heavy| Gpu { light, heavy, plane: Default::default(), used: Default::default() };
+        let n_k = job(1, false).n_k().max(1) as u64;
+        let heavy = (HEAVY / (1000 * n_k * p.harmonics.len() as u64)) as usize + 1;
+        for (light_on, heavy_on) in [(false, true), (true, true), (true, false), (false, false)] {
+            let g = gpu(light_on, heavy_on);
+            assert_eq!(g.takes(&[job(1, false)], &p), light_on);
+            assert_eq!(g.takes(&[job(heavy, false)], &p), heavy_on);
+            assert!(!g.takes(&[job(heavy, true)], &p));
+        }
+    }
 }
