@@ -106,12 +106,17 @@ Browsers give a page the microphone only over https, so "Record with your phone"
 
 - It is off until a page on the computer itself turns it on, and it ends with the program. The usual address stays on this computer only.
 - It listens on the computer's own network address, port 8747 or the next free one, and answers no other host name.
+- With several networks it takes the Wi-Fi or cable before any VPN or virtual machine, told apart by the name and kind of the connection (if-addrs, MIT
+  or BSD-3-Clause). The page offers the others too.
+- The page says how far the phone got. A connection without a request means that the network is fine and the phone stopped at the certificate's
+  warning. After 25 seconds without any, it opens the help: firewall, same Wi-Fi, VPN, hotspot. On Windows the page says beforehand that the firewall will ask.
 - The code holds a random 128-bit secret. Opening it once gives the phone a cookie; without that every request gets 403. Turning it
   off and on again makes a new secret, which locks earlier phones out.
 - The certificate is made on the spot and never saved. No authority vouches for it, so the phone warns once each time it is new.
 - A phone that is in can do what the page can: see, search and delete recordings. It can't turn the address on or off.
 
-Checked with Chromium as the phone, using its test microphone. **Not tried on a real phone yet**, neither Android nor iPhone.
+Checked with Chromium as the phone, using its test microphone, and once on a real phone (model not known) with a Windows PC on 26 December 2026: the
+recording arrived.
 
 ## Correcting curves
 
@@ -129,7 +134,8 @@ chance check, so the site shows the count beside the result and in the editor.
 | Endpoint | Returns | Used by |
 |---|---|---|
 | `GET /api/info` | Version, upload limit, and `phone: {on}` when this page can turn on an address for a phone | Header, form |
-| `POST /api/phone` | `{on, ip?}` turns that address on or off and gives `{url, code}`, the code as rows of 0 and 1. Refused on the phone's own address | Record with your phone |
+| `GET /api/phone` | `{step}`: "waiting", "reached" when a phone connected but has no page yet, "open", or null when off | Record with your phone |
+| `POST /api/phone` | `{on, ip?}` turns that address on or off and gives `{url, code, ip, addresses: [{ip, name, unlikely}]}`, the code as rows of 0 and 1. Refused on the phone's own address | Record with your phone |
 | `GET /api/jobs` | The newest 200 recordings, without their files or progress, and how many there are in all. `?before={id}` gives the next 200 older than that one | My recordings |
 | `POST /api/jobs` | A new job. Body is the audio; `X-Filename` and `X-Locate` carry the form | Locate |
 | `GET /api/jobs/{id}` | State, progress and outcome | Progress and result |

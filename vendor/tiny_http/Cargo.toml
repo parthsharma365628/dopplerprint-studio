@@ -1,6 +1,7 @@
-# tiny_http 0.12.0 (https://github.com/tiny-http/tiny-http, MIT or Apache-2.0) with two changes:
+# tiny_http 0.12.0 (https://github.com/tiny-http/tiny-http, MIT or Apache-2.0) with three changes:
 # - src/util/task_pool.rs: connections that arrive together no longer count on the same idle thread, which left some without an answer.
 # - src/ssl/rustls.rs: HTTPS uses a current rustls (0.23) instead of 0.20. The OpenSSL variant stays undeclared.
+# - src/lib.rs: `Server::accepted()` counts the connections that arrived, also those that never became a request.
 [package]
 name = "tiny_http"
 version = "0.12.0"

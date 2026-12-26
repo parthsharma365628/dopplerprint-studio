@@ -76,6 +76,23 @@ const CHECKS = {
     await p.click("#phone-off"); await p.waitForSelector("#phone-on"); assert.deepEqual(asked, [true, true, false]); await p.close();
     p = await open(b, base, info(null)); await go(p, base, "new"); await p.waitForSelector("#rec"); assert.ok(await p.isHidden("#phone")); assert.equal(asked.length, 3); await p.close();
   },
+  "A phone that can't connect gets help, and a choice of connection": async (b, base) => {
+    let step = "waiting"; const asked = [], addresses = [{ ip: "192.168.1.5", name: "Wi-Fi", unlikely: false }, { ip: "10.2.0.2", name: "Proton<b>VPN", unlikely: true }];
+    const p = await open(b, base, { "GET /api/info": { version: "test", max_upload_bytes: 1e9, phone: { on: false } }, "GET /api/phone": () => ({ step }),
+      "POST /api/phone": (q) => { const { on, ip } = JSON.parse(q.postData()); asked.push(ip || on); const at = ip || "192.168.1.5"; return on ? { url: `https://${at}:8747/open/abc`, code: ["1"], ip: at, addresses } : { url: null }; } });
+    await p.clock.install(); await go(p, base, "new"); await p.click("#phone summary"); await p.click("#phone-on"); await p.waitForSelector("#phone-step");
+    assert.match(await p.textContent("#phone-step"), /None has reached/); assert.equal(await p.getAttribute("#phone-help", "open"), null);
+    assert.deepEqual(await p.locator("#phone-ip option").allTextContents(), ["Wi-Fi (192.168.1.5)", "Proton<b>VPN (10.2.0.2), probably a VPN or virtual network"]);
+    for (let i = 0; i < 20; i++) { await p.clock.runFor(1500); await sleep(30); }
+    await p.waitForSelector("#phone-help[open]"); assert.match(await p.textContent("#phone-help"), /same Wi-Fi/);
+    await p.selectOption("#phone-ip", "10.2.0.2"); await p.waitForSelector("text=looks like the address of a VPN"); assert.deepEqual(asked, [true, "10.2.0.2"]);
+    const until = async (words) => { for (let i = 0; i < 40; i++) { await p.clock.runFor(1500); await sleep(30); if (words.test(await p.textContent("#phone-step"))) return; } assert.fail(await p.textContent("#phone-step")); };
+    step = "reached"; await until(/visit this website/); step = "open"; await until(/Your phone is connected/);
+    assert.deepEqual(p.problems, []); await p.close();
+    const w = await open(b, base, { "GET /api/info": { version: "test", max_upload_bytes: 1e9, phone: { on: false } }, "GET /api/phone": { step: "waiting" }, "POST /api/phone": { url: "https://192.168.1.5:8747/open/abc", code: ["1"], ip: "192.168.1.5", addresses } }, { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" });
+    await go(w, base, "new"); await w.click("#phone summary"); assert.match(await w.textContent("#phone"), /Windows asks.*Press Allow/); await w.click("#phone-on");
+    assert.match(await w.locator("#phone-help li").first().textContent(), /pressed Cancel.*doesn't ask again/); await w.close();
+  },
   "FEAT-20261226-S1: recordings of one spot are searched as one": async (b, base) => {
     const d = structuredClone(sample("one-pass")), other = { ...job("inconclusive"), id: "0123456789ab-cdef02", file_name: "bench <b>.wav", attempt: 1 }; let sent;
     const mine = job("found", { attempt: 1 }), far = { ...job("found"), id: "0123456789ab-cdef03", file_name: "far.wav", form: { start: "2026-09-08T09:23:30-04:00", near: "Boston" } }, noTime = { ...job("needs_input"), id: "0123456789ab-cdef04", file_name: "undated.wav", form: {} };
