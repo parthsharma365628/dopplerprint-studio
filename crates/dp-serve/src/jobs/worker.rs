@@ -34,6 +34,7 @@ pub fn request(store: &Store, f: &JobForm) -> LocateRequest {
             days: f.days,
             max_gb: f.max_gb,
             engine: f.engine.clone(),
+            device: f.device.clone(),
             settings: f.settings.clone(),
             passes: f.passes.clone(),
             flight_logs: f.logs.iter().filter_map(|l| store.log(l)).collect(),

@@ -1,5 +1,7 @@
 // Every call to the local engine goes through here; docs/WEB.md lists the endpoints.
 
+import { prefs } from "./prefs.js";
+
 export class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status; }
 }
@@ -14,6 +16,13 @@ async function call(path, options = {}) {
   return body;
 }
 
+/** A search's form with where it runs, from Settings. The usual choice goes without saying. */
+const DEVICES = { "cpu card": null, "cpu cpu": "cpu", "card card": "cuda", "card cpu": "cuda-light" };
+const here = ({ device: _, ...form }) => {
+  const device = DEVICES[`${prefs.get("light")} ${prefs.get("heavy")}`];
+  return device ? { ...form, device } : form;
+};
+
 const job = (id) => `/api/jobs/${encodeURIComponent(id)}`;
 
 export const info = () => call("/api/info");
@@ -24,11 +33,11 @@ export const remove = (id) => call(job(id), { method: "DELETE" });
 const post = (path, body) => call(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 /** Turns the address for a phone on this network on or off: {url, code: rows of 0 and 1}, or {url: null}. */
 export const phone = (on) => post("/api/phone", { on });
-export const rerun = (id, form) => post(`${job(id)}/rerun`, form);
+export const rerun = (id, form) => post(`${job(id)}/rerun`, here(form));
 /** Propeller planes about to pass a place: {area, planes: [{name, type_code, engine, in_s, distance_m, altitude_m}]}. */
 export const overhead = (near, ground_m, source) => post("/api/overhead", { near, ground_m, source });
 /** What a search would take: {days, windows, checkable, download_gb, disk_gb, used_gb, limit_gb, free_gb?, search_s: [without, with the chance check], device}. */
-export const estimate = (form) => post("/api/estimate", form);
+export const estimate = (form) => post("/api/estimate", here(form));
 // Tells the server which checks come from this page: a newer one replaces the one before.
 const PAGE = Math.random().toString(36).slice(2);
 /** What can be told about a file before a search: {saved: {t, wall, is_start} | null, heard: {duration_s, verdict, passes_s, why} | null, error}. */
@@ -47,7 +56,7 @@ export function upload(file, form, onProgress) {
     x.open("POST", "/api/jobs");
     x.setRequestHeader("Content-Type", "application/octet-stream");
     x.setRequestHeader("X-Filename", encodeURIComponent(file.name));
-    x.setRequestHeader("X-Locate", encodeURIComponent(JSON.stringify(form)));
+    x.setRequestHeader("X-Locate", encodeURIComponent(JSON.stringify(here(form))));
     x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     x.onload = () => {
       let body = {};

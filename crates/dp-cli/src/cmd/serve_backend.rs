@@ -31,6 +31,8 @@ impl AppBackend {
             claim: req.options.claim.clone(),
             flights: req.options.flights.as_deref().map(str::parse).transpose().map_err(anyhow::Error::msg)?.unwrap_or_default(),
             engine: req.options.engine.as_deref().map(str::parse).transpose().map_err(anyhow::Error::msg)?.unwrap_or_default(),
+            // A choice for the card is left aside on a computer without one.
+            backend: req.options.device.as_deref().filter(|_| self.card().is_some()).map(str::parse).transpose().map_err(anyhow::Error::msg)?,
             flight_logs: req.options.flight_logs.clone(),
             cache: self.cache.clone(),
             out: Some(req.out_dir.clone()),
@@ -76,6 +78,10 @@ fn parse<T: serde::de::DeserializeOwned>(v: &Value, what: &str) -> anyhow::Resul
 }
 
 impl LocateBackend for AppBackend {
+    fn card(&self) -> Option<String> {
+        dp_core::search::card()
+    }
+
     fn trace(&self, audio: &Path, settings: &Value) -> anyhow::Result<Value> {
         Ok(self.heard(audio, settings)?.trace(app::LocateRequest::default().max_events))
     }

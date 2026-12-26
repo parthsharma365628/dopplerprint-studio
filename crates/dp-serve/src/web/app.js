@@ -632,11 +632,16 @@ map.addEventListener("cell", ({ detail: d }) => {
 // ---- settings ----
 const KEYS = [["Space", "play or pause"], ["← →", "five seconds back or on"], ["V", "map or 3D"], ["F", "follow the plane"], ["M", "look from the microphone"], ["C", "circle the spot"], ["D", "show or hide the details"], ["Esc", "close a tool or leave a camera"]];
 $("settings").onclick = () => {
-  const pick = (key, label, rows) => h("fieldset", {}, h("legend", {}, label), h("div", { className: "seg" }, rows.map(([v, t]) => h("button", { type: "button", "data-pref": `${key}-${v}`, "aria-pressed": String(prefs.get(key) === v),
-    onclick: (e) => { prefs.set(key, v); for (const b of e.target.parentNode.children) b.setAttribute("aria-pressed", b === e.target); } }, t))));
+  const pick = (key, label, rows, off = false) => h("fieldset", {}, h("legend", {}, label), h("div", { className: "seg" }, rows.map(([v, t]) => h("button", { type: "button", disabled: off, "data-pref": `${key}-${v}`, "aria-pressed": String(prefs.get(key) === v),
+    onclick: (e) => { prefs.set(key, v); const me = e.currentTarget; for (const b of me.parentNode.children) b.setAttribute("aria-pressed", b === me); } }, t))));
   const d = h("dialog", { className: "settings", onclose: () => d.remove(), onclick: (e) => { if (e.target === d) d.close(); } }, h("h2", {}, "Settings"),
     pick("units", "Units", [["metric", "Metres and km/h"], ["us", "Feet, miles and knots"]]),
     pick("theme", "Colours", [["auto", "Like my system"], ["light", "Day"], ["dark", "Night"]]),
+    engine && h("section", { id: "runs-on" }, h("h2", {}, "Where searches run"),
+      pick("light", "Light work", [["cpu", ["Processor", h("small", {}, "Recommended")]], ["card", "Graphics card"]], !engine.card),
+      pick("heavy", "Heavy work", [["cpu", "Processor"], ["card", ["Graphics card", h("small", {}, "Recommended")]]], !engine.card),
+      h("p", { className: "hint" }, engine.card ? `Your card is ${engine.card}. A search has light and heavy parts, so one search can use both. The answer is the same either way. Some matching always runs on the processor.`
+        : "No NVIDIA graphics card that can be used was found on this computer, so the processor does everything.")),
     h("section", {}, h("h2", {}, "Keyboard"), h("dl", {}, KEYS.map(([k, t]) => [h("dt", {}, h("kbd", {}, k)), h("dd", {}, t)]))),
     h("p", { className: "row" }, h("button", { type: "button", onclick: () => d.close() }, "Done")));
   document.body.append(d); d.showModal();

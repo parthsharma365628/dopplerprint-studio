@@ -76,6 +76,22 @@ const CHECKS = {
     now = job("inconclusive"); await p.waitForSelector("#first-match", { state: "detached" });
     await sleep(500); assert.doesNotMatch(await p.textContent("body"), /First match, still checking/); assert.equal(await p.locator(".pin-best").count(), 0); assert.deepEqual(p.problems, []); await p.close();
   },
+  "FEAT-20261226-03: light and heavy work each run where Settings says, with the usual choice marked, and need a card": async (b, base) => {
+    let sent; const info = (card) => ({ "GET /api/info": { version: "test", max_upload_bytes: 1e9, card } });
+    const j = { ...job("found"), form: { ...job("found").form, device: "cpu" } }, d = structuredClone(sample("one-pass"));
+    const p = await open(b, base, { ...info("NVIDIA GeForce RTX 3050"), ...files(d), [`GET /api/jobs/${ID}`]: j, [`POST /api/jobs/${ID}/rerun`]: (q) => { sent = q.postDataJSON(); return { status: 400, json: { error: "Stop here" } }; } });
+    const on = () => p.$$eval("#runs-on [aria-pressed=true]", (x) => x.map((e) => e.textContent));
+    const search = async () => { sent = null; await Promise.all([p.waitForResponse(/rerun/), p.click("#submit")]); return sent.device; };
+    await go(p, base, `again-${ID}`); assert.equal(await search(), undefined, "the usual choice, not that of the search before");
+    await p.click("#settings"); assert.deepEqual(await on(), ["ProcessorRecommended", "Graphics cardRecommended"]); assert.match(await p.textContent("#runs-on"), /RTX 3050/); await p.click('dialog button:has-text("Done")');
+    for (const [light, heavy, device] of [["card", "card", "cuda"], ["cpu", "cpu", "cpu"], ["card", "cpu", "cuda-light"], ["cpu", "card", undefined]]) {
+      await p.click("#settings"); await p.click(`[data-pref="light-${light}"]`); await p.click(`[data-pref="heavy-${heavy}"]`); await p.click('dialog button:has-text("Done")');
+      assert.equal(await search(), device, `${light} ${heavy}`);
+    }
+    assert.deepEqual(p.problems.filter((x) => !/400/.test(x)), []); await p.close();
+    const none = await open(b, base, info(null)); await go(none, base, "home"); await none.click("#settings");
+    assert.match(await none.textContent("#runs-on"), /No NVIDIA graphics card/); assert.equal(await none.locator("#runs-on button:enabled").count(), 0); await none.close();
+  },
   "FEAT-20261226-S2: a code opens the site on a phone, and only the computer itself offers it": async (b, base) => {
     const asked = [], code = ["101", "010", "111"], url = "https://192.168.1.5:8747/open/0123456789abcdef";
     let fail = true;
