@@ -13,10 +13,11 @@ usage: python3 bench_noise.py BIN DATA OUT --arms base= NAME=params.json ... [--
 DATA holds raw_flight_data/ (the clips), ESC-50-master/, and STRAFFIC/, NPARK/, PCAFETER/ with ch01.wav.
 An arm `NAME=@gate` or `NAME=@moving` cleans the sound with noisereduce first instead, and
 `NAME=!BIN` uses another build.
-Needs numpy, scipy, soundfile. Finished runs are reused.
+Needs numpy, scipy, soundfile. Finished runs are reused, unless the build, the settings file or the sounds changed.
 """
 import argparse
 import csv
+import hashlib
 import json
 import os
 import subprocess
@@ -41,6 +42,14 @@ def load(path):
 def band_rms(x):
     y = sosfiltfilt(butter(4, [50, 1000], "bandpass", fs=SR, output="sos"), x)
     return float(np.sqrt(np.mean(y**2)))
+
+
+def key(*parts):
+    """Short and different for different contents: files by what is in them, anything else as it is written."""
+    h = hashlib.sha256()
+    for p in parts:
+        h.update((hashlib.sha256(p.read_bytes()).hexdigest() if isinstance(p, Path) else repr(p)).encode())
+    return h.hexdigest()[:10]
 
 
 def noises(data):
@@ -109,10 +118,11 @@ def main():
     mixes = [("clean", 0)] + [(n, int(l)) for n in ("wind", "traffic", "park", "voices") for l in a.levels.split(",")]
     jobs = []
     ns = None
+    noise = key(*[next(a.data.rglob(f"{d}/ch01.wav")) for d in ("STRAFFIC", "NPARK", "PCAFETER")], *sorted(next(a.data.rglob("esc50.csv")).parent.parent.glob("audio/*.wav")))
     for i, name, wav, t, f in cs:
-        x = None
+        x, same = None, key(wav, noise)
         for n, l in mixes + [(n, None) for n in ("wind", "traffic", "park", "voices")]:
-            p = a.out / "wav" / f"{name}-{n}-{'alone' if l is None else l}.wav"
+            p = a.out / "wav" / f"{name}-{n}-{'alone' if l is None else l}-{same}.wav"
             jobs.append((name, n, l, p, t, f))
             if p.exists():
                 continue
@@ -132,7 +142,7 @@ def main():
 
     def run(j):
         (arm, params), (name, n, l, p, t, f) = j
-        o = a.out / arm / (p.stem + ".json")
+        o = a.out / arm / f"{p.stem}-{builds[arm]}.json"
         if not o.exists():
             o.parent.mkdir(exist_ok=True)
             src = p
@@ -151,6 +161,7 @@ def main():
         return arm, n, l, name, bool(right), len(ok) - len(right)
 
     arms = [tuple(x.split("=", 1)) for x in a.arms]
+    builds = {arm: key(Path(v[1:] if v.startswith("!") else a.bin), Path(v) if v[:1] not in ("", "@", "!") else v) for arm, v in arms}
     with ThreadPoolExecutor(a.jobs) as ex:
         rows = list(ex.map(run, [(arm, j) for arm in arms for j in jobs]))
     (a.out / f"rows-{a.split}.json").write_text(json.dumps(rows))

@@ -10,13 +10,15 @@ spot on several days (its CSV beside the unzipped raw_flight_data/). Arms:
   solo   the first recording by itself with its wrong time: what the ordinary search makes of it
 
 usage: python3 bench_together.py BIN CACHE OUT_DIR --clips CSV [--k 3] [--groups 10] [--setup tight|minute|rough] [--arms right,one,wrong,alone,solo]
-Needs the days in CACHE. Finished runs are reused.
+Needs the days in CACHE. Finished runs are reused, unless the build, the clips or the arguments changed.
 """
 import argparse
 import datetime as dt
+import hashlib
 import json
 import math
 import random
+import statistics
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -39,6 +41,14 @@ def clip_groups(csv, k, n, seed):
     return [rng.sample(clips, k) for _ in range(n)]
 
 
+def key(*parts):
+    """Short and different for different contents: files by what is in them, anything else as it is written."""
+    h = hashlib.sha256()
+    for p in parts:
+        h.update((hashlib.sha256(p.read_bytes()).hexdigest() if isinstance(p, Path) else repr(p)).encode())
+    return h.hexdigest()[:10]
+
+
 def main():
     ap = argparse.ArgumentParser()
     for x in ("bin", "cache", "out"):
@@ -56,6 +66,9 @@ def main():
     tol, rad = bc.SETUPS[a.setup]
     groups = clip_groups(a.clips, a.k, a.groups, a.seed)
 
+    build = key(Path(a.bin))
+    sound = {c["id"]: key(Path(c["wav"])) for g in groups for c in g}
+
     def run(job):
         n, arm = job
         g = groups[n]
@@ -68,7 +81,8 @@ def main():
             off = 0.5 * tol * rng.uniform(-1, 1)
             wrong = arm in ("wrong", "solo") or arm == "one" and i == len(g) - 1
             starts.append(iso(c["start"] + off + (c["wrong_s"] if wrong else 0)))
-        f = out / "runs" / f"clips-{a.setup}-k{a.k}-s{a.seed}-{n:02}-{arm}.json"
+        same = key(build, [sound[c["id"]] for c in g], starts, la, lo, tol, rad, a.cache)
+        f = out / "runs" / f"clips-{a.setup}-k{a.k}-s{a.seed}-{n:02}-{arm}-{same}.json"
         if not f.exists():
             cmd = [a.bin, "locate", g[0]["wav"], "--start", starts[0], "--start-tolerance", f"{tol}s", "--near", f"{la:.5f},{lo:.5f},{rad}",
                    "--cache", a.cache, "--yes", "--no-weather", "--json", "--quiet", "--out", out / "res" / f.stem]
@@ -118,6 +132,9 @@ def main():
         near = lambda x: sum(r["km"] <= x for r in f) if m != "wrong" else 0
         inn = sum(bool(r["inside"]) for r in f)
         print(f"{m:6} n {len(q)}: answered {len(f)}, within 0.3 km {near(0.3)}, within 1 km {near(1)}, true spot in the 90% area {inn}, median {sorted(r['s'] for r in q)[len(q) // 2]:.0f} s")
+        if f and m != "wrong":
+            km = sorted(r["km"] for r in f)
+            print(f"{'':6} off by: median {statistics.median(km):.2f} km, farthest {km[-1]:.2f} km; mirror spot not ruled out in {sum(not r['side'] for r in f)}")
 
 
 if __name__ == "__main__":
