@@ -17,7 +17,7 @@ on run
 end run
 
 on startServer(allowed)
-	set program to quoted form of (POSIX path of (path to me) & "Contents/Resources/dopplerprint")
+	set program to quoted form of (POSIX path of (path to me) & "Contents/Resources/DopplerPin")
 	do shell script "mkdir -p " & dataDir() & " && { nohup " & program & " serve --cache " & dataDir() & " --allow-download " & allowed & " >" & logFile() & " 2>&1 </dev/null & }"
 	repeat 60 times
 		delay 0.5
@@ -59,7 +59,7 @@ end sayStopped
 
 -- Only servers started from an app like this one, on this app's data folder, by this person.
 on findServer()
-	return "pgrep -U $(id -u) -f \"^/.*/Contents/Resources/dopplerprint serve --cache $HOME/Library/Application Support/Dopplerprint \""
+	return "pgrep -U $(id -u) -f \"^/.*/Contents/Resources/(DopplerPin|dopplerprint) serve --cache $HOME/Library/Application Support/Dopplerprint \""
 end findServer
 
 on isRunning()

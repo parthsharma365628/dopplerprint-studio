@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/Dopplerprint-Windows.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows%20app-14508c?style=for-the-badge"></a>
-  <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/mac-app/Dopplerprint-Mac.zip"><img alt="Download for Mac" src="https://img.shields.io/badge/Download-Mac%20app-14508c?style=for-the-badge"></a>
+  <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/DopplerPin-Windows.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows%20app-14508c?style=for-the-badge"></a>
+  <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/mac-app/DopplerPin-Mac.zip"><img alt="Download for Mac" src="https://img.shields.io/badge/Download-Mac%20app-14508c?style=for-the-badge"></a>
   <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/parthsharma365628/dopplerprint-studio/total?color=b0124f&style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/Licence-MIT-12263f?style=for-the-badge"></a>
 </p>
@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <b>Download for <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/Dopplerprint-Windows.zip">Windows</a> or <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/mac-app/Dopplerprint-Mac.zip">Mac</a></b>
+  <b>Download for <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/DopplerPin-Windows.zip">Windows</a> or <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/mac-app/DopplerPin-Mac.zip">Mac</a></b>
   &nbsp;·&nbsp; <a href="#main-features">Main features</a>
   &nbsp;·&nbsp; <a href="#try-it">Try it</a>
   &nbsp;·&nbsp; <a href="#how-often-it-is-right">How often it is right</a>
@@ -100,30 +100,31 @@ Every feature is described in [docs/WEB.md](docs/WEB.md).
 
 ## Try it
 
-1. Download **[Dopplerprint-Windows.zip](https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/Dopplerprint-Windows.zip)** or
-   **[Dopplerprint-Mac.zip](https://github.com/parthsharma365628/dopplerprint-studio/releases/download/mac-app/Dopplerprint-Mac.zip)** and unzip it. Nothing else
+1. Download **[DopplerPin-Windows.zip](https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/DopplerPin-Windows.zip)** or
+   **[DopplerPin-Mac.zip](https://github.com/parthsharma365628/dopplerprint-studio/releases/download/mac-app/DopplerPin-Mac.zip)** and unzip it. Nothing else
    needs installing. On Linux, [build it](#build-it-yourself) instead.
-2. **Windows:** double-click **Start Dopplerprint.bat**. Type **Y** to allow flight log downloads, or **N** to only look around.
-   **Mac:** open **Dopplerprint** ([the first time needs a few more clicks](#on-a-mac)) and choose **Allow Downloads** or
+2. **Windows:** double-click **Start DopplerPin.bat**. Type **Y** to allow flight log downloads, or **N** to only look around.
+   **Mac:** open **DopplerPin** ([the first time needs a few more clicks](#on-a-mac)) and choose **Allow Downloads** or
    **No Downloads**. Your browser opens.
 3. Pick **See samples**. The three samples need no recording and no downloads.
 4. To use your own recording, choose **Locate a recording**, drop in the file, and give the start time and a rough place.
    Then press **Locate**. Drop several at once, or a whole folder, to search them one after another and get a table of results.
 
-To stop, close the black window on Windows, or quit Dopplerprint from the Dock on a Mac. Your recordings stay on your computer.
+To stop, close the black window on Windows, or quit DopplerPin from the Dock on a Mac. Your recordings stay on your computer.
 [What leaves it](docs/WEB.md#what-leaves-the-computer) is listed in the docs.
 
-DopplerPin used to be called Dopplerprint Studio. The downloads, the app file, its data folder and the `dopplerprint` command keep the old
-name, so nothing you already have stops working.
+DopplerPin used to be called Dopplerprint Studio. The repository, the `dopplerprint` command and the Mac data folder keep the old name. If
+you had the older Windows download, unzip the new one beside the old **Dopplerprint** folder: your `data` folder is moved over the first
+time you start it. If it isn't, move `data` into the new folder yourself.
 
 ### On a Mac
 
 The app runs on Apple silicon and Intel, on macOS 13 or newer, and is tested on 15 and 26. It isn't registered with Apple, so macOS stops it the first time:
 
-1. Move **Dopplerprint** to your Applications folder and open it. macOS says Apple could not verify it. Click **Done**,
+1. Move **DopplerPin** to your Applications folder and open it. macOS says Apple could not verify it. Click **Done**,
    not **Move to Trash**.
 2. Open **System Settings**, then **Privacy & Security**, and scroll down to **Security**. Next to the message about
-   Dopplerprint, click **Open Anyway**. The button is there for about an hour after you tried to open the app.
+   DopplerPin, click **Open Anyway**. The button is there for about an hour after you tried to open the app.
 3. Click **Open Anyway** again and enter your password.
 
 After that it opens normally, until you replace it with a newer download. These are [Apple's own steps](https://support.apple.com/guide/mac-help/mh40616/mac);

@@ -31,17 +31,18 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          $d = New-Item -ItemType Directory "out\Dopplerprint"
-          Copy-Item target\release\dopplerprint.exe, "tools\windows\Start Dopplerprint.bat", tools\windows\README.txt, LICENSE $d
+          $d = New-Item -ItemType Directory "out\DopplerPin"
+          Copy-Item "tools\windows\Start DopplerPin.bat", tools\windows\README.txt, LICENSE $d
+          Copy-Item target\release\dopplerprint.exe "$d\DopplerPin.exe"
       - uses: actions/upload-artifact@v4
         with:
-          name: Dopplerprint-Windows
+          name: DopplerPin-Windows
           path: out
       - name: Run it through the launcher
         shell: pwsh
         run: |
           npm install --no-save --no-package-lock --prefix tools/windows playwright-core@1.56.1
-          Copy-Item -Recurse out\Dopplerprint "$env:RUNNER_TEMP\with space"
+          Copy-Item -Recurse out\DopplerPin "$env:RUNNER_TEMP\with space"
           tools\windows\smoke.ps1 -App "$env:RUNNER_TEMP\with space" -Audio crates\dp-serve\src\web\samples\one-pass.mp3
       - uses: actions/upload-artifact@v4
         if: always()
@@ -64,11 +65,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Dopplerprint-Windows
+          name: DopplerPin-Windows
           path: out
       - run: |
-          (cd out && zip -r ../Dopplerprint-Windows.zip Dopplerprint)
+          (cd out && zip -r ../DopplerPin-Windows.zip DopplerPin)
           gh release view windows-app >/dev/null 2>&1 || gh release create windows-app --prerelease --target "$SHA" \
             --title "DopplerPin for Windows" --notes "Building..."
-          gh release upload windows-app Dopplerprint-Windows.zip --clobber
-          gh release edit windows-app --title "DopplerPin for Windows" --notes "Unzip, then double-click Start Dopplerprint.bat. Built from $SHA."
+          gh release upload windows-app DopplerPin-Windows.zip --clobber
+          gh release edit windows-app --title "DopplerPin for Windows" --notes "Unzip, then double-click Start DopplerPin.bat. Built from $SHA."
+          # The download under the old name would stay there and go stale.
+          gh release delete-asset windows-app Dopplerprint-Windows.zip --yes || true

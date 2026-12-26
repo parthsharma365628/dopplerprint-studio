@@ -3,12 +3,17 @@
 param([Parameter(Mandatory)] [string] $App, [Parameter(Mandatory)] [string] $Audio)
 $ErrorActionPreference = "Stop"
 $url = "http://127.0.0.1:8737"
-$bat = Join-Path (Resolve-Path $App) "Start Dopplerprint.bat"
+$bat = Join-Path (Resolve-Path $App) "Start DopplerPin.bat"
 
 function Start-App([string] $log, [string] $answer = "n") {
     Set-Content "$log.in" $answer  # one per start: the running copy keeps its own open
     Start-Process $bat -PassThru -RedirectStandardInput "$log.in" -RedirectStandardOutput $log
 }
+
+# A folder from before the rename, beside this one: its data must come along.
+$old = Join-Path $App "..\Dopplerprint\data"
+New-Item -ItemType Directory -Force $old | Out-Null
+Set-Content (Join-Path $old "from-before.txt") "kept"
 
 $first = "$env:RUNNER_TEMP\first.log"
 Start-App $first | Out-Null
@@ -34,6 +39,8 @@ $trace = Invoke-RestMethod "$url/api/jobs/$($job.id)/trace" -Method Post -Conten
 "Curves found: $(@($trace.passes).Count)"
 if (-not $trace.passes) { throw "no curve was found in the example" }
 if (-not (Test-Path (Join-Path $App "data\jobs"))) { throw "data is not kept beside the app" }
+if (-not (Test-Path (Join-Path $App "data\from-before.txt"))) { throw "the old data folder was not brought along" }
+if (Test-Path $old) { throw "the old data folder was left behind" }
 
 # The page itself, in the browser that comes with Windows.
 node "$PSScriptRoot\page.js" "$url/#job-$($job.id)" "one-pass.mp3" "$env:RUNNER_TEMP\page.png"
@@ -44,8 +51,8 @@ $second = "$env:RUNNER_TEMP\second.log"
 $p = Start-App $second
 if (-not $p.WaitForExit(20000)) { throw "a second copy kept running" }
 if (-not (Select-String -Path $second -SimpleMatch "already running" -Quiet)) { throw "the second start was not recognised" }
-if (@(Get-Process dopplerprint).Count -ne 1) { throw "more than one copy is running" }
-Get-Process dopplerprint | Stop-Process
+if (@(Get-Process DopplerPin).Count -ne 1) { throw "more than one copy is running" }
+Get-Process DopplerPin | Stop-Process
 "All launcher checks passed."
 
 # A search near a place, with the flights downloaded: the way most people use the app. The second one reads what the
@@ -69,5 +76,5 @@ foreach ($round in "downloading", "from the cache") {
     $job.outcome.summary | ConvertTo-Json -Depth 6
     if ($job.outcome.status -ne "found") { $job.events | Select-Object -Last 15 | ConvertTo-Json -Depth 4; throw "the search did not find the example" }
 }
-Get-Process dopplerprint | Stop-Process
+Get-Process DopplerPin | Stop-Process
 "The search checks passed."

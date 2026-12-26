@@ -11,6 +11,10 @@ if not errorlevel 1 (
   exit /b 0
 )
 
+rem Before 26/12/26 the download was a folder called Dopplerprint. Bring its data along.
+set "DATA=%~dp0data"
+for %%D in ("%~dp0..\Dopplerprint\data" "%~dp0..\..\Dopplerprint\data" "%~dp0..\..\Dopplerprint-Windows\Dopplerprint\data") do call :adopt "%%~fD"
+
 echo.
 echo  DopplerPin
 echo  ----------
@@ -28,8 +32,22 @@ echo.
 echo  Downloads allowed: %ALLOW%. To change this, close this window and start again.
 echo  Your browser will open. Keep this window open while you use DopplerPin; close it to stop.
 echo.
-"%~dp0dopplerprint.exe" serve --open --cache "%~dp0data" --allow-download %ALLOW%
+"%~dp0DopplerPin.exe" serve --open --cache "%DATA%" --allow-download %ALLOW%
 
 echo.
 echo  DopplerPin stopped. If you didn't stop it, the reason is above.
 pause
+exit /b
+
+:adopt
+if exist "%~dp0data" exit /b
+if not "%DATA%"=="%~dp0data" exit /b
+if not exist "%~1" exit /b
+move "%~1" "%~dp0data" >nul
+if errorlevel 1 goto in_place
+echo  Moved your recordings, results and flight logs here from "%~1".
+exit /b
+:in_place
+set "DATA=%~1"
+echo  Using your recordings, results and flight logs in "%~1".
+exit /b
