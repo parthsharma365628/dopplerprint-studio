@@ -39,6 +39,7 @@ fn real_backend_finds_the_fixture_and_serves_its_files() {
     let args = ServeArgs { host: "127.0.0.1".into(), port: 0, open: false, jobs: Some(fx.tmp.path().join("jobs")), max_upload_mb: 64 };
     let backend = AppBackend {
         allow_download: false,
+        offline: false,
         cache: Some(fx.cache.clone()),
         max_cache_gb: 20.0,
         config: Some(fx.config.clone()),
