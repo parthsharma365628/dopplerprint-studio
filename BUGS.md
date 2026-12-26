@@ -2665,25 +2665,28 @@ own spectrogram shows each pitch relative to its own usual level, so the mean in
 - 2026-12-26 20:38 IST (Claude, beta release thread): once it has failed, batches are small again and it isn't tried for every batch, and the reason is printed once. At most the first two batches are still large. Proof: `batches_go_where_they_were_sent`, with a failure put in by hand. **Not tried on a computer with an NVIDIA card.**
 
 ### BUG-20261226-55 (P1, PR #66) — video extraction failure silently sends/stores whole video, picture included
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `157db20`)
 - Found: 2026-12-26 19:33 IST, at main dd2d8a5 (PR #66 head e27a38d)
 - Where: dp-serve/web/video.js:49,54,56,59,63,74 (fallbacks return file); form.js:162-164; several.js:113
 - Trigger: fragmented MP4 (moof/mvex), codec outside KNOWN (ec-3, enca), no audio track, cut-short/index past EOF, moov >256 MB, parse error; WebM/MKV/AVI via accept="video/*" never extracted
 - Wrong result: whole video sent to /api/look and stored as job recording, no UI warning, contrary to "picture is never sent or stored". Probe: fragmented/ec-3/no-audio/index-lies all returned identical File with picture bytes.
+- 2026-12-27 01:50 IST (Claude): when the sound can't be taken out, nothing is sent. Locate says so and has a button to use the whole video, with its picture. Several recordings and Find a plane leave the video out and name it; Find a plane sent every video whole before. WebM, MKV and AVI count as videos unless a WebM or MKV says it holds sound only. Proof: `node tools/web_checks.js BUG-20261226-55` tries fragments, an unknown kind of sound, a cut-off file, no sound, WebM and MKV.
 
 ### BUG-20261226-56 (P2, PR #66) — extracted "sound" retains whole moov: GPS, device, thumbnail
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `157db20`)
 - Found: 2026-12-26 19:33 IST, at main dd2d8a5
 - Where: dp-serve/web/video.js:55,61,71
 - Trigger: iPhone video with com.apple.quicktime.location.ISO6709 or moov/udta/covr
 - Wrong result: exact GPS/make/model/embedded still uploaded, stored, downloadable as "The video's sound" though UI says only sound taken. Probe confirms GPS/make/covr bytes in output; only date/phone marker needed from meta.
+- 2026-12-27 01:50 IST (Claude): the new file's index is built from scratch: the sound track, the iPhone's date, and a mark that Android made it. Place, device, thumbnail and all other notes are left out. Proof: `node tools/web_checks.js BUG-20261226-55` puts a place, a model and a cover in the video and looks for them in what is sent. The engine still reads the same start time from it.
 
 ### BUG-20261226-57 (P2, PR #66) — "made by a phone" = any Apple/Android key, so export-time mvhd trusted
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `d028c77`)
 - Found: 2026-12-26 19:33 IST, at main dd2d8a5
 - Where: dp-core/app/filetime.rs:200,38-41 (cf comment :33); test :339
 - Trigger: edited/exported iPhone video, creationdate stripped/unparseable but com.apple.quicktime.software survives; or editor writes Apple/Android key + local-time mvhd
 - Wrong result: filled start time is export moment or off by timezone — what FEAT-05 claims to prevent for non-phones.
+- 2026-12-27 01:50 IST (Claude): an iPhone always writes its own date, so an Apple video without a readable one has been edited and gives no start time. **Limit:** Android's own tools write the same mark when they save an edited video, so that export time can't be told from the recording's. The page already warns that an edited file may carry another time, and the README now names Android. Proof: `a_video_gives_its_time_only_when_its_zone_is_known`.
 
 ### BUG-20261226-58 (P3, PR #66) — first sound track wins even if disabled
 - Status: OPEN
@@ -2693,11 +2696,12 @@ own spectrogram shows each pitch relative to its own usual level, so the mean in
 - Wrong result: wrong/silent audio searched, enabled track renamed skip and lost. Probe confirmed.
 
 ### BUG-20261226-59 (P3, PR #66) — sample-table reads unbounded by box; lying index pulls picture bytes into "sound"
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `157db20`)
 - Found: 2026-12-26 19:33 IST, at main dd2d8a5
 - Where: dp-serve/web/video.js:26,28-35
 - Trigger: stsz declares 2 samples, contains 1 entry (malformed index)
 - Wrong result: second size read from next box header, chunk grows, following video bytes copied into output mdat. Probe swallowed VIDEOFRAMEBYTES.
+- 2026-12-27 01:50 IST (Claude): a list longer than its box is refused, and so is a sound piece that lies outside the file's contents or over a piece of another track. Proof: `node tools/web_checks.js BUG-20261226-55`, cases "long list", "past the end" and "in the picture".
 
 ### BUG-20261226-60 (P3, PR #66) — result card has no fallback if map/spec load fails
 - Status: OPEN
@@ -2840,18 +2844,20 @@ own spectrogram shows each pitch relative to its own usual level, so the mean in
 - Wrong result: mutation completes after "off"; upload path covered/tested, others not.
 
 ### BUG-20261226-80 (P2, PR #70) — README says only a video's sound is used; fallback sends whole video
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `157db20`)
 - Found: 2026-12-26 21:33 IST, at main 6825e86 (PR #70 head 8488446)
 - Where: README.md:44 ("Voice memos and phone videos work, and only a video's sound is used") vs crates/dp-serve/src/web/video.js fallbacks (BUG-20261226-55/-56)
 - Trigger: fragmented MP4 / unknown codec / no audio track / WebM etc. (BUG-55 triggers), or any extracted file retaining moov GPS/thumbnail (BUG-56)
 - Wrong result: headline claim is false in exactly the failure cases: whole video (picture included) is sent/stored silently, and "phone videos work" is asserted up top while the caveat "no video from a real phone has been tried" sits in Limitations. Fix BUG-55/-56 or qualify the claim.
+- 2026-12-27 01:50 IST (Claude): true now that 55, 56 and 59 are fixed, and the README says that it asks first when the sound can't be taken out.
 
 ### BUG-20261226-81 (P2, PR #71) — Windows data adoption searches ancestors, moves a separate install's data
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `23c82d2`)
 - Found: 2026-12-26 21:33 IST, at PR #71 head 0a0da92 (unmerged)
 - Where: tools/windows/Start DopplerPin.bat:15-16 (:adopt)
 - Trigger: new DopplerPin folder has no data yet and a Dopplerprint\data exists two levels up (e.g. new at Downloads\DopplerPin, separate old install at ~\Dopplerprint), or ....\Dopplerprint-Windows\Dopplerprint\data
 - Wrong result: PR/README promise adoption only from a Dopplerprint folder "beside it", but code also checks grandparent locations and moves that data without asking, emptying a separate/kept old install on first start. Message prints only after the move.
+- 2026-12-27 01:50 IST (Claude): only a Dopplerprint folder beside this one is moved without a question. For one further away the start file names it and moves it only after a Y. Proof: `tools/windows/smoke.ps1`, both answers, in the Windows app workflow. Not tried by hand on Windows.
 
 ### BUG-20261226-82 (P3, PR #71) — old release zip deletion failure swallowed, stale download stays green
 - Status: OPEN
