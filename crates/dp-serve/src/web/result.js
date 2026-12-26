@@ -95,11 +95,12 @@ function kml(name, r) {
 }
 
 /** What the engine says about the claimed place. Only a trusted answer can speak for or against one. */
-const CLAIM = { consistent: "The claimed place fits", does_not_fit: "The claimed place doesn't fit", cant_tell: "Can't tell if the claimed place is right" };
+export const CLAIM = { consistent: "The claimed place fits", does_not_fit: "The claimed place doesn't fit", cant_tell: "Can't tell if the claimed place is right" };
+export const claimFit = (r) => (r.status === "found" && CLAIM[r.claim?.fit] ? r.claim.fit : "cant_tell");
 export function claimed(r, on) {
   const c = r?.claim;
   if (!c) return null;
-  const fit = r.status === "found" && CLAIM[c.fit] ? c.fit : "cant_tell";
+  const fit = claimFit(r);
   return h("section", { id: "claim-result", className: fit }, h("h2", {}, CLAIM[fit]), h("p", {}, c.message),
     h("p", { className: "hint" }, `Claimed: ${c.place.label || coordText(c.place.lat, c.place.lon)}${c.bbox ? "" : `, taken as exact to ${metresText(c.place.radius_km * 1000)}`}. This is about the start time you gave too: with a wrong one, a true claim can look wrong. `,
       h("button", { type: "button", className: "plain", onclick: () => on.go([c.place.lon, c.place.lat]) }, "Show it on the map")));
@@ -213,12 +214,13 @@ export function resultPanel(cur, on, chosen) {
   const how = r && facts(r); if (how) out.push(h("details", {}, h("summary", {}, "Search details"), how));
   if (job && r?.events_found != null && job.outcome?.status !== "error") out.push(sharing(r));
   const paper = r && r.events_found != null && job?.outcome?.status !== "error" && on.report && h("button", { type: "button", id: "report", onclick: () => on.report(cur) }, "Save a report");
-  const about = paper && h("p", {}, "A report is one page that anyone can open or print, without DopplerPin.");
-  if (!job && paper) out.push(h("section", {}, h("h2", {}, "Save or share"), about, h("p", {}, paper)));
+  const pic = paper && on.card && h("button", { type: "button", id: "result-card", onclick: () => on.card(cur) }, "Save a picture");
+  const about = paper && h("p", {}, "A report is one page that anyone can open or print, without DopplerPin. A picture shows the main points, to post or send.");
+  if (!job && paper) out.push(h("section", {}, h("h2", {}, "Save or share"), about, h("p", { className: "row" }, paper, pic)));
   if (job) {
     const f = job.files || {}, stem = job.file_name.replace(/\.[^.]+$/, "") || "result";
     const dl = (k, ext, text) => f[k] && h("a", { href: f[k], download: `${stem}.${ext}` }, text);
-    out.push(h("section", {}, h("h2", {}, "Save or share"), paper && [about, h("p", {}, paper)], h("p", { className: "links" },
+    out.push(h("section", {}, h("h2", {}, "Save or share"), paper && [about, h("p", { className: "row" }, paper, pic)], h("p", { className: "links" },
       dl("json", "json", "Full result (JSON)"), dl("geojson", "geojson", "Map layers (GeoJSON)"), dl("gpkg", "gpkg", "QGIS (GeoPackage)"),
       at && h("button", { type: "button", className: "plain", onclick: () => save(`${stem}.kml`, kml(job.file_name, r), "application/vnd.google-earth.kml+xml") }, "Google Earth (KML)"),
       f.html && link(f.html, "Interactive map page"), h("a", { href: job.audio_url, download: job.file_name }, "Original recording"))),

@@ -14,6 +14,7 @@ import { Hud } from "./hud.js";
 import { Profile } from "./profile.js";
 import { library, spotOf } from "./library.js";
 import { offer } from "./report.js";
+import { offerCard } from "./card.js";
 import { partners } from "./together.js";
 import { still as picture, film, canFilm, credits } from "./picture.js";
 import { comparison } from "./compare.js";
@@ -224,21 +225,21 @@ function considered(open) {
   if (cur.geojson) { if (open) { heat(); map.put("region", regions()); } else { map.put("heat", []); map.put("region", []); } $("legend").hidden = !open; }
 }
 
-/** Offers the result on show as one page. The map is drawn from the answer alone, not from what the map on show has on it. */
-function report(c) {
+/** Offers the result on show as one page, or as one picture (`give`). The map is drawn from the answer alone, not from what the map on show has on it. */
+function report(c, give = offer) {
   if (filming) { toast("Stop the film first"); return; }
   const feats = c.geojson?.features || [], at = answer(c.result), modes = (c.result.posterior?.modes || []).filter((m) => m.probability > 0.03), pts = at ? [at, ...modes.map((m) => [m.lon, m.lat])] : [];
   if (at) for (const f of c.flights) for (let t = 0; t <= c.result.duration_s; t += 5) { const p = f.at(c.start + t); if (p) pts.push([p[0], p[1]]); }
   if (at) for (const f of regions()) pts.push(...(f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates).flat(2));
   const data = { heat: { type: "FeatureCollection", features: heatCells({ features: feats }, 25, -1) }, region: { type: "FeatureCollection", features: regions() }, tracks: map.data.tracks, area: map.data.area };
-  offer(c, { spec: c.sound, map: at && ((size, draw) => map.still(pts, data, size, draw)), credit: credits(map, true) });
+  give(c, { spec: c.sound, map: at && ((size, draw) => map.still(pts, data, size, draw)), credit: credits(map, true) });
 }
 
 const panel = (...kids) => { $("panel").replaceChildren(...kids.flat(Infinity).filter(Boolean)); $("panel").scrollTop = 0; };
 const actions = (job) => ({
   seek: (t) => { player.loop = false; player.setSilent(false); player.seek(t - 6); player.play(); },
   go: (p) => map.map.easeTo({ center: p, zoom: Math.max(14, map.map.getZoom()) }),
-  considered, report,
+  considered, report, card: (c) => report(c, offerCard),
   again: () => { location.hash = `again-${job.id}`; },
   engine: (name) => { swap = name; location.hash = `again-${job.id}`; },
   compare: () => comparison({ at: cur.mic, rings: regions().flatMap((f) => (f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates)) }, (other, name) => {

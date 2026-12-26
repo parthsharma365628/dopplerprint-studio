@@ -36,6 +36,7 @@
 | Other recordings from this spot? | On a result: choose other recordings made at exactly the same spot, and search them all as one ([how](USAGE.md#also)). The new result lists what each one added, and which were left out. "Change details and run again" keeps them together unless unticked |
 | Before you share | On a result: whether the recording gives its place away, and what to do about it if it should stay private |
 | Save | The view as a picture, or the flyover as a film with its sound, both with the map credits |
+| Save a picture | On a result: one PNG to post or send, with the verdict in the page's own words, the region, the map and the sound (`card.js`). It is shown before it is saved, with a warning that it gives the place away. A result that isn't `found` gets no map, time or plane. Nothing is uploaded |
 | Save a report | On a result: one page for someone without the app, with the map, planes, pitch curves, how sure it is and its limits (`report.js`). It has no scripts and fetches nothing, and prints to two or three A4 pages. A result that isn't `found` gets a report without a map or a place. Before saving, it says what the page gives away; the recording and a true spot you gave are never in it |
 | Settings | Metric or US units, day or night colours, keyboard shortcuts, and whether light and heavy work each run on the processor or an NVIDIA card. The usual choice, marked Recommended, is light on the processor and heavy on the card. Kept in the browser |
 

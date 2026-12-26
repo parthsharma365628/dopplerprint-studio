@@ -21,7 +21,7 @@ footer { border-top: 1px solid #c9d3df; margin-top: 32px; padding-top: 12px; }
 @media print { @page { margin: 14mm; } body { padding: 0; max-width: none; font-size: 10pt; } h1 { font-size: 20pt; } h2 { font-size: 12.5pt; margin-top: 14px; } figure { margin: 10px 0; } dl { row-gap: 1px; } .top, .hint, figcaption, footer, .bar { font-size: 9pt; } .bar { min-height: 18px; } footer { margin-top: 14px; padding-top: 6px; } #sound, figure, table, .bars, .note, li { break-inside: avoid; } h2 { break-after: avoid; } * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }`;
 
 /** Marks the answer and the other possible areas on the map picture. */
-function pins(r) {
+export function pins(r) {
   const at = answer(r);
   return (g, place) => {
     g.font = "600 15px Barlow, system-ui, sans-serif"; g.textBaseline = "middle"; g.lineJoin = "round";
@@ -39,7 +39,7 @@ function svg(tag, props, ...kids) {
 }
 
 /** The picture of the sound with the traced pitch as dots and, for an answer, what the flight should have sounded like as a line. */
-function sound(spec, events, dur, found) {
+export function sound(spec, events, dur, found) {
   const W = 1000, H = 380, L = 64, B = 30, h_ = H - B, [lo, hi] = band(spec, events, true), X = (t) => L + t / dur * (W - L), Y = (f) => h_ * (1 - Math.log(f / lo) / Math.log(hi / lo));
   const out = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Pitch over time", "font-size": 15, "font-family": "Barlow, system-ui, sans-serif", fill: INK });
   if (spec) {

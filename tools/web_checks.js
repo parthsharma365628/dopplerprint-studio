@@ -211,6 +211,29 @@ const CHECKS = {
     assert.match(no.said, /gives no location/); assert.match(no.text, /Can't tell where.*It could be luck\./s); assert.doesNotMatch(no.html, /40\.4126|83\.2012|N1134F|Recorded near/); assert.equal(no.pics, 1); assert.equal(no.map, null);
   },
 
+  async "FEAT-20261226-04: a result as one picture, with a place only for an answer"(b, base) {
+    const d = sample("one-pass"), spot = /40\.4\d|83\.2\d/, make = async (status, r, extra = {}) => {
+      const sent = [], p = await open(b, base, { [`GET /api/jobs/${ID}`]: { ...job(status), file_name: "walk.wav", ...extra }, ...files({ ...d, result: { ...d.result, ...r } }) }, { colorScheme: "dark" });
+      // What is written on the picture, as the browser is asked to write it.
+      await p.addInitScript(() => { globalThis.wrote = []; globalThis.rings = 0; const { fillText, arc } = CanvasRenderingContext2D.prototype; CanvasRenderingContext2D.prototype.fillText = function (t, ...a) { globalThis.wrote.push(t); return fillText.call(this, t, ...a); }; CanvasRenderingContext2D.prototype.arc = function (...a) { globalThis.rings++; return arc.apply(this, a); }; });
+      await go(p, base, `job-${ID}`); const page = await p.textContent("#panel"); await p.evaluate(() => { globalThis.wrote = []; globalThis.rings = 0; });
+      p.on("request", (q) => q.method() !== "GET" && sent.push(q.url()));
+      await p.click("#result-card"); await p.waitForSelector("#card-save:enabled", { timeout: 60000 }); await p.waitForFunction(() => document.querySelector("#card-shown").naturalWidth);
+      const [f] = await Promise.all([p.waitForEvent("download"), p.click("#card-save")]); assert.equal(f.suggestedFilename(), "walk-result.png");
+      if (process.env.SHOTS) { await f.saveAs(`${process.env.SHOTS}/card-${status}-${r.claim?.fit || "plain"}.png`); await p.screenshot({ path: `${process.env.SHOTS}/card-page-${status}.png` }); }
+      const seen = { page, text: (await p.evaluate(() => globalThis.wrote)).join(" "), said: await p.textContent("#card-offer"), rings: await p.evaluate(() => globalThis.rings), size: await p.$eval("#card-shown", (i) => [i.naturalWidth, i.naturalHeight]) };
+      assert.deepEqual([sent, p.problems], [[], []]); await p.close(); return seen;
+    };
+    const claim = (fit) => ({ fit, message: "About the claim.", place: { lat: 41.98765, lon: -84.98765, radius_km: 1, label: "Claimtown" } });
+    const yes = await make("found", { claim: claim("consistent"), noisy: true });
+    assert.match(yes.text, /Recorded near 40\.41267, -83\.20107.*Confidence: medium.*region covers.*9 times in 10.*Recording started \d\d\/\d\d\/\d\d.*N1134F.*The claimed place fits\..*noisy.*OpenStreetMap/s);
+    assert.match(yes.said, /exactly where and when.*hasn't been sent anywhere/s); assert.ok(yes.rings > 0, "the spot is marked on the map"); assert.equal(yes.size[0], 1620);
+    for (const t of ["Recorded near 40.41267, -83.20107", "Confidence: medium", "The claimed place fits"]) assert.ok(yes.page.includes(t), `the page says it the same way: ${t}`);
+    const no = await make("inconclusive", { status: "inconclusive", location: null, rejected: { lat: 40.412657, lon: -83.201223, score: 100 }, reasons: [{ code: "chance_match", message: "it could be luck" }], claim: claim("does_not_fit") });
+    assert.match(no.text, /Can't tell where this was recorded.*It could be luck\..*no location is given.*Can't tell if the claimed place is right/s); assert.equal(no.rings, 0, "no pin"); assert.doesNotMatch(no.text, /OpenStreetMap/, "no map, so no credit for one");
+    assert.doesNotMatch(no.text, spot); assert.doesNotMatch(no.text, /N1134F|Claimtown|41\.98|Confidence|started|doesn't fit|Recorded near/); assert.match(no.said, /gives no location/);
+  },
+
   async "BUG-02 the wrong-hour example says how far the search got"(b, base) {
     const p = await open(b, base);
     await go(p, base, "example-wrong-hour");
