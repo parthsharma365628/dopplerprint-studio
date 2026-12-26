@@ -50,10 +50,10 @@ pub fn device(backend: Backend) -> String {
     }
 }
 
-/// A batch with at least this many steps of arithmetic (`work`) is heavy: about 25 ms on a laptop processor with 16 threads, far more
-/// than starting a batch on a graphics card should cost. An estimate; see docs/research/faster_search_2026-12-26.md.
+/// A batch with at least this many steps of arithmetic (`work`) is heavy: a laptop RTX 3050 beats the 16-thread processor beside it from
+/// about here on (2 ms each). Measured in docs/research/faster_search_2026-12-26.md.
 #[cfg(feature = "cuda")]
-const HEAVY: u64 = 300_000_000;
+const HEAVY: u64 = 20_000_000;
 
 pub struct Scorer<'a> {
     plane: &'a ScoringPlane,
@@ -81,7 +81,8 @@ impl Gpu {
     fn takes(&self, jobs: &[Job], p: &ScoreParams) -> bool {
         // TODO: CUDA drift sweep (gpu/sweep.cu); until then a drift grid scores on the CPU.
         let can = p.drift_grid.is_empty() && !jobs.iter().any(|j| j.events.iter().any(|e| e.wander));
-        can && if work(jobs, p) >= HEAVY { self.heavy } else { self.light }
+        let work = work(jobs, p);
+        can && work > 0 && if work >= HEAVY { self.heavy } else { self.light }
     }
 }
 
@@ -154,6 +155,14 @@ impl<'a> Scorer<'a> {
             return format!("cuda ({})", plane.device_name());
         }
         "cpu".into()
+    }
+
+    /// Whether many cells should be scored at once, which only the GPU gains from.
+    pub fn wants_large_batches(&self) -> bool {
+        #[cfg(feature = "cuda")]
+        return self.gpu.as_ref().is_some_and(|g| g.heavy);
+        #[cfg(not(feature = "cuda"))]
+        false
     }
 
     /// Whether jobs should leave their Doppler offsets to the scorer (`job::prepare_job_with`).
@@ -242,6 +251,7 @@ mod tests {
             assert_eq!(g.takes(&[job(1, false)], &p), light_on);
             assert_eq!(g.takes(&[job(heavy, false)], &p), heavy_on);
             assert!(!g.takes(&[job(heavy, true)], &p));
+            assert!(!g.takes(&[], &p));
         }
     }
 }

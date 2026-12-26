@@ -242,8 +242,13 @@ pub fn score_cells(inp: &SearchInput<'_>, p: &SearchParams, cells: &[Cell]) -> V
     score_planned(inp, p, batch)
 }
 
-fn batch_cells(scorer: &Scorer<'_>) -> usize {
-    if scorer.defers_offsets() { BATCH_CELLS } else { CPU_BATCH_CELLS }
+/// Whether the GPU could score these events: a traced tone is scored with a drifting engine note, on the CPU only.
+fn gpu_can_score(events: &[EventSpec]) -> bool {
+    events.iter().all(|e| e.tone.is_none())
+}
+
+fn batch_cells(scorer: &Scorer<'_>, events: &[EventSpec]) -> usize {
+    if scorer.wants_large_batches() && gpu_can_score(events) { BATCH_CELLS } else { CPU_BATCH_CELLS }
 }
 
 /// `score_cells` over a level in batches, planning batch i+1 on the CPU while batch i scores.
@@ -256,7 +261,7 @@ pub(super) fn score_level(
     timing: &mut SearchTiming,
     seen: &mut dyn FnMut(usize) -> bool,
 ) -> Option<Vec<(Option<Candidate>, usize)>> {
-    let batch = batch_cells(inp.scorer);
+    let batch = batch_cells(inp.scorer, inp.events);
     let mut out = Vec::with_capacity(level.len());
     let mut pending: Option<Batch<'_>> = None;
     for chunk in level.chunks(batch).map(Some).chain([None]) {
@@ -297,7 +302,7 @@ fn score_promising(
 ) -> Option<Vec<(Option<Candidate>, usize)>> {
     let mut looked: Vec<(Candidate, CellPlan<'_>)> = Vec::new();
     let mut out: Vec<(Option<Candidate>, usize)> = Vec::with_capacity(level.len());
-    let batch = batch_cells(rough.scorer);
+    let batch = batch_cells(rough.scorer, inp.events);
     let margin = if rough.best_only { 0.0 } else { ROUGH_CELL_MARGIN };
     for (i, chunk) in level.chunks(batch).enumerate() {
         if !seen(i * batch) {
@@ -428,7 +433,7 @@ fn plan_cell<'c>(inp: &SearchInput<'c>, p: &SearchParams, cell: Cell) -> CellPla
 fn jobs_of(inp: &SearchInput<'_>, scorer: &Scorer<'_>, p: &SearchParams, pl: &CellPlan<'_>) -> Vec<Job> {
     let CellPlan { obs, nearby, owner, .. } = pl;
     let spec = &scorer.plane().spec;
-    let defer = scorer.defers_offsets();
+    let defer = scorer.defers_offsets() && gpu_can_score(inp.events);
     pl.hyps
         .iter()
         .map(|h| {
