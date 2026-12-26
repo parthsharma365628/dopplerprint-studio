@@ -194,6 +194,34 @@ fn locates_a_turning_flight() {
     assert!(fx.closest_s.iter().any(|t| (t - said).abs() < 2.0), "closest at {said:.2} s, truly at one of {:.2?} s", fx.closest_s);
 }
 
+/// The turns fix the start time, so a clock 75 s out is noticed although only 10 s are allowed for.
+#[test]
+fn a_wrong_clock_is_found_from_a_turning_flight() {
+    let fx = Fixture::with(&Setup { t_start: 1_788_873_325.0, duration_s: 270.0, mic: Some((40.5030, -83.2010)) });
+    let req = LocateRequest {
+        audio: fx.audio.clone(),
+        start: Some(local_edt(fx.start + 75.0)),
+        start_tolerance: Some("10s".into()),
+        near: Some(fx.near()),
+        cache: Some(fx.cache.clone()),
+        config: Some(fx.config.clone()),
+        out: Some(fx.tmp.path().join("out")),
+        offline: true,
+        ..LocateRequest::default()
+    };
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    eprintln!("{}locate took {:.1} s", app::text::render(&rep), rep.runtime_s);
+    let check = rep.clock_check.as_ref().unwrap();
+    assert!(check.corrected && check.pinned && check.given_tolerance_s == 10.0, "{check:?}");
+    assert!((rep.clock.as_ref().unwrap().offset_from_given_s + 75.0).abs() < 2.0);
+    assert_eq!(rep.status, Status::Found, "{:?}", rep.message);
+    // The chance check is as wide as the search it checks.
+    assert!(rep.decoy.as_ref().unwrap().shifts_s.iter().all(|s| s.abs() >= 2.0 * app::clock::REACH_S + rep.duration_s));
+    let loc = rep.location.as_ref().unwrap();
+    let err = distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1);
+    assert!(err < 40.0, "error {err:.0} m");
+}
+
 #[test]
 fn nationwide_single_pass_asks_for_near_with_candidates() {
     let fx = Fixture::build();
@@ -480,4 +508,44 @@ fn nationwide_matches_on_two_days_are_shown() {
     let first: serde_json::Value = serde_json::from_slice(&std::fs::read(out.join("possible-1/result.json")).unwrap()).unwrap();
     let (one, all) = (first["tracks_considered"].as_u64().unwrap(), rep.tracks_considered as u64);
     assert!(one >= 2 && all > one, "every flight compared counts, not only those that match: {one} of {all}");
+}
+
+/// Two recordings of one spot, eight minutes apart, and what happens when one of them claims a wrong time.
+#[test]
+fn recordings_of_one_spot_are_searched_as_one() {
+    use dp_core::app::together::{Also, Role};
+    let fx = Fixture::build();
+    let other = Fixture::with(&Setup { t_start: 1_788_873_325.0, duration_s: 270.0, mic: Some((fx.obs.0, fx.obs.1)) });
+    let run = |also_start: f64, near: Option<String>| {
+        let req = LocateRequest {
+            audio: fx.audio.clone(),
+            start: Some(local_edt(fx.start + 20.0)),
+            near,
+            also: vec![Also { audio: other.audio.clone(), start: Some(local_edt(also_start)), start_tolerance: Some("30s".into()), ..Also::default() }],
+            cache: Some(fx.cache.clone()),
+            config: Some(fx.config.clone()),
+            out: Some(fx.tmp.path().join("both")),
+            offline: true,
+            ..LocateRequest::default()
+        };
+        app::locate(&req, &QuietUi).unwrap()
+    };
+    let rep = run(other.start - 10.0, Some(fx.near()));
+    eprintln!("{}locate took {:.1} s", app::text::render(&rep), rep.runtime_s);
+    assert_eq!(rep.status, Status::Found, "{:?}", rep.message);
+    let loc = rep.location.as_ref().unwrap();
+    let err = distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1);
+    assert!(err < 100.0, "error {err:.0} m");
+    let [a, b] = rep.recordings.as_slice() else { panic!("{:?}", rep.recordings) };
+    assert!(a.role == Role::Backs && b.role == Role::Backs && a.gain > 5.0 && b.gain > 5.0, "{a:?} {b:?}");
+    assert!((b.clock.as_ref().unwrap().start_unix - other.start).abs() < 3.0, "each keeps a clock of its own: {:?}", b.clock);
+
+    // A quarter of an hour off, nothing near flew like that: it is left out and the first one stands alone.
+    let rep = run(other.start + 900.0, Some(fx.near()));
+    assert_ne!(rep.recordings[1].role, Role::Backs, "{:?}", rep.recordings[1]);
+    assert!(rep.recordings[1].aircraft.is_empty());
+    if let Some(l) = &rep.location {
+        assert!(distance_m(l.lat, l.lon, fx.obs.0, fx.obs.1) < 400.0);
+    }
+    assert!(run(other.start, None).message.unwrap().contains("add --near"));
 }

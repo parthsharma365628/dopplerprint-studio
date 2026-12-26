@@ -137,28 +137,34 @@ fn read_manifest(day: &Path) -> Option<Manifest> {
 
 /// Whether the day in `day` is stored and none of its files is cut short, empty or blank, as a power cut can leave them.
 pub fn day_whole(day: &Path) -> bool {
-    // Days are only ever replaced as a whole, so one found good stays so until its manifest is another.
-    static GOOD: LazyLock<Mutex<HashMap<PathBuf, SystemTime>>> = LazyLock::new(Default::default);
-    let Ok(made) = std::fs::metadata(day.join("manifest.json")).and_then(|m| m.modified()) else { return false };
-    if GOOD.lock().unwrap().get(day) == Some(&made) {
+    // What the files of a day found good looked like, so that they are opened again only once one of them has changed.
+    static GOOD: LazyLock<Mutex<HashMap<PathBuf, Vec<Look>>>> = LazyLock::new(Default::default);
+    let mut looks = Vec::new();
+    if look(day, &mut looks).is_err() {
+        return false;
+    }
+    looks.sort_unstable();
+    if GOOD.lock().unwrap().get(day) == Some(&looks) {
         return true;
     }
-    let good = read_manifest(day).is_some() && files_whole(day).unwrap_or(false);
+    let whole = |l: &Look| l.0.extension().is_none_or(|x| x != "parquet") || parquet_whole(&l.0).unwrap_or(false);
+    let good = read_manifest(day).is_some() && looks.iter().all(whole);
     if good {
-        GOOD.lock().unwrap().insert(day.into(), made);
+        GOOD.lock().unwrap().insert(day.into(), looks);
     }
     good
 }
 
-fn files_whole(dir: &Path) -> std::io::Result<bool> {
+/// A file, its size and when it was changed.
+type Look = (PathBuf, u64, Option<SystemTime>);
+
+fn look(dir: &Path, all: &mut Vec<Look>) -> std::io::Result<()> {
     for e in std::fs::read_dir(dir)? {
-        let p = e?.path();
-        let good = if p.is_dir() { files_whole(&p)? } else { p.extension().is_none_or(|x| x != "parquet") || parquet_whole(&p)? };
-        if !good {
-            return Ok(false);
-        }
+        let e = e?;
+        let m = e.metadata()?;
+        if m.is_dir() { look(&e.path(), all)? } else { all.push((e.path(), m.len(), m.modified().ok())) }
     }
-    Ok(true)
+    Ok(())
 }
 
 /// A Parquet file starts and ends with the same four letters.
@@ -207,6 +213,9 @@ mod tests {
         }
         std::fs::write(&part, b"PAR1 a whole one PAR1").unwrap();
         assert!(super::day_whole(&a) && super::day_whole(&b));
+        // Damaged after it was found good, with the same manifest.
+        std::fs::write(&part, b"PAR1 cut").unwrap();
+        assert!(!super::day_whole(&a));
         std::fs::write(b.join("manifest.json"), [0; 40]).unwrap();
         assert_eq!(super::list_days(store.path()).unwrap().iter().map(|d| &d.0).collect::<Vec<_>>(), [&a]);
     }

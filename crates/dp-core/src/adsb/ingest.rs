@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::sync_channel;
 use std::time::Instant;
 
-use anyhow::{Context, bail};
+use anyhow::Context;
 use rayon::prelude::*;
 
 use super::clean::{CleanParams, CleanStats, clean_trace};
@@ -126,6 +126,11 @@ impl Writer {
     }
 }
 
+/// The archive itself is at fault, and not the disk, the store or the type tables: fetching it again may help.
+#[derive(Clone, Copy, Debug, thiserror::Error)]
+#[error("the archive is damaged")]
+pub struct BadArchive;
+
 /// Ingest one adsb.lol day (split tar parts, single tar, or extracted trace dir) into `out/date=YYYY-MM-DD/`.
 pub fn ingest_day(archive: &Path, out: &Path, opts: &IngestOptions) -> anyhow::Result<Manifest> {
     let started = Instant::now();
@@ -174,9 +179,11 @@ pub fn ingest_day(archive: &Path, out: &Path, opts: &IngestOptions) -> anyhow::R
                 }
             }
         }
-        reader.join().map_err(|_| anyhow::anyhow!("archive reader panicked"))?
+        reader.join().map_err(|_| anyhow::anyhow!("archive reader panicked")).and_then(|r| r).context(BadArchive)
     })?;
-    let Some(day0) = w.day0 else { bail!("no readable traces in {}", archive.display()) };
+    let Some(day0) = w.day0 else {
+        return Err(anyhow::anyhow!("no readable traces in {}", archive.display()).context(BadArchive));
+    };
     let mut mf = std::mem::take(&mut w.mf);
     mf.record_stats(&src_stats, &w.clean, &opts.clean);
     mf.schema = schema::SCHEMA_VERSION.into();
@@ -213,4 +220,24 @@ pub fn ingest_day(archive: &Path, out: &Path, opts: &IngestOptions) -> anyhow::R
     }
     crate::files::rename(&stage, &final_dir)?;
     Ok(mf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The archive is deleted when it is at fault, so nothing else may look like that.
+    #[test]
+    fn a_damaged_archive_is_told_from_a_store_that_cannot_be_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tar, store) = (dir.path().join("a.tar.aa"), dir.path().join("store"));
+        std::fs::write(&tar, vec![0x55; 5000]).unwrap();
+        let opts = IngestOptions { typedb_dir: None, ..IngestOptions::default() };
+        let e = ingest_day(&tar, &store, &opts).unwrap_err();
+        assert!(e.is::<BadArchive>(), "{e:#}");
+        std::fs::remove_dir_all(&store).unwrap();
+        std::fs::write(&store, "in the way").unwrap();
+        let e = ingest_day(&tar, &store, &opts).unwrap_err();
+        assert!(!e.is::<BadArchive>(), "{e:#}");
+    }
 }

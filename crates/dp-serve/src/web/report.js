@@ -1,8 +1,9 @@
 // A result as one page for someone without the app: no scripts and nothing fetched, so it opens anywhere and prints.
 import { h, save, toast } from "./dom.js";
-import { answer, chance, claimed, facts, spots, FROM } from "./result.js";
+import { answer, chance, claimed, clockSection, facts, spots, FROM } from "./result.js";
 import { searched } from "./possible.js";
-import { ENGINE, confidenceText, metresText, areaText, coordText, sentence, secondsText } from "./explain.js";
+import { joint, recordings } from "./together.js";
+import { ENGINE, confidenceText, metresText, areaText, coordText, sentence } from "./explain.js";
 import { band, clock, tint, NICE } from "./timeline.js";
 import { dayFirst, stamp } from "./when.js";
 
@@ -10,7 +11,7 @@ const MAP = [1000, 560], INK = "#12263f", BLUE = "#14508c", MAGENTA = "#b0124f",
 const CSS = `
 :root { color-scheme: light; } *, ::before, ::after { box-sizing: border-box; }
 body { margin: 0 auto; max-width: 820px; padding: 32px 24px; background: #fff; color: ${INK}; font: 16px/1.5 Barlow, system-ui, sans-serif; overflow-wrap: break-word; }
-h1 { font-size: 30px; line-height: 1.15; margin: 4px 0 12px; } h2 { font-size: 19px; margin: 28px 0 6px; } p { margin: 0 0 8px; } a { color: ${BLUE}; } ul { margin: 0; padding-left: 20px; } li { margin-bottom: 4px; }
+h1 { font-size: 30px; line-height: 1.15; margin: 4px 0 12px; } h2 { font-size: 19px; margin: 28px 0 6px; } p { margin: 0 0 8px; } a { color: ${BLUE}; } ul { margin: 0; padding-left: 20px; } li { margin-bottom: 4px; } .list { list-style: none; padding: 0; } .list li { margin-bottom: 10px; } .list strong, .list span { display: block; } .tag { font-style: normal; font-weight: 600; }
 .top, .hint, figcaption, footer { color: ${GREY}; font-size: 14px; } .note { border-left: 4px solid ${MAGENTA}; padding: 6px 12px; background: #fbeff4; }
 dl { display: grid; grid-template-columns: minmax(110px, 190px) 1fr; gap: 4px 16px; margin: 0; } dt { color: ${GREY}; } dd { margin: 0; min-width: 0; }
 figure { margin: 20px 0; } figure img, figure svg { display: block; width: 100%; height: auto; border: 1px solid #c9d3df; } figcaption { margin-top: 6px; }
@@ -63,9 +64,9 @@ function sound(spec, events, dur, found) {
 function limits(r, job) {
   const rivals = (r.possible || []).length - 1;
   return h("section", {}, h("h2", {}, "What to keep in mind"), h("ul", {}, [
-    r.posterior?.side_resolved === false && !spots(r, {}) && "Only one straight pass was matched, and a plane sounds the same from both sides of its path. The mirror spot on the other side stays possible.",
+    r.posterior?.side_resolved === false && !joint(r) && !spots(r, {}) && "Only one straight pass was matched, and a plane sounds the same from both sides of its path. The mirror spot on the other side stays possible.",
     rivals > 0 && `${rivals === 1 ? "One other flight fits" : `${rivals} other flights fit`} about as well as this one.`,
-    r.days ? "The time isn't known beforehand here: it was searched for, together with the place." : "It rests on the start time given for the recording. With a wrong one the place can be wrong too.",
+    r.days ? "The time isn't known beforehand here: it was searched for, together with the place." : r.clock_check?.corrected || r.clock_check?.pinned ? null : "It rests on the start time given for the recording. With a wrong one the place can be wrong too.",
     "It only knows aircraft in the flight log. One that is missing there can't be found or ruled out.",
     r.posterior?.area_km2 == null ? "This search gives no region, so it can't say how far off the spot may be." : "The region is meant to hold the true spot 9 times in 10, so 1 time in 10 it doesn't.",
     "It says what the sound fits. It can't tell whether the file was edited, or who made it.",
@@ -93,23 +94,24 @@ export function page(c, { spec, pic, credit }) {
       even && h("p", { className: "note" }, `Or near ${coordText(even.lat, even.lon)}, ${metresText(even.distance_km * 1000)} ${even.direction}. The two fit about as well as each other: ${Math.round(r.posterior.modes[0].probability * 100)}% here, ${Math.round(even.probability * 100)}% there.`),
       h("dl", {}, h("dt", {}, "Confidence"), h("dd", {}, h("strong", {}, r.confidence?.level || "not rated"), ". ", confidenceText(r.confidence)),
         all != null && [h("dt", {}, "Region"), h("dd", {}, `${areaText(all)}, outlined on the map. It should hold the true spot 9 times in 10.`)],
-        r.clock?.start_utc && [h("dt", {}, "Recording started"), h("dd", {}, dayFirst(r.clock.start_utc), !r.days && Math.abs(off) > 1 && `, ${secondsText(off)} ${off < 0 ? "earlier" : "later"} than the time given`)],
+        r.clock?.start_utc && [h("dt", {}, "Recording started"), h("dd", {}, dayFirst(r.clock.start_utc))],
         h("dt", {}, "On a map"), h("dd", {}, h("a", { href: `https://www.openstreetmap.org/?mlat=${at[1]}&mlon=${at[0]}#map=15/${at[1]}/${at[0]}` }, "Open in OpenStreetMap"))),
       pic ? h("figure", {}, h("img", { src: pic.url, alt: "Map of the spot, the region around it and the flights", width: MAP[0], height: MAP[1] }),
         h("figcaption", {}, `The darker the shading, the better a spot fits.${all != null ? " The dashed red line is the region." : ""} Blue lines are the matched flights, grey ones other flights, and the dashed blue line is the area searched.${pic.missing ? " Part of the background map couldn't be loaded." : ""} ${credit}.`))
         : h("p", { className: "hint" }, "The map couldn't be drawn on the computer that made this report."),
     ] : [reasons.filter((x) => x.message).map((x) => h("p", {}, sentence(x.message))), r.possible?.length > 0 && h("p", {}, `${r.possible.length === 1 ? "One flight could" : `${r.possible.length} flights could`} fit, but none is confirmed.`), h("p", {}, "The evidence isn't strong enough, so no location is given. This says nothing for or against any place.")],
-    claimed(r, {}),
+    claimed(r, {}), recordings(r, job),
     planes(at ? r : {}),
     dur > 0 && (spec || events.some((e) => e.curve)) && h("section", { id: "sound" }, h("h2", {}, "The sound"),
       h("p", {}, "An engine sounds higher while it comes closer and lower once it has passed. How far and how fast the pitch falls depends on where you stand."),
       h("figure", {}, sound(spec, events, dur, !!at), h("figcaption", {}, `Darker is louder.${events.some((e) => e.curve) ? " Dots are the pitch traced from the sound." : ""}${at ? ` The red line is the pitch of the matched flight, fitted at the spot found.${events.some((e) => e.matched && e.curve?.follows_flight) ? " The fit lets the engine's own note drift a little." : ""}` : ""}`))),
-    at && [spots(r, {}), h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)), limits(r, job)],
+    at && [spots(r, {}), !r.days && clockSection(r.clock_check, off), h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)), limits(r, job)],
     searched(r.days),
     h("section", {}, h("h2", {}, "How it was searched"), facts(r)),
     h("footer", {}, h("p", {}, "Made with DopplerPin, which finds where a recording was made by matching the falling pitch of passing aircraft with public flight logs. Dates are day/month/year. Flight data: ", h("a", { href: "https://adsb.lol" }, "adsb.lol"), " (ODbL).")));
   // Nothing on paper can be pressed: bars stay as pictures, the rest goes.
   for (const b of body.querySelectorAll("button")) if (b.classList.contains("bar")) b.replaceWith(h("div", { className: b.className }, ...b.childNodes)); else b.remove();
+  for (const a of body.querySelectorAll('a[href^="#"]')) a.replaceWith(h("div", {}, ...a.childNodes)); // the way to another result in the app
   const doc = document.implementation.createHTMLDocument(`${name}, ${title}`), meta = (p) => { const m = doc.createElement("meta"); for (const [k, v] of Object.entries(p)) m.setAttribute(k, v); return m; };
   doc.documentElement.lang = "en";
   doc.head.prepend(meta({ charset: "utf-8" }), meta({ name: "viewport", content: "width=device-width, initial-scale=1" }), meta({ "http-equiv": "Content-Security-Policy", content: "default-src 'none'; img-src data:; style-src 'unsafe-inline'" }));

@@ -17,12 +17,15 @@ for the code rules and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the desi
 | `crates/dp-core/src/track/smooth.rs` | Takes the jitter out of logged paths before anything uses them ([research note](docs/research/logged_paths_2026-12-25.md)) |
 | `crates/dp-core/src/app/days.rs`, `many.rs`, `possible.rs` | Searches over many days, what they take, and close matches with a map each. Not tested on a GPU ([research note](docs/research/many_days_2026-12-25.md)) |
 | `crates/dp-core/src/app/look.rs`, `filetime.rs` | What is told about a file before a search: a usable plane, and the time in its metadata |
+| `crates/dp-core/src/app/together.rs`, `search/together.rs` | Several recordings from one spot searched as one (`--also`) ([research note](docs/research/recordings_together_2026-12-26.md)) |
 | `crates/dp-core/src/app/claim.rs` | Does the recording fit a claimed place? (`--claim`) |
+| `crates/dp-core/src/app/clock.rs` | Was the start time given wrong? Corrects it only when no other start fits ([research note](docs/research/clock_error_2026-12-26.md)) |
 | `crates/dp-core/src/app/flights.rs`, `adsb/partial.rs`, `adsb/heatmap.rs` | Getting flights: from the cache, one area by byte range, or a whole day ([docs/DATA.md](docs/DATA.md)) |
 | `crates/dp-core/src/array` | Finding the plane from 2–3 microphones without flight data. Simulated passes only; not used by the app ([research note](docs/research/plane_from_microphones_2026-12-25.md)) |
 | `crates/dp-core/src/app/live.rs`, `adsb/flightlog.rs` | Planes about to pass, from live positions ([research note](docs/research/live_passes_2026-12-25.md)); flight logs of the user's own |
 | `crates/dp-cli` | The `dopplerprint` command |
 | `crates/dp-serve` | The local web server and web app ([docs/WEB.md](docs/WEB.md)) |
+| `crates/dp-serve/src/phone.rs` | The https address for a phone on the same network, and who gets in ([docs/WEB.md](docs/WEB.md#a-phone-on-the-same-network)) |
 | `crates/dp-serve/src/web` | The site: plain JS modules, embedded by `assets.rs`, no build step |
 | `crates/dp-py`, `python/` | Python package and data preparation |
 | `experiments/`, `tools/` | Evaluation configs and scripts |

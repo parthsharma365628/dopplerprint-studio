@@ -117,8 +117,11 @@ const startOf = (p) => p.evaluate(() => document.querySelector("#start").value);
   await p.waitForTimeout(800);
   assert.equal((await p.$$(".jobs li")).length, before - 1);
 
+  await p.goto(`${U}#new`);
+  await p.click("#phone summary"); await p.click("#phone-on"); await p.waitForSelector("#phone svg path"); await p.click("#phone-off"); await p.waitForSelector("#phone-on");
+
   const want = ["DELETE /api/jobs/{id}", "GET /api/info", "GET /api/jobs", "GET /api/jobs/{id}", "GET /api/jobs/{id}/audio", "POST /api/estimate",
-    ...["geojson", "gpkg", "html", "json", "spectrogram"].map((k) => `GET /api/jobs/{id}/files/${k}`), "POST /api/jobs", "POST /api/jobs/{id}/fit", "POST /api/jobs/{id}/rerun", "POST /api/jobs/{id}/trace", "POST /api/logs", "POST /api/look", "POST /api/overhead"];
+    ...["geojson", "gpkg", "html", "json", "spectrogram"].map((k) => `GET /api/jobs/{id}/files/${k}`), "POST /api/jobs", "POST /api/jobs/{id}/fit", "POST /api/jobs/{id}/rerun", "POST /api/jobs/{id}/trace", "POST /api/logs", "POST /api/look", "POST /api/phone", "POST /api/overhead"];
   assert.deepEqual([...hits].sort(), want.sort());
   assert.deepEqual(errors, []);
   console.log(`ok: ${want.length} endpoints used, answer ${at}`);

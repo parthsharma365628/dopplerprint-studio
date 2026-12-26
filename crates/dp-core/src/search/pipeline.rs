@@ -142,12 +142,7 @@ pub fn search(inp: &SearchInput<'_>, p: &SearchParams) -> SearchResult {
 /// `search`, calling `seen(cells done, cells expected)` as it goes; `None` once that says to stop. The number expected
 /// is an estimate, as refinement ends early where little is found.
 pub fn search_watched(inp: &SearchInput<'_>, p: &SearchParams, seen: &mut dyn FnMut(usize, usize) -> bool) -> Option<SearchResult> {
-    // Padding only pays when the start is loose enough for the answer to slide along a track; with a start
-    // known to a few seconds it is noise (Oyster Bay ±5 s: 61 → 105 m at 20 s).
-    let (lo, hi) = p.assoc.t_start_prior;
-    let mut p = p.clone();
-    p.score.window_pad_s = p.score.window_pad_s.min(0.5 * (hi - lo)).max(0.0);
-    let p = &p;
+    let p = &tightened(p);
     let mut level = coarse_cells(&inp.region, p.coarse_step_m);
     let mut finer = (p.coarse_step_m / p.min_step_m.max(1)).max(1).ilog2() as usize;
     let mut expected = level.len() + 4 * p.keep_top * finer;
@@ -173,6 +168,15 @@ pub fn search_watched(inp: &SearchInput<'_>, p: &SearchParams, seen: &mut dyn Fn
         finer = finer.saturating_sub(1);
         expected = cells + level.len() * (1 + finer);
     }
+}
+
+/// Padding only pays when the start is loose enough for the answer to slide along a track; with a start
+/// known to a few seconds it is noise (Oyster Bay ±5 s: 61 → 105 m at 20 s).
+pub(super) fn tightened(p: &SearchParams) -> SearchParams {
+    let (lo, hi) = p.assoc.t_start_prior;
+    let mut p = p.clone();
+    p.score.window_pad_s = p.score.window_pad_s.min(0.5 * (hi - lo)).max(0.0);
+    p
 }
 
 pub fn coarse_cells(r: &Region, step: u32) -> Vec<Cell> {
@@ -211,7 +215,7 @@ pub fn score_cells(inp: &SearchInput<'_>, p: &SearchParams, cells: &[Cell]) -> V
 /// `score_cells` over a level in batches, planning batch i+1 on the CPU while batch i scores.
 /// Timing fields are per-stage busy time, so plan_s + score_s can exceed the wall time. `seen` gets the cells done after
 /// each batch, and stops it by returning false.
-fn score_level(
+pub(super) fn score_level(
     inp: &SearchInput<'_>,
     p: &SearchParams,
     level: &[Cell],

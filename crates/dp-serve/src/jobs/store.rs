@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// What a job.json that can't be read is renamed to.
+const DAMAGED: &str = "job.json.damaged";
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct JobForm {
     pub start: Option<String>,
@@ -38,6 +41,17 @@ pub struct JobForm {
     /// Flight logs from `POST /api/logs`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub logs: Vec<Log>,
+    /// Other recordings from the same spot to search together with this one. Their own forms say when they were made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<Also>,
+}
+
+/// Another recording, with its name kept in case it is deleted later.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Also {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
 }
 
 /// A flight log of the user's own. Several searches can use one.
@@ -249,16 +263,23 @@ impl Store {
         ids.iter().filter_map(|id| self.load(id)).take(limit).collect()
     }
 
-    /// The recording in a folder whose job.json is damaged, under what is still known of it.
-    fn salvage(&self, id: &str) -> Option<Job> {
+    /// The recording in a folder whose job.json is damaged, under what is still known of it; `None` when it has no sound.
+    fn salvage(&self, id: &str) -> std::io::Result<Option<Job>> {
         let dir = self.dir(id);
-        let (audio, bytes) = std::fs::read_dir(&dir).ok()?.flatten().find_map(|e| {
-            let name = e.file_name().into_string().ok().filter(|n| n.starts_with("audio."))?;
-            Some((name, e.metadata().ok()?.len()))
-        })?;
-        std::fs::rename(dir.join("job.json"), dir.join("job.json.damaged")).ok()?;
+        let mut found = None;
+        for e in std::fs::read_dir(&dir)? {
+            let e = e?;
+            if let Some(name) = e.file_name().into_string().ok().filter(|n| n.starts_with("audio.")) {
+                found = Some((name, e.metadata()?.len()));
+            }
+        }
+        let Some((audio, bytes)) = found else { return Ok(None) };
+        // Gone already when the last start saved the sound but had no room to write the new job.json.
+        if dir.join("job.json").exists() {
+            std::fs::rename(dir.join("job.json"), dir.join(DAMAGED))?;
+        }
         let made = id.get(..12).and_then(|t| u64::from_str_radix(t, 16).ok()).unwrap_or(0) / 1000;
-        Some(Job {
+        Ok(Some(Job {
             id: id.into(),
             source: id.into(),
             attempt: 1,
@@ -273,19 +294,31 @@ impl Store {
             outcome: Some(LocateOutcome::error(
                 "The details of this recording were damaged, perhaps because the computer lost power. The sound is still here: fill in the start time and place again to search.",
             )),
-        })
+        }))
     }
 
     /// After a restart: returns queued ids oldest first, fails jobs that were mid-run, and clears up what an upload that
     /// was cut short left behind.
     pub fn recover(&self) -> Vec<String> {
         for id in self.ids() {
-            if !self.dir(&id).join("job.json").exists() {
-                self.discard(&id);
-            } else if self.load(&id).is_none()
-                && let Some(job) = self.salvage(&id)
-            {
-                self.keep(&job);
+            let damaged = match std::fs::read(self.dir(&id).join("job.json")) {
+                Ok(b) => serde_json::from_slice::<Job>(&b).is_err(),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    if !self.dir(&id).join(DAMAGED).exists() {
+                        self.discard(&id);
+                        continue;
+                    }
+                    true
+                }
+                // Another program may hold it for now, which says nothing about what is in it.
+                Err(_) => false,
+            };
+            if damaged {
+                match self.salvage(&id) {
+                    Ok(Some(job)) => self.keep(&job),
+                    Ok(None) => self.discard(&id),
+                    Err(_) => {}
+                }
             }
         }
         let mut queued = Vec::new();

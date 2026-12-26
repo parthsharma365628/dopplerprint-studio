@@ -64,6 +64,40 @@ const setStart = async (p, iso) => { await p.fill("#day", iso.replace(/^..(..)-(
 const startOf = (p) => p.evaluate(() => document.querySelector("#start").value);
 
 const CHECKS = {
+  "FEAT-20261226-S2: a code opens the site on a phone, and only the computer itself offers it": async (b, base) => {
+    const asked = [], code = ["101", "010", "111"], url = "https://192.168.1.5:8747/open/0123456789abcdef";
+    let fail = true;
+    const answer = (q) => { const { on } = JSON.parse(q.postData()); asked.push(on); return on && fail ? { status: 409, json: { error: "This computer isn't on a network." } } : on ? { url, code } : { url: null }; };
+    const info = (phone) => ({ "GET /api/info": { version: "test", max_upload_bytes: 1e9, ...(phone && { phone }) }, "POST /api/phone": answer });
+    let p = await open(b, base, info({ on: false })); await go(p, base, "new");
+    await p.click("#phone summary"); await p.click("#phone-on"); await p.waitForSelector("text=This computer isn't on a network.");
+    fail = false; await p.click("#phone-on"); await p.waitForSelector("#phone svg");
+    assert.equal((await p.getAttribute("#phone path", "d")).match(/M/g).length, 6); assert.match(await p.textContent("#phone"), /192\.168\.1\.5:8747/); assert.doesNotMatch(await p.textContent("#phone"), /0123456789abcdef/);
+    await p.click("#phone-off"); await p.waitForSelector("#phone-on"); assert.deepEqual(asked, [true, true, false]); await p.close();
+    p = await open(b, base, info(null)); await go(p, base, "new"); await p.waitForSelector("#rec"); assert.ok(await p.isHidden("#phone")); assert.equal(asked.length, 3); await p.close();
+  },
+  "FEAT-20261226-S1: recordings of one spot are searched as one": async (b, base) => {
+    const d = structuredClone(sample("one-pass")), other = { ...job("inconclusive"), id: "0123456789ab-cdef02", file_name: "bench <b>.wav", attempt: 1 }; let sent;
+    const mine = job("found", { attempt: 1 }), far = { ...job("found"), id: "0123456789ab-cdef03", file_name: "far.wav", form: { start: "2026-09-08T09:23:30-04:00", near: "Boston" } }, noTime = { ...job("needs_input"), id: "0123456789ab-cdef04", file_name: "undated.wav", form: {} };
+    const api = { ...files(d), [`GET /api/jobs/${ID}`]: mine, "GET /api/jobs": { jobs: [noTime, far, other, mine], total: 4 }, [`POST /api/jobs/${ID}/rerun`]: (q) => { sent = JSON.parse(q.postData()); return { status: 400, json: { error: "Stop here" } }; } };
+    let p = await open(b, base, api); await go(p, base, `job-${ID}`);
+    await p.click("#partners summary"); assert.ok(await p.isDisabled("#join"));
+    assert.deepEqual((await p.locator("#partners label").allTextContents()).map((t) => t.split(",")[0]), ["bench <b>.wav", "far.wav"], "same place first, undated left out");
+    await p.check("#partners input >> nth=0"); assert.equal(await p.textContent("#join"), "Search these 2 as one"); await p.click("#join");
+    await p.waitForFunction(() => !document.querySelector("#join").disabled);
+    assert.deepEqual([sent.also, sent.near, sent.engine], [[{ id: other.id, name: other.file_name }], mine.form.near, null]); assert.deepEqual(p.problems, []); await p.close();
+    // The result: who counted, who didn't, and nothing that looks like an answer without one.
+    const part = (role, extra = {}) => ({ audio: "/secret/audio.wav", role, duration_s: 60, passes: 1, start: { lo: 0, hi: 0, nominal: 1788873325, source: "" }, gain: 20, decoy: null, clock: null, aircraft: [], ...extra });
+    d.result.recordings = [part("backs", { clock: { start_utc: "2026-09-08 13:15:25 UTC" }, aircraft: d.result.aircraft }), part("backs"), part("left_out")];
+    const joined = { ...mine, form: { ...mine.form, also: [{ id: other.id, name: other.file_name }, { id: far.id, name: "far.wav" }] } };
+    p = await open(b, base, { ...api, [`GET /api/jobs/${ID}`]: joined }); await go(p, base, `job-${ID}`);
+    const text = await p.textContent("#together"); assert.match(text, /2 of 3 recordings fit one spot/); assert.match(text, /bench <b>\.wav/); assert.match(text, /08\/09\/26/); assert.doesNotMatch(text, /secret/); assert.match(text, /far\.wav.*Left out/s);
+    assert.equal(await p.locator("#together .tag.found").count(), 2);
+    await go(p, base, `again-${ID}`); await p.waitForSelector("#also-row:not([hidden])"); assert.match(await p.textContent("#also-names"), /bench <b>\.wav, far\.wav/); await p.close();
+    d.result.status = "inconclusive"; d.result.rejected = { ...d.result.location }; d.result.location = null; d.result.reasons = [{ code: "not_with_others", message: "It doesn't fit." }];
+    p = await open(b, base, { ...api, ...files(d), [`GET /api/jobs/${ID}`]: { ...joined, outcome: { status: "inconclusive", message: "", needs: [], summary: {} } } }); await go(p, base, `job-${ID}`);
+    assert.equal(await p.locator("#together .tag.found").count(), 0); assert.match(await p.textContent("#panel"), /search from there without this one/); assert.deepEqual(p.problems, []); await p.close();
+  },
   async "BUG-01 Locate opens again after a job was submitted"(b, base) {
     const p = await open(b, base, { "POST /api/jobs": { status: 202, json: job("inconclusive", { files: {} }) }, [`GET /api/jobs/${ID}`]: job("inconclusive", { files: {} }) });
     await go(p, base, "new");
@@ -110,7 +144,7 @@ const CHECKS = {
 
   async "Report: one page with nothing to fetch or run, that shows the place only for an answer"(b, base) {
     const d = sample("one-pass"), name = "<img src=x onerror=alert(1)>.wav", make = async (status, r) => {
-      const j = { ...job(status), file_name: name }, p = await open(b, base, { [`GET /api/jobs/${ID}`]: j, ...files({ ...d, result: { ...d.result, ...r } }) }, { colorScheme: "dark" });
+      const j = { ...job(status), file_name: name, form: { ...job(status).form, also: [{ id: "0123456789ab-cdef02", name: "other.wav" }] } }, p = await open(b, base, { [`GET /api/jobs/${ID}`]: j, ...files({ ...d, result: { ...d.result, ...r } }) }, { colorScheme: "dark" });
       await p.addInitScript((id) => localStorage.setItem("dopplerprint-spots", JSON.stringify({ [id]: [-83.22222, 40.41111] })), ID);
       await go(p, base, `job-${ID}`); await p.click("#report"); const said = await p.textContent("#report-offer");
       await p.waitForSelector("#report-save:enabled", { timeout: 60000 });
@@ -123,7 +157,9 @@ const CHECKS = {
       await q.close(); assert.deepEqual(asked, []); assert.equal(seen.live, 0); assert.ok(seen.text.includes(name)); assert.doesNotMatch(html, /40\.41111|83\.22222/, "the true spot stays in the browser");
       return { ...seen, map };
     };
-    const yes = await make("found", {});
+    const part = (role) => ({ role, start: { nominal: 1788873812 }, clock: { start_utc: "2026-09-08 13:23:20 UTC" }, aircraft: [] });
+    const yes = await make("found", { clock_check: { corrected: false, pinned: false, earliest_s: -30, latest_s: 20, given_tolerance_s: 60, searched_s: 120, moves_m: 700 }, recordings: [part("backs"), part("left_out")] });
+    assert.match(yes.text, /Recordings searched together.*other\.wav.*Left out.*If the clock was 30 seconds off, the true spot is about 700 m/s); assert.doesNotMatch(yes.html, /href="#/);
     assert.match(yes.said, /shows where and when.*nor is the true spot you gave/s); assert.match(yes.text, /Recorded near 40\.41267, -83\.20107.*medium.*N1134F.*Could it be luck.*keep in mind/s);
     assert.equal(yes.pics, 2); assert.ok(yes.map.colours > 100 && yes.map.light > 150, `a day map with something on it: ${JSON.stringify(yes.map)}`);
     const no = await make("inconclusive", { status: "inconclusive", location: null, rejected: { lat: 40.412657, lon: -83.201223, score: 100 }, reasons: [{ code: "chance_match", message: "it could be luck" }] });
@@ -249,6 +285,19 @@ const CHECKS = {
     await p.goto("about:blank"); await go(p, base, `job-${ID}`); await p.waitForSelector("#scope:not([hidden])"); assert.match(await p.textContent("#scope-text"), /Fill in the start time.*allow it more disk space/); assert.ok(!(await p.isVisible("#disk")));
     await p.click("#submit"); assert.match(await p.textContent("#form-error"), /Fill in the start time/);
     await setStart(p, "2026-09-08T09:24"); await p.waitForSelector("#disk-row:not([hidden])"); assert.deepEqual(p.problems, []);
+  },
+
+  async "FEAT-20261226-01: what the sound says about the start time"(b, base) {
+    const d = sample("one-pass"), check = { corrected: false, pinned: false, earliest_s: -52, latest_s: 41, given_tolerance_s: 10, searched_s: 120, moves_m: 1800 };
+    const said = async (off, clock_check) => {
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files({ ...d, result: { ...d.result, clock: { ...d.result.clock, offset_from_given_s: off }, clock_check } }) });
+      await go(p, base, `job-${ID}`); await p.waitForSelector("h1"); const t = await p.$("#clock-check") && await p.textContent("#clock-check"); assert.deepEqual(p.problems, []);
+      if (process.env.SHOTS && t) { await p.locator("#clock-check").scrollIntoViewIfNeeded(); await p.screenshot({ path: `${process.env.SHOTS}/clock-${check.pinned}-${off}.png` }); } await p.close(); return t;
+    };
+    assert.match(await said(4, check), /started 4 seconds later than.*can't confirm the start time: anything from 52 seconds earlier to 41 seconds later.*30 seconds off, the true spot is about 1\.\d (km|mi) from here/);
+    assert.match(await said(4, { ...check, pinned: true, moves_m: null }), /No other start within 2 minutes fits/);
+    assert.match(await said(-74, { ...check, corrected: true, pinned: true, moves_m: null }), /probably wrong.*no start within 10 seconds of the time given.*started 74 seconds earlier/);
+    assert.equal(await said(-74, undefined), null);
   },
 
   async "Possible matches have a tab each, with their own values and map, and none looks like an answer"(b, base) {
@@ -590,7 +639,7 @@ const CHECKS = {
     const days = await p.evaluate(async () => { const { readDay } = await import("./start.js"); return ["04/11/0099", "04/11/0999", "29/02/0000", "04/11/99", "04/11/1999", "29/02/2024"].map((x) => { const r = readDay(x); return r.iso ?? r.wrong; }); });
     for (const d of days.slice(0, 3)) assert.match(d, /year as 26 or 2026/); assert.match(days[3], /04\/11\/2099 hasn't happened/); assert.deepEqual(days.slice(4), ["1999-11-04", "2024-02-29"]);
     const turns = { "at 2026-11-04T09:15:25Z.": "at 04/11/26 09:15:25 UTC.", "2026-11-04T09:15:25.5-05:00": "04/11/26 09:15:25 -05:00", "2026-11-04-2026-11-05": "04/11/26 to 05/11/26", "for 2026-11-04, 2026-11-05": "for 04/11/26, 05/11/26", "2026-11-04 13:20:00 UTC": "04/11/26 13:20:00 UTC", "2026-11-04 from adsb.lol": "04/11/26 from adsb.lol", "On 2026-11-04.": "On 04/11/26.",
-      ...Object.fromEntries(["file 2026-11-04.wav", "Recorded 2026-11-04 09.15.wav", "2026-11-04 recording.mov", "2026-11-04 recording.txt", "2026-11-04_walk.AIFF", "2026-11-04 a.jpg", "2026-11-04 clip.3gp", "2026-11-04 b.xyz", "2026-11-04 recording.backup", "2026-11-04 a.x", "2026-11-04 recording.123456", "2026-11-04 recording.1", "2026-11-04 3.a1", "D:\\data\\2026-11-04\\x", "2026-11-04/a03a42-1", "2026-13-45", "2026-02-30"].map((x) => [x, x])) };
+      ...Object.fromEntries(["file 2026-11-04.wav", "Recorded 2026-11-04 09.15.wav", "2026-11-04 recording.mov", "2026-11-04 recording.txt", "2026-11-04_walk.AIFF", "2026-11-04 a.jpg", "2026-11-04 clip.3gp", "2026-11-04 b.xyz", "2026-11-04 recording.backup", "2026-11-04 a.x", "2026-11-04 a.x.", "Heard in 2026-11-04 recording.mov.", "2026-11-04 recording.123456", "2026-11-04 recording.1", "2026-11-04 3.a1", "D:\\data\\2026-11-04\\x", "2026-11-04/a03a42-1", "2026-13-45", "2026-02-30"].map((x) => [x, x])) };
     assert.deepEqual(await p.evaluate(async (t) => { const { dayFirst } = await import("./when.js"); return t.map(dayFirst); }, Object.keys(turns)), Object.values(turns)); assert.deepEqual(p.problems, []);
   },
 
@@ -763,6 +812,16 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "BUG-20261226-R11 channels that cancel each other out leave the louder one"(b, base) {
+    const p = await open(b, base); await go(p, base, "new");
+    const most = await p.evaluate(async () => {
+      const { mono } = await import("./trim.js"), l = Float32Array.from({ length: 800 }, (_, i) => 0.4 * Math.sin(i / 5));
+      const loud = (...all) => { const buf = new AudioBuffer({ numberOfChannels: all.length, length: 800, sampleRate: 8000 }); all.forEach((c, i) => buf.copyToChannel(c, i)); return mono(buf, 100, 700).reduce((m, v) => Math.max(m, Math.abs(v)), 0); };
+      return [loud(l), loud(l, l), loud(l, l.map((v) => -v)), loud(l, l.map(() => 0))].map((v) => +v.toFixed(2));
+    });
+    assert.deepEqual(most, [0.4, 0.4, 0.4, 0.2]); assert.deepEqual(p.problems, []);
+  },
+
   async "Locate can use only part of a recording, with the start time moved along"(b, base) {
     let sent;
     const p = await open(b, base, { "POST /api/jobs": (q) => { sent = { form: JSON.parse(decodeURIComponent(q.headers()["x-locate"])), name: decodeURIComponent(q.headers()["x-filename"]), wav: q.postDataBuffer() }; return { status: 202, json: job("inconclusive", { files: {} }) }; }, [`GET /api/jobs/${ID}`]: job("inconclusive", { files: {} }) });
@@ -805,7 +864,7 @@ const CHECKS = {
     assert.match(await p.textContent(".truth"), /You were .* from here/); assert.equal(await p.$$eval(".pin-truth", (x) => x.length), 1);
     assert.deepEqual(p.problems, []);
     const q = await open(b, base); await q.addInitScript(() => Object.defineProperty(globalThis, "isSecureContext", { value: false }));
-    await go(q, base, "new"); assert.ok(await q.isDisabled("#rec")); assert.match(await q.textContent("#rec-note"), /its own app/);
+    await go(q, base, "new"); assert.ok(await q.isDisabled("#rec")); assert.match(await q.textContent("#rec-note"), /another app/);
   },
 
   async "BUG-20261225-43 a map that never rested still finds the ground later"(b, base) {

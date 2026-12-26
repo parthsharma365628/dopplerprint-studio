@@ -175,11 +175,11 @@ pub struct ServerConfig {
     /// The addresses to try to listen to.
     pub addr: ConfigListenAddr,
 
-    /// Leave this `None`. This copy has no HTTPS, and the server refuses to start with `Some`.
+    /// Certificate and key for HTTPS, which needs the feature `ssl-rustls`. `None` for HTTP.
     pub ssl: Option<SslConfig>,
 }
 
-/// Certificate and key for HTTPS in the original. This copy has no HTTPS and doesn't use them.
+/// Certificate and key for HTTPS, both as PEM.
 #[derive(Debug, Clone)]
 pub struct SslConfig {
     /// Contains the public certificate to send to clients.
@@ -272,7 +272,7 @@ impl Server {
                 )?),
                 #[cfg(not(any(feature = "ssl-openssl", feature = "ssl-rustls")))]
                 Some(_) => return Err(
-                    "This copy of tiny_http has no HTTPS"
+                    "tiny_http was built without HTTPS"
                         .into(),
                 ),
                 None => None,

@@ -25,6 +25,15 @@ so a wrong guess shows up as a large clock offset. A loose start also takes long
 plane, 42 s at ±1 min, 2.5 min at ±10 min and 4.6 min at ±1 h. The search says how long is left, and warns when it
 expects to need more than 5 minutes. In the browser app it can be stopped.
 
+<a id="clock"></a>**A wrong clock.** With `--near` and a start given to better than ±2 min, the search also looks 2 minutes to either side of it.
+
+- If only a start outside what you gave fits, that one is used, the chance check becomes as wide, and the result says that the clock was
+  probably wrong (`clock_check.corrected`).
+- If other starts fit as well, the answer stays and the result says how far the spot is out if the clock was 30 s off. This is the usual
+  case: one plane flying straight past fits any start, with the spot moved along its path. **A start said to be good to 10 s that
+  isn't often gives a wrong place**: 18 of 40 phone clips with a clock 15 to 80 s off, 16 of them marked low confidence. When unsure, leave the 2 minutes.
+- Two passes, or a plane that turns, can fix the start. Method and numbers: docs/research/clock_error_2026-12-26.md.
+
 Without `--start`, the file's own timestamp is used: MP4/M4A/MOV `creation_time`, or a date tag that has a
 time and a UTC offset. Devices stamp either the start or the end of a recording, so the window then spans
 both. An AudioMoth's own comment is used too, and is taken as the start. A tag without a time zone, or the
@@ -94,6 +103,17 @@ needs like `locate` does. `--json` and `--geojson FILE` give the same for other 
 <a id="engine"></a>`--engine geodoppler` searches with a second, separate method. Use it to double-check an answer: two methods that
 pick the same spot are better evidence than one. It needs `--near`, gives no 90% region, and its scores can't be compared
 with the standard engine's. Both share the passes heard, the flight data and the start time, so they can be wrong together.
+
+<a id="also"></a>**Several recordings from one spot.** `--also "FILE@START"` adds another recording made at exactly the same spot, on any day, and
+may be repeated (up to 8 recordings in all). Leave out `@START` when the file knows its own start time. Each is matched with the
+flights of its own time, and one spot has to fit them all. A plane on another path can rule out the mirror spot, and faint matches
+add up. A recording that fits no better than it fits flights from other times is left out, and `recordings` in the JSON says so.
+It needs `--near` or `--claim`, the standard engine and a known date, and can take a few times as long as searching each one alone.
+How it was measured: [research note](research/recordings_together_2026-12-26.md).
+
+```bash
+dopplerprint locate monday.wav --start "2026-05-14 10:41 -07:00" --also "thursday.wav@2026-05-16 13:50 -07:00" --near "Livermore, CA"
+```
 
 <a id="flights"></a>ADS-B comes from the adsb.lol `globe_history` daily archives (ODbL). `--flights` says what to fetch when the
 cache lacks it:
@@ -222,7 +242,7 @@ day is downloaded into the [cache](#cache) unless that would pass `--max-cache-g
 | `--cache`, `--max-cache-gb`, `--config` | as for `locate` | |
 | `--demo` | off | Canned results; no audio is analysed. |
 | `--port` | `8737` | If it is taken, the next free port up to +10 is used. `0` picks any free port. |
-| `--host` | `127.0.0.1` | Only this computer can reach the page. `0.0.0.0` exposes it to your network with **no authentication**. |
+| `--host` | `127.0.0.1` | Only this computer can reach the page. `0.0.0.0` exposes it to your network with **no authentication**. To record with a phone, use "Record with your phone" on the page instead ([how](WEB.md#a-phone-on-the-same-network)). |
 | `--jobs` | `<cache>/jobs` | One folder per recording: `job.json` (form, status, progress, outcome), the audio, `results/`. |
 | `--max-upload-mb` | `1024` | Larger uploads are refused. |
 | `--open` | off | Opens the page in your default browser. |

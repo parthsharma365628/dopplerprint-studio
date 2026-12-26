@@ -14,6 +14,7 @@ import { Hud } from "./hud.js";
 import { Profile } from "./profile.js";
 import { library, spotOf } from "./library.js";
 import { offer } from "./report.js";
+import { partners } from "./together.js";
 import { still as picture, film, canFilm, credits } from "./picture.js";
 import { comparison } from "./compare.js";
 import { cut } from "./trim.js";
@@ -427,7 +428,15 @@ async function finish(job, mine) {
   const main = data.result;
   repaint = () => panel(data.missing.length > 0 && h("p", { className: "note", role: "status" }, `Some of this result couldn't be read: ${data.missing.join(", ")}. Run it again to rebuild ${data.missing.length > 1 ? "them" : "it"}.`), resultPanel(cur.possible ? { ...cur, result: main } : cur, { ...actions(job), possible: choose }, chosen));
   repaint();
-  const more = (all) => { const o = mine === route && !(chosen && answer(main)) && others(job, all, distance); if (o) $("panel").lastElementChild.previousElementSibling.before(o); };
+  const picked = new Set((job.form.also || []).map((a) => a.id));
+  const together = async (also) => {
+    try { location.hash = `job-${(await api.rerun(job.id, { ...job.form, days: null, engine: null, also })).id}`; } catch (e) { toast(e.message); }
+  };
+  const more = (all) => {
+    const p = mine === route && job.outcome.status !== "error" && partners(job, all, picked, together);
+    if (p) ($("check") || $("panel").lastElementChild.previousElementSibling).before(p);
+    const o = mine === route && !(chosen && answer(main)) && others(job, all, distance); if (o) $("panel").lastElementChild.previousElementSibling.before(o);
+  };
   allJobs(job).then((all) => { if (mine !== route) return; const plain = repaint; more(all); repaint = () => { plain(); more(all); }; }).catch((e) => console.warn("other searches:", e.message));
   await ready;
 }
@@ -701,7 +710,7 @@ addEventListener("hashchange", go);
 async function start() {
   const get = (n) => fetch(`samples/${n}.json`).then((r) => r.json());
   const base = Promise.all([get("basemap"), get("states")]).then(([b, s]) => map.set({ local: { ...b, features: [...b.features, s] } })).catch(() => {});
-  engine = await api.info().catch(() => null);
+  engine = await api.info().catch(() => null); form.phone.show(engine?.phone);
   if (engine) form.maxUpload = engine.max_upload_bytes;
   $("engine").textContent = engine ? `Engine ${engine.version} ready` : "Preview, no engine";
   $("engine").className = engine ? "ok" : "";
