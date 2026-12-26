@@ -229,6 +229,19 @@ const CHECKS = {
     await setStart(p, "2026-09-08T09:24"); await p.waitForSelector("#disk-row:not([hidden])"); assert.deepEqual(p.problems, []);
   },
 
+  async "FEAT-20261226-01: what the sound says about the start time"(b, base) {
+    const d = sample("one-pass"), check = { corrected: false, pinned: false, earliest_s: -52, latest_s: 41, given_tolerance_s: 10, searched_s: 120, moves_m: 1800 };
+    const said = async (off, clock_check) => {
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files({ ...d, result: { ...d.result, clock: { ...d.result.clock, offset_from_given_s: off }, clock_check } }) });
+      await go(p, base, `job-${ID}`); await p.waitForSelector("h1"); const t = await p.$("#clock-check") && await p.textContent("#clock-check"); assert.deepEqual(p.problems, []);
+      if (process.env.SHOTS && t) { await p.locator("#clock-check").scrollIntoViewIfNeeded(); await p.screenshot({ path: `${process.env.SHOTS}/clock-${check.pinned}-${off}.png` }); } await p.close(); return t;
+    };
+    assert.match(await said(4, check), /started 4 seconds later than.*can't confirm the start time: anything from 52 seconds earlier to 41 seconds later.*30 seconds off, the true spot is about 1\.\d (km|mi) from here/);
+    assert.match(await said(4, { ...check, pinned: true, moves_m: null }), /No other start within 2 minutes fits/);
+    assert.match(await said(-74, { ...check, corrected: true, pinned: true, moves_m: null }), /probably wrong.*no start within 10 seconds of the time given.*started 74 seconds earlier/);
+    assert.equal(await said(-74, undefined), null);
+  },
+
   async "Possible matches have a tab each, with their own values and map, and none looks like an answer"(b, base) {
     const d = sample("one-pass"), far = moved(d, 0.05), at = d.result.location, plane = d.result.aircraft[0], clock = d.result.clock;
     const p1 = { rank: 1, lat: at.lat, lon: at.lon, score: 142, score_gap: 0, clock, aircraft: [plane] }, p2 = { rank: 2, lat: at.lat, lon: at.lon + 0.05, score: 139, score_gap: 3, clock: { ...clock, start_utc: "2026-09-10 13:20:00 UTC" }, aircraft: [{ ...plane, registration: "N222ZZ" }] };

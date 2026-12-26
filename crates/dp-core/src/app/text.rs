@@ -107,6 +107,10 @@ pub fn render(r: &Report) -> String {
             o => format!("{} {} the time you gave", fmt_duration(o), if o > 0.0 { "after" } else { "before" }),
         };
         let _ = writeln!(s, "Clock:       recording started {} ({rel})", c.start_utc);
+        // Of a match that isn't trusted the start isn't either.
+        if let Some(k) = r.clock_check.as_ref().filter(|_| r.status == Status::Found) {
+            let _ = writeln!(s, "             {}", k.sentence());
+        }
     }
     if let Some(a) = &r.area {
         let _ = writeln!(s, "Searched:    {} km around {}", (a.radius_km * 10.0).round() / 10.0, a.label);

@@ -164,7 +164,8 @@ were cut around a moment when a propeller plane is known to have passed close by
 | Time to 2 minutes, place to 5 km | **6** | 0 | 4 |
 
 - The three wrong answers are at sites where the recorder's clock seems to have been 25 to 78 seconds off. Unless you are sure of the clock, give a
-  2-minute window.
+  2-minute window. The search now notices a wrong clock when only another start fits, which puts two of the three right
+  ([clock errors](docs/research/clock_error_2026-12-26.md)); mostly it can't.
 - Ten clips are few, and the 2-minute runs were made after the first results were known. No wind data was used.
 - These clips were not tried with a wrong start time, so they don't show how often the app answers when it shouldn't.
 
