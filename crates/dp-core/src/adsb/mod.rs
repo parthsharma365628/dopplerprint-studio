@@ -24,7 +24,7 @@ pub mod trace;
 pub mod typedb;
 
 pub use index::{SegmentHit, SegmentIndex};
-pub use ingest::{IngestOptions, ingest_day};
+pub use ingest::{BadArchive, IngestOptions, ingest_day};
 pub use manifest::Manifest;
 pub use model::AltSource;
 pub use query::{LoadOptions, load_tracks_with};

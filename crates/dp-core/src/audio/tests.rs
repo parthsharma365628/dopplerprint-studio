@@ -78,6 +78,22 @@ fn decode_wav_stereo_downmix_and_rate() {
     assert!(err < 1e-3, "downmix error {err}");
 }
 
+/// One channel wired the wrong way round, a dead one beside it or not.
+#[test]
+fn channels_that_cancel_out_leave_the_louder_one() {
+    let p = tmp_path("wrong_way.wav");
+    let (l, sr) = (tone(8000, 2.0, 250.0, 0.4), 8000);
+    let made = |right: &dyn Fn(f32) -> f32| {
+        write_wav16(&p, sr, 2, &l.iter().flat_map(|&v| [v, right(v)]).collect::<Vec<_>>());
+        let a = decode(&p).unwrap();
+        (a.samples.len(), a.samples.iter().fold(0f32, |m, v| m.max(v.abs())))
+    };
+    for (right, loud) in [(&(|v: f32| -v) as &dyn Fn(f32) -> f32, 0.4), (&|v| -0.95 * v, 0.4), (&|_| 0.0, 0.2), (&|v| v, 0.4)] {
+        let (n, most) = made(right);
+        assert!(n == l.len() && (most - loud).abs() < 0.001, "{most} against {loud}");
+    }
+}
+
 #[test]
 fn decode_mp3_fixture() {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/audio/testdata/tone250.mp3");
@@ -153,6 +169,14 @@ fn damaged_spots_become_silence_of_the_same_length() {
     }
     let (a, info) = decode_bytes("spots.aac", &b).unwrap();
     assert!(info.skipped_packets > 0, "nothing was damaged, so this shows nothing");
+    assert!((a.duration_s() - whole).abs() < 0.01, "{} s of {whole}", a.duration_s());
+    // From the first one on, when there is no good one yet to go by.
+    let mut b = fixture("tone250.aac");
+    for &i in &frames[..3] {
+        b[i + 7..i + 20].fill(0xB7);
+    }
+    let (a, info) = decode_bytes("start.aac", &b).unwrap();
+    assert!(info.skipped_packets > 0);
     assert!((a.duration_s() - whole).abs() < 0.01, "{} s of {whole}", a.duration_s());
     // Damaged throughout.
     for &i in &frames {

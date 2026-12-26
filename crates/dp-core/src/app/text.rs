@@ -184,6 +184,9 @@ fn describe(a: &Alternative) -> String {
 
 fn aircraft_line(m: &Matched, engine: Engine) -> String {
     let t = m.t_audio_s.max(0.0) as i64;
+    if m.icao24.is_empty() {
+        return format!("pass {} at {}:{:02} in the audio   no flight searched fits it", m.event, t / 60, t % 60);
+    }
     let mut who = vec![m.registration.clone().unwrap_or_else(|| m.icao24.clone())];
     who.extend(m.type_code.clone());
     who.push(if m.jet { "jet (flagged)".into() } else { m.engine.clone() });
@@ -214,6 +217,25 @@ mod tests {
     fn mode(probability: f64, mirror: bool) -> ModeReport {
         let direction = "NE".into();
         ModeReport { lat: 0.0, lon: 0.0, centroid_lat: 0.0, centroid_lon: 0.0, probability, region_km2: 0.2, distance_km: 1.2, direction, same_aircraft: true, mirror }
+    }
+
+    #[test]
+    fn a_pass_without_a_flight_claims_none() {
+        let mut m = Matched {
+            event: 2,
+            t_audio_s: 63.4,
+            icao24: String::new(),
+            registration: None,
+            type_code: None,
+            engine: "unknown".into(),
+            jet: false,
+            cpa_utc: "2026-09-08 13:24:22 UTC".into(),
+            f0_hz: 0.0,
+            z: 0.0,
+        };
+        assert_eq!(aircraft_line(&m, Engine::Standard), "pass 2 at 1:03 in the audio   no flight searched fits it");
+        m.icao24 = "a1b650".into();
+        assert!(aircraft_line(&m, Engine::Standard).contains("a1b650"));
     }
 
     #[test]

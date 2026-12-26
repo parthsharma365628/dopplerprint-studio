@@ -568,7 +568,7 @@ const CHECKS = {
     const days = await p.evaluate(async () => { const { readDay } = await import("./start.js"); return ["04/11/0099", "04/11/0999", "29/02/0000", "04/11/99", "04/11/1999", "29/02/2024"].map((x) => { const r = readDay(x); return r.iso ?? r.wrong; }); });
     for (const d of days.slice(0, 3)) assert.match(d, /year as 26 or 2026/); assert.match(days[3], /04\/11\/2099 hasn't happened/); assert.deepEqual(days.slice(4), ["1999-11-04", "2024-02-29"]);
     const turns = { "at 2026-11-04T09:15:25Z.": "at 04/11/26 09:15:25 UTC.", "2026-11-04T09:15:25.5-05:00": "04/11/26 09:15:25 -05:00", "2026-11-04-2026-11-05": "04/11/26 to 05/11/26", "for 2026-11-04, 2026-11-05": "for 04/11/26, 05/11/26", "2026-11-04 13:20:00 UTC": "04/11/26 13:20:00 UTC", "2026-11-04 from adsb.lol": "04/11/26 from adsb.lol", "On 2026-11-04.": "On 04/11/26.",
-      ...Object.fromEntries(["file 2026-11-04.wav", "Recorded 2026-11-04 09.15.wav", "2026-11-04 recording.mov", "2026-11-04 recording.txt", "2026-11-04_walk.AIFF", "2026-11-04 a.jpg", "2026-11-04 clip.3gp", "2026-11-04 b.xyz", "2026-11-04 recording.backup", "2026-11-04 a.x", "2026-11-04 recording.123456", "2026-11-04 recording.1", "2026-11-04 3.a1", "D:\\data\\2026-11-04\\x", "2026-11-04/a03a42-1", "2026-13-45", "2026-02-30"].map((x) => [x, x])) };
+      ...Object.fromEntries(["file 2026-11-04.wav", "Recorded 2026-11-04 09.15.wav", "2026-11-04 recording.mov", "2026-11-04 recording.txt", "2026-11-04_walk.AIFF", "2026-11-04 a.jpg", "2026-11-04 clip.3gp", "2026-11-04 b.xyz", "2026-11-04 recording.backup", "2026-11-04 a.x", "2026-11-04 a.x.", "Heard in 2026-11-04 recording.mov.", "2026-11-04 recording.123456", "2026-11-04 recording.1", "2026-11-04 3.a1", "D:\\data\\2026-11-04\\x", "2026-11-04/a03a42-1", "2026-13-45", "2026-02-30"].map((x) => [x, x])) };
     assert.deepEqual(await p.evaluate(async (t) => { const { dayFirst } = await import("./when.js"); return t.map(dayFirst); }, Object.keys(turns)), Object.values(turns)); assert.deepEqual(p.problems, []);
   },
 
@@ -739,6 +739,16 @@ const CHECKS = {
     const [clip] = await Promise.all([p.waitForEvent("download"), p.click("#film")]);
     assert.ok(fs.statSync(await clip.path()).size > 2e4, "the film is empty");
     assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261226-R11 channels that cancel each other out leave the louder one"(b, base) {
+    const p = await open(b, base); await go(p, base, "new");
+    const most = await p.evaluate(async () => {
+      const { mono } = await import("./trim.js"), l = Float32Array.from({ length: 800 }, (_, i) => 0.4 * Math.sin(i / 5));
+      const loud = (...all) => { const buf = new AudioBuffer({ numberOfChannels: all.length, length: 800, sampleRate: 8000 }); all.forEach((c, i) => buf.copyToChannel(c, i)); return mono(buf, 100, 700).reduce((m, v) => Math.max(m, Math.abs(v)), 0); };
+      return [loud(l), loud(l, l), loud(l, l.map((v) => -v)), loud(l, l.map(() => 0))].map((v) => +v.toFixed(2));
+    });
+    assert.deepEqual(most, [0.4, 0.4, 0.4, 0.2]); assert.deepEqual(p.problems, []);
   },
 
   async "Locate can use only part of a recording, with the start time moved along"(b, base) {

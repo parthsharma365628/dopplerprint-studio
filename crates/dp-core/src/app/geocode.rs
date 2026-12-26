@@ -44,6 +44,17 @@ fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 
+/// Without the look-up a place can still be given, so that is what the message says.
+fn no_answer(query: &str, e: &anyhow::Error) -> NeedsInput {
+    NeedsInput(format!(
+        "OpenStreetMap couldn't be asked where \"{query}\" is. Try again later, or give the place as latitude,longitude, such as 40.43,-83.18, which needs no look-up. (Details: {})",
+        e.root_cause()
+    ))
+}
+
+/// Real names are far shorter; a pasted text would only trouble the server.
+const LONGEST: usize = 300;
+
 /// Cached lookup; `offline` turns a cache miss into a needs-input answer instead of a request.
 pub fn geocode(query: &str, cache_file: &Path, offline: bool) -> Result<Place> {
     let mut store = load(cache_file);
@@ -56,6 +67,9 @@ pub fn geocode(query: &str, cache_file: &Path, offline: bool) -> Result<Place> {
         ))
         .into());
     }
+    if query.chars().count() > LONGEST {
+        return Err(NeedsInput("That place name is too long; try \"Town, ST\" or give the place as latitude,longitude.".into()).into());
+    }
     let wait = store.last_request_unix + 1.0 - now();
     if wait > 0.0 {
         std::thread::sleep(std::time::Duration::from_secs_f64(wait.min(1.0)));
@@ -65,7 +79,7 @@ pub fn geocode(query: &str, cache_file: &Path, offline: bool) -> Result<Place> {
     store.last_request_unix = now();
     // Only spares the server a question later, so a full disk is no reason to fail.
     let _ = save(cache_file, &store);
-    let place = match fetched.context("looking up the place name on OpenStreetMap Nominatim")? {
+    let place = match fetched.map_err(|e| no_answer(query, &e))? {
         Fetched::Json(v) => first_place(&v),
         Fetched::NotFound => None,
     }
@@ -103,5 +117,9 @@ mod tests {
         assert_eq!(geocode("livermore, ca", &file, true).unwrap(), p);
         let miss = geocode("Nowhere", &file, true).unwrap_err();
         assert!(miss.downcast_ref::<NeedsInput>().is_some_and(|n| n.0.contains("lat,lon")));
+        let long = geocode(&"x".repeat(5000), &file, false).unwrap_err();
+        assert!(long.downcast_ref::<NeedsInput>().is_some_and(|n| n.0.contains("too long")));
+        let said = no_answer("Nowhere", &anyhow::anyhow!("no route").context("GET https://example.org")).0;
+        assert!(said.contains("latitude,longitude") && said.contains("no route") && !said.contains("https://"), "{said}");
     }
 }
