@@ -2663,3 +2663,199 @@ own spectrogram shows each pitch relative to its own usual level, so the mean in
 - Trigger: NVIDIA driver installed but the device can't be used (old driver vs PTX ISA, device error), backend auto/cuda-light heavy path; Settings correctly says no usable card
 - Wrong result: batches are planned 4096 cells at a time and scored on the processor, the exact large- batch penalty (up to 50% slower scoring) the research note says was removed for searches without card work; the plane() error is also swallowed silently in score() so nothing tells the user why.
 - 2026-12-26 20:38 IST (Claude, beta release thread): once it has failed, batches are small again and it isn't tried for every batch, and the reason is printed once. At most the first two batches are still large. Proof: `batches_go_where_they_were_sent`, with a failure put in by hand. **Not tried on a computer with an NVIDIA card.**
+
+### BUG-20261226-55 (P1, PR #66) — video extraction failure silently sends/stores whole video, picture included
+- Status: IN PROGRESS
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5 (PR #66 head e27a38d)
+- Where: dp-serve/web/video.js:49,54,56,59,63,74 (fallbacks return file); form.js:162-164; several.js:113
+- Trigger: fragmented MP4 (moof/mvex), codec outside KNOWN (ec-3, enca), no audio track, cut-short/index past EOF, moov >256 MB, parse error; WebM/MKV/AVI via accept="video/*" never extracted
+- Wrong result: whole video sent to /api/look and stored as job recording, no UI warning, contrary to "picture is never sent or stored". Probe: fragmented/ec-3/no-audio/index-lies all returned identical File with picture bytes.
+
+### BUG-20261226-56 (P2, PR #66) — extracted "sound" retains whole moov: GPS, device, thumbnail
+- Status: IN PROGRESS
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-serve/web/video.js:55,61,71
+- Trigger: iPhone video with com.apple.quicktime.location.ISO6709 or moov/udta/covr
+- Wrong result: exact GPS/make/model/embedded still uploaded, stored, downloadable as "The video's sound" though UI says only sound taken. Probe confirms GPS/make/covr bytes in output; only date/phone marker needed from meta.
+
+### BUG-20261226-57 (P2, PR #66) — "made by a phone" = any Apple/Android key, so export-time mvhd trusted
+- Status: IN PROGRESS
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-core/app/filetime.rs:200,38-41 (cf comment :33); test :339
+- Trigger: edited/exported iPhone video, creationdate stripped/unparseable but com.apple.quicktime.software survives; or editor writes Apple/Android key + local-time mvhd
+- Wrong result: filled start time is export moment or off by timezone — what FEAT-05 claims to prevent for non-phones.
+
+### BUG-20261226-58 (P3, PR #66) — first sound track wins even if disabled
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-serve/web/video.js:58,24-38 (tkhd enabled never checked)
+- Trigger: multi-audio video, disabled/commentary track first
+- Wrong result: wrong/silent audio searched, enabled track renamed skip and lost. Probe confirmed.
+
+### BUG-20261226-59 (P3, PR #66) — sample-table reads unbounded by box; lying index pulls picture bytes into "sound"
+- Status: IN PROGRESS
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-serve/web/video.js:26,28-35
+- Trigger: stsz declares 2 samples, contains 1 entry (malformed index)
+- Wrong result: second size read from next box header, chunk grows, following video bytes copied into output mdat. Probe swallowed VIDEOFRAMEBYTES.
+
+### BUG-20261226-60 (P3, PR #66) — result card has no fallback if map/spec load fails
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-serve/web/card.js:57,63,88-94
+- Trigger: load(pic.url)/map()/spec/SVG rejects (pic===null branch only covers null)
+- Wrong result: no card at all instead of text/sound-only card.
+
+### BUG-20261226-61 (P3, PR #66) — second meta box can erase valid iPhone creation date
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-core/app/filetime.rs:173,176,207
+- Trigger: moov/meta valid creationdate; moov/udta/meta key present but ilst/data missing/invalid
+- Wrong result: apple_date overwritten with None; phone flag true so copy-time mvhd used (compounds -57).
+
+### BUG-20261226-62 (P3, PR #66) — audio file with attached-picture track loses mvhd date
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-core/app/filetime.rs:167-171,38
+- Trigger: M4A/MP4 audio, cover-art vide track, no Apple/Android keys
+- Wrong result: start becomes Unknown/asked-for where previously filled. Fail-safe regression.
+
+### BUG-20261226-63 (P2, PR #67) — Find a plane tries only one pass-set; clear wrong set blocks correct one
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5 (PR #67 head a89ff13)
+- Where: dp-core/app/plane.rs:159-171,81-88
+- Trigger: >=2 passes/planes; compatibility window d/25+d/320+2 (92.6 s at 2.1 km); maximin-SNR set is wrong pairing
+- Wrong result: unknown/misfit or wrong flight, no fallback to other sets, user told may hold different planes.
+
+### BUG-20261226-64 (P2, PR #67) — clap detector has no absolute floor; inaudible tick = checked clocks
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-core/app/plane.rs:132-149,27
+- Trigger: quiet window, dropout/click near stated clap time; threshold only >15x median, median floored 1e-12
+- Wrong result: alignment on tick, clocks_checked:true, 2-mic mirror answer as several with no clock doubt. Probe: -100 dBFS impulse passes.
+
+### BUG-20261226-65 (P3, PR #67) — huge clap time panics to 500 instead of plain 422
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-core/app/plane.rs:135-137; web/plane.js:14-18
+- Trigger: clap time e.g. 999999999999999 accepted by form
+- Wrong result: (t-1.5)rate saturates, from+20n overflows; catch_unwind gives 500 "failed unexpectedly", contradicting plane.rs:53 user-fixable error contract.
+
+### BUG-20261226-66 (P3, PR #67) — clockText emits invalid 0:60.0
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-serve/web/plane.js:138,84,155
+- Trigger: clap at 59.96 s (also 119.97, 3599.97), incl. "clap where player is"
+- Wrong result: field shows 0:60.0, seconds() NaN, user told to say when clap is for page-filled value. Probe confirmed.
+
+### BUG-20261226-67 (P3, PR #67) — unknown-height/several ambiguity leaks into answer surfaces
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-core/app/plane.rs:232-244; web/plane.js:154; web/app.js:89-91,657
+- Trigger: height can't-tell or status several
+- Wrong result: nearest distance/HUD range/delay/pitch use unclaimed drawn height; several callout still "Plane, ... up"; picture title doesn't distinguish several/found. Contradicts docs/WEB.md height-left-out and only-found-looks-like-answer.
+
+### BUG-20261226-68 (P3, PR #67) — pass count mislabelled; limit-then-filter discards usable passes
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-core/app/plane.rs:152-155,101; web/plane.js:154
+- Trigger: top-6 passes include unusable, 7th usable exists
+- Wrong result: false "no plane can be made out"; panel "one of N passes" reports capped/filtered count.
+
+### BUG-20261226-69 (P3, PR #67) — plane form state stale, mics renumbered
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-serve/web/plane.js:84,94-102,111-122,154
+- Trigger: replace file (old place/clap/start kept); clap-from-player sets value without input event, switch clocks and back loses it; only recordings 1+3 filled
+- Wrong result: stale metadata searched; recording 3 shown as "Mic 2" in result.
+
+### BUG-20261226-70 (P3, PR #67) — no-engine plane form still submits via Enter
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-serve/web/plane.js:64,136
+- Trigger: no engine, press Enter in form (only button disabled)
+- Wrong result: send() request/error instead of no-engine note.
+
+### BUG-20261226-71 (P3, PR #67) — example measurement uses track start when flight time past span
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: crates/dp-core/examples/plane_from_mics_audio.rs:73
+- Trigger: at_s after last track time, position(...).unwrap_or(0)
+- Wrong result: error/nearest computed at track[0], corrupting rendered-audio table if it occurred (unknown).
+
+### BUG-20261226-72 (P3, PR #67) — unknown /api/plane shape contradicts docs
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-core/app/plane.rs:109-111 vs docs/WEB.md
+- Trigger: status unknown
+- Wrong result: only {status,message,flights:[]} returned, docs promise duration_s/recordings/curve/flights for all statuses. JS handles it, API consumers won't.
+
+### BUG-20261226-73 (P3, PR #67) — all audio decoded before cheap validation
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at main dd2d8a5
+- Where: dp-cli/cmd/serve_backend.rs:115-121; app/plane.rs:74-76,154
+- Trigger: invalid places/clap with 2-3 large recordings
+- Wrong result: full decode of every recording (then clone per thread in passes()) before refusal.
+
+### BUG-20261226-74 (P3, PR #68) — sound_id ignores sample_rate, refuses different sounds as duplicates
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at PR #68 head dd42e76 (unmerged, residual of -15)
+- Where: dp-core/app/together.rs sound_id
+- Trigger: same sample sequence at 8 kHz vs 16 kHz
+- Wrong result: different duration/pitch refused as "hold the same sound". Probe: no sample_rate in hash.
+
+### BUG-20261226-75 (P3, PR #68) — duplicate test comment cites wrong bug ID
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at PR #68 head dd42e76
+- Where: crates/dp-core/tests/app_locate.rs
+- Trigger: reading duplicate-copy test
+- Wrong result: comment says BUG-20261226-20 (full paths); duplicate bug is -15. Misleading ledger cross-reference.
+
+### BUG-20261226-76 (P3, PR #68) — failed phone turn-off renders off while server may still be on
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at PR #68 head dd42e76
+- Where: dp-serve/web/phone.js set()
+- Trigger: want=false, API throws
+- Wrong result: shown cleared/off state rendered although phone may still be connected; preserve-on-error only covers want=true.
+
+### BUG-20261226-77 (P3, PR #68) — already-aborted still() waits for idle/12 s timeout
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at PR #68 head dd42e76 (residual of -30)
+- Where: dp-serve/web/map.js still()
+- Trigger: stop signal already aborted before still() called
+- Wrong result: abort listener never fires, waits idle/12 s before stop.aborted check; closing doesn't promptly stop still.
+
+### BUG-20261226-78 (P3, PR #68) — can't-tell together report still prints other recordings' times/aircraft
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at PR #68 head dd42e76 (residual of -28)
+- Where: dp-serve/web/together.js bare mode
+- Trigger: can't-tell together report
+- Wrong result: names hidden but start times and "Heard ..." aircraft printed, beyond dialog promise; label scrub exact replaceAll only.
+
+### BUG-20261226-79 (P3, PR #68) — non-upload mutation passed route entry completes after phone switch-off
+- Status: OPEN
+- Found: 2026-12-26 19:33 IST, at PR #68 head dd42e76 (residual of -19)
+- Where: dp-serve/http.rs closed() checks
+- Trigger: DELETE/ask/settings with slow body passes route entry before off
+- Wrong result: mutation completes after "off"; upload path covered/tested, others not.
+
+### BUG-20261226-80 (P2, PR #70) — README says only a video's sound is used; fallback sends whole video
+- Status: IN PROGRESS
+- Found: 2026-12-26 21:33 IST, at main 6825e86 (PR #70 head 8488446)
+- Where: README.md:44 ("Voice memos and phone videos work, and only a video's sound is used") vs crates/dp-serve/src/web/video.js fallbacks (BUG-20261226-55/-56)
+- Trigger: fragmented MP4 / unknown codec / no audio track / WebM etc. (BUG-55 triggers), or any extracted file retaining moov GPS/thumbnail (BUG-56)
+- Wrong result: headline claim is false in exactly the failure cases: whole video (picture included) is sent/stored silently, and "phone videos work" is asserted up top while the caveat "no video from a real phone has been tried" sits in Limitations. Fix BUG-55/-56 or qualify the claim.
+
+### BUG-20261226-81 (P2, PR #71) — Windows data adoption searches ancestors, moves a separate install's data
+- Status: IN PROGRESS
+- Found: 2026-12-26 21:33 IST, at PR #71 head 0a0da92 (unmerged)
+- Where: tools/windows/Start DopplerPin.bat:15-16 (:adopt)
+- Trigger: new DopplerPin folder has no data yet and a Dopplerprint\data exists two levels up (e.g. new at Downloads\DopplerPin, separate old install at ~\Dopplerprint), or ....\Dopplerprint-Windows\Dopplerprint\data
+- Wrong result: PR/README promise adoption only from a Dopplerprint folder "beside it", but code also checks grandparent locations and moves that data without asking, emptying a separate/kept old install on first start. Message prints only after the move.
+
+### BUG-20261226-82 (P3, PR #71) — old release zip deletion failure swallowed, stale download stays green
+- Status: OPEN
+- Found: 2026-12-26 21:33 IST, at PR #71 head 0a0da92 (unmerged)
+- Where: .github/workflows/windows-app.yml and mac-app.yml publish steps (gh release delete-asset ... || true)
+- Trigger: delete-asset fails (API/permission/asset name drift) after new zip upload
+- Wrong result: workflow stays green and old-named Dopplerprint-Windows.zip / Dopplerprint-Mac.zip remains downloadable and goes stale, contrary to PR claim "publishing removes the old-named zips". No later step verifies asset list.
