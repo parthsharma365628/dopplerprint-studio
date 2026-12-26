@@ -220,6 +220,34 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "The sample without an answer says its empty map is on purpose, and only that one does"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "samples"); await p.waitForSelector(".samples");
+    assert.match(await p.textContent(".samples li:last-child"), /What a wrong start time does.*on purpose/s);
+    await p.click(".samples li:last-child a"); await p.waitForSelector("#blank:not([hidden])"); await sleep(800);
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/no-answer.png` });
+    assert.match(await p.textContent("#blank"), /empty on purpose.*won't guess/s);
+    await go(p, base, "example-one-pass"); assert.ok(await p.isHidden("#blank"));
+    await go(p, base, "new"); assert.ok(await p.isHidden("#blank"));
+    const q = await open(b, base, { [`GET /api/jobs/${ID}`]: job("inconclusive"), ...files(sample("wrong-hour")) });
+    await go(q, base, `job-${ID}`); await q.waitForSelector("#blank:not([hidden])");
+    assert.doesNotMatch(await q.textContent("#blank"), /on purpose/, "the user's own recording");
+    assert.deepEqual([...p.problems, ...q.problems], []);
+  },
+
+  async "Curves: a key says what each line is, and snapping is explained"(b, base) {
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), [`POST /api/jobs/${ID}/trace`]: sample("one-pass-trace"), [`POST /api/jobs/${ID}/fit`]: sample("one-pass-trace").passes[0] });
+    await p.goto(`${base}#trace-${ID}`); await p.waitForSelector(".curves li");
+    const key = () => p.$$eval(".chart-key li", (e) => e.map((x) => x.textContent));
+    assert.deepEqual(await key(), ["The curve the search uses", "The sound it was fitted to"]);
+    await p.click('[data-act="see-f0"]'); await p.click("text=Adjust this curve"); await p.waitForSelector(".grab");
+    assert.ok((await key()).includes("Through your points")); assert.match(await p.textContent(".caption"), /strongest sound near them.*untick Snap to the nearest line/s);
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/curve-key.png` });
+    await p.click(".how-steps button >> nth=4"); assert.deepEqual(await key(), ["Kept", "Turned down"]);
+    await p.click(".how-steps button >> nth=0"); assert.deepEqual(await key(), []);
+    assert.deepEqual(p.problems, []);
+  },
+
   async "BUG-03 place names are drawn on the bundled chart"(b, base) {
     const p = await open(b, base);
     // The glyph drawer asks the browser to paint each letter; record what it paints.

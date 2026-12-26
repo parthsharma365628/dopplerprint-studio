@@ -6,8 +6,10 @@ import { statusOf } from "./library.js";
 export const SAMPLES = [
   { id: "two-passes", title: "Two legs of one flight", note: "The plane curves around the spot, so only one place fits.", ends: "Located, with one place left", alt: "Map with one small outlined area beside a curving flight", audio: "two-passes" },
   { id: "one-pass", title: "One straight pass", note: "The sound fits two mirror-image spots, one on each side of the flight.", ends: "Located, but two places are left", alt: "Map with two outlined areas, one on each side of a straight flight", audio: "one-pass" },
-  { id: "wrong-hour", title: "The wrong start time", note: "The same sound, with the clock half an hour out. Nothing fits well enough, so no place is named.", ends: "Can't tell, which is right", alt: "Map of the searched area with no answer marked", audio: "one-pass" },
+  { id: "wrong-hour", title: "What a wrong start time does", note: "The same sound as the straight pass, searched with a clock set half an hour wrong on purpose. The app should refuse to name a place, and it does.", ends: "No answer, on purpose", alt: "Map of the searched area with no answer marked", audio: "one-pass" },
 ];
+/** Said over the map of a sample that is meant to have no answer. */
+export const ON_PURPOSE = "This map is empty on purpose. The clock was set half an hour wrong, so no logged flight fits, and the app won't guess. The circle is the area it searched.";
 /** The guided look: a sample that is found, one that can't settle the side, and one where the right answer is no answer. */
 export const TOUR = [
   ["two-passes", "A recording that gives its spot away", "Press play. The magenta lines below are the engine note, and it drops as the plane goes by. The search tried every spot in the area and kept the ones where the logged flight would sound like this. The plane curved around the microphone, so only one place fits."],
