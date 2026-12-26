@@ -1,8 +1,10 @@
 //! Measures `array::locate` on simulated passes: `cargo run --release -p dp-core --example plane_from_mics -- [passes] [seed]`.
-//! Prints one Markdown row per condition, or with a third argument `height`, when the height can be told. See docs/research/plane_from_microphones_2026-12-25.md.
+//! Prints one Markdown row per condition. With a third argument: `height` shows when the height can be told, `page` the ways the
+//! app lines recordings up. See docs/research/plane_from_microphones_2026-12-25.md.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use dp_core::app::plane::Clocks;
 use dp_core::array::simulate::{Faults, Path, record};
 use dp_core::array::{Curve, Flight, Outcome, Trust, Why, solve::locate};
 use dp_core::sim::noise::Pcg;
@@ -24,6 +26,7 @@ struct Row {
     mics: usize,
     case: Case,
     faults: Faults,
+    trust: Trust,
 }
 
 #[derive(Default, Clone)]
@@ -45,6 +48,28 @@ struct One {
     aside: f64,
     /// Angle between the track and the line through the first two microphones (0–90°).
     across: f64,
+}
+
+fn checked() -> Trust {
+    Trust { clocks_checked: true, ..Default::default() }
+}
+
+/// What `app::plane` meets: recordings lined up by a clap they all hold, or by start times good to about half a second.
+fn page_rows() -> Vec<Row> {
+    let mut rows = vec![];
+    for (mics, by, clock_s) in [(3, Clocks::Clap, 0.02), (2, Clocks::Clap, 0.02), (3, Clocks::Times, 0.3), (3, Clocks::Times, 0.5), (3, Clocks::Times, 1.0)] {
+        let trust = by.trust();
+        let faults = Faults { clock_s, ..Default::default() };
+        let how = if by == Clocks::Clap { "clap".to_string() } else { format!("start times, {clock_s} s off") };
+        let mut add = |name: &str, case: Case, faults: Faults| rows.push(Row { name: format!("{how}: {name}"), mics, case, faults, trust });
+        add("ordinary", Case::Fair, faults);
+        add("places 15 m off", Case::Fair, Faults { mic_m: 15.0, ..faults });
+        add("control: turn 1°/s", Case::Turn(1.0), faults);
+        add("control: clocks 2–20 s off", Case::Clocks, faults);
+        add("control: one microphone hears another aircraft", Case::TwoPlanes, faults);
+        add("control: two aircraft, each microphone follows the nearer", Case::TwoMixed, faults);
+    }
+    rows
 }
 
 fn spin(rng: &mut Pcg, lo: f64, hi: f64) -> f64 {
@@ -128,7 +153,7 @@ fn one(row: &Row, seed: u64) -> One {
         rec.lags.clear();
     }
     let p = &paths[0];
-    let (verdict, found) = match locate(&rec, &Trust { clocks_checked: true, ..Default::default() }) {
+    let (verdict, found) = match locate(&rec, &row.trust) {
         Outcome::Located(f) => ("one", vec![f]),
         Outcome::Several(f) => ("several", f),
         Outcome::CantTell(Why::TooWide, _) => ("wide", vec![]),
@@ -182,7 +207,7 @@ fn heights(passes: usize, seed: u64) {
     ];
     println!("| Mics | Pass | Passes | Answered | Height given, of those | Height error % (50/90 %), given | Height error % (50/90 %), all answered |\n|---|---|---|---|---|---|---|");
     for mics in [3, 2] {
-        let all = run(&Row { name: String::new(), mics, case: Case::Fair, faults: Faults::default() }, passes, seed);
+        let all = run(&Row { name: String::new(), mics, case: Case::Fair, faults: Faults::default(), trust: checked() }, passes, seed);
         for (name, f) in bins {
             let here: Vec<&One> = all.iter().filter(|o| f(o)).collect();
             let told: Vec<&&One> = here.iter().filter(|o| o.verdict == "one" || o.verdict == "several").collect();
@@ -208,7 +233,7 @@ fn main() {
     for mics in [3, 2] {
         for lags in [false, true] {
             let d = Faults { lags, ..d };
-            let mut add = |name: &str, case: Case, faults: Faults| rows.push(Row { name: format!("{name}{}", if lags { ", with arrival times" } else { "" }), mics, case, faults });
+            let mut add = |name: &str, case: Case, faults: Faults| rows.push(Row { name: format!("{name}{}", if lags { ", with arrival times" } else { "" }), mics, case, faults, trust: checked() });
             add("ordinary", Case::Fair, d);
             add("clean", Case::Fair, Faults { trace_hz: 0.03, harmonics: 0.9, clock_s: 0.0, mic_m: 0.0, sound_mps: 0.0, wind_mps: 0.0, wander: 0.0, lag_s: 0.005, ..d });
             add("noisy curves", Case::Fair, Faults { trace_hz: 0.25, ..d });
@@ -231,6 +256,9 @@ fn main() {
                 add("control: two aircraft, each microphone follows the nearer", Case::TwoMixed, d);
             }
         }
+    }
+    if std::env::args().nth(3).as_deref() == Some("page") {
+        rows = page_rows();
     }
     println!("| Mics | Condition | One answer | Several | Too wide | Misfit | Wrong | Place m (50/90 %) | Height m (50/90 %) | Height given | Speed m/s (50/90 %) | Heading ° (50/90 %) | Truth in 90 % place / height |");
     println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
