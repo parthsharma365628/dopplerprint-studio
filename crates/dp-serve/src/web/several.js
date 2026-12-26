@@ -8,6 +8,7 @@ import { placed } from "./place.js";
 import { covered } from "./map.js";
 import { statusOf, spotOf } from "./library.js";
 import { STATUS, coordText, metresText, sentence } from "./explain.js";
+import { soundOnly } from "./video.js";
 import { soundFiles, MOST as READ } from "./files.js";
 
 /** Most rows in the table. */
@@ -59,7 +60,7 @@ export class Several {
     this.sheet = h("div", { className: "several-table" }, h("table", {}, h("thead", {}, h("tr", {}, ["Recording", "Plane heard?", "Start", "Place", "Result"].map((t) => h("th", { scope: "col" }, t)))), this.body));
     const folder = pick({ id: "several-folder", webkitdirectory: true });
     this.form = h("div", { className: "several-form" },
-      h("div", {}, h("label", { className: "drop", htmlFor: "several-files" }, h("strong", {}, "Drop recordings or a folder here, or choose files"), h("span", {}, "WAV, MP3, FLAC, OGG or M4A")), pick({ id: "several-files", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.mp4,.mov,.webm,.caf,.aif,.aiff,.mp2,.wave,.rf64" }),
+      h("div", {}, h("label", { className: "drop", htmlFor: "several-files" }, h("strong", {}, "Drop recordings or a folder here, or choose files"), h("span", {}, "WAV, MP3, FLAC, OGG or M4A, or videos from a phone")), pick({ id: "several-files", accept: "audio/*,video/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.mp4,.mov,.m4v,.3gp,.webm,.mkv,.caf,.aif,.aiff,.mp2,.wave,.rf64" }),
         h("p", {}, h("button", { type: "button", onclick: () => folder.click() }, "Choose a folder"), folder)),
       h("fieldset", {}, h("legend", {}, "For every recording"),
         h("label", {}, "Place or coordinates", this.near), h("label", {}, "Search within", this.radius), h("label", {}, "Time zone where they were recorded", this.tz), h("label", {}, "Give or take", this.tol),
@@ -109,6 +110,7 @@ export class Several {
   }
   async take(files, cut) {
     const { sounds, others } = soundFiles(files), room = Math.max(0, MOST - this.rows.length);
+    for (const [i, f] of sounds.entries()) sounds[i] = await soundOnly(f);
     const news = [];
     for (const f of sounds) { let old = false; for (const x of [...this.rows.map((r) => r.file || r.was), ...news]) if (x && (old = await same(f, x))) break; if (!old) news.push(f); }
     const big = news.filter((f) => f.size > this.engine.max_upload_bytes), fit = news.filter((f) => !big.includes(f));

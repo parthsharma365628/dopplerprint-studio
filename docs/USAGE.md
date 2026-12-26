@@ -36,8 +36,11 @@ expects to need more than 5 minutes. In the browser app it can be stopped.
   isn't often gives a wrong place**: 18 of 40 phone clips with a clock 15 to 80 s off, 16 of them marked low confidence. When unsure, leave the 2 minutes.
 - Two passes, or a plane that turns, can fix the start. Method and numbers: docs/research/clock_error_2026-12-26.md.
 
-Without `--start`, the file's own timestamp is used: MP4/M4A/MOV `creation_time`, or a date tag that has a
-time and a UTC offset. Devices stamp either the start or the end of a recording, so the window then spans
+A phone video works like a voice memo (MP4, MOV, WebM or MKV; only its sound is read).
+
+Without `--start`, the file's own timestamp is used: the date an iPhone writes into a video, MP4/M4A/MOV `creation_time`, or a date tag that has a
+time and a UTC offset. The `creation_time` of a video counts only when an iPhone or Android phone made it: many cameras and editors write local time
+there without saying so, which would put the search hours off. Devices stamp either the start or the end of a recording, so the window then spans
 both. An AudioMoth's own comment is used too, and is taken as the start. A tag without a time zone, or the
 origination time a field recorder writes in a WAV file, is not guessed at; dopplerprint asks for `--start` instead.
 
