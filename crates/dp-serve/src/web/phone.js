@@ -23,8 +23,8 @@ const PATIENCE = 25000;
 const WINDOWS = /Windows/.test(navigator.userAgent);
 
 const help = () => {
-  const firewall = WINDOWS ? "Let the app through the Windows firewall. If you once pressed Cancel when Windows asked, it doesn't ask again. Search the Start menu for “Allow an app through Windows Firewall”, press “Change settings”, and tick both Private and Public beside dopplerprint. If it isn't listed, add dopplerprint.exe from the app's folder with “Allow another app”."
-    : "If this computer has a firewall, let dopplerprint through it.";
+  const firewall = WINDOWS ? "Let the app through the Windows firewall. If you once pressed Cancel when Windows asked, it doesn't ask again. Search the Start menu for “Allow an app through Windows Firewall”, press “Change settings”, and tick both Private and Public beside DopplerPin. If it isn't listed, add DopplerPin.exe from the app's folder with “Allow another app”."
+    : "If this computer has a firewall, let DopplerPin through it.";
   const others = ["Check that the phone is on the same Wi-Fi as this computer, not on mobile data or a guest network.", "Turn off any VPN, on this computer and on the phone."];
   return h("details", { id: "phone-help" }, h("summary", {}, "The phone can't connect?"),
     h("p", {}, "Try these in order, and open the link on the phone again after each:"),

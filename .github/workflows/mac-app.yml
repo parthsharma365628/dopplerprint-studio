@@ -68,8 +68,8 @@ jobs:
       - run: tools/mac/build.sh pack out
       - uses: actions/upload-artifact@v4
         with:
-          name: Dopplerprint-Mac
-          path: out/Dopplerprint-Mac.zip
+          name: DopplerPin-Mac
+          path: out/DopplerPin-Mac.zip
 
   # The same file on both kinds of Mac.
   try:
@@ -84,12 +84,12 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
-          name: Dopplerprint-Mac
+          name: DopplerPin-Mac
           path: out
       - run: |
           npm install --no-save --no-package-lock --prefix tools/windows playwright-core@1.56.1
           node tools/windows/node_modules/playwright-core/cli.js install webkit
-      - run: tools/mac/smoke.sh out/Dopplerprint-Mac.zip crates/dp-serve/src/web/samples/one-pass.mp3 "$RUNNER_TEMP/shots"
+      - run: tools/mac/smoke.sh out/DopplerPin-Mac.zip crates/dp-serve/src/web/samples/one-pass.mp3 "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -111,9 +111,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Dopplerprint-Mac
+          name: DopplerPin-Mac
       - run: |
           gh release view mac-app >/dev/null 2>&1 || gh release create mac-app --prerelease --target "$SHA" \
             --title "DopplerPin for Mac" --notes "Building..."
-          gh release upload mac-app Dopplerprint-Mac.zip --clobber
-          gh release edit mac-app --title "DopplerPin for Mac" --notes "For Apple silicon and Intel, macOS 13 or newer. Unzip, then open Dopplerprint. The first time, macOS stops it because it has no Apple certificate: [how to open it](https://github.com/$GH_REPO#on-a-mac). Built from $SHA."
+          gh release upload mac-app DopplerPin-Mac.zip --clobber
+          gh release edit mac-app --title "DopplerPin for Mac" --notes "For Apple silicon and Intel, macOS 13 or newer. Unzip, then open DopplerPin. The first time, macOS stops it because it has no Apple certificate: [how to open it](https://github.com/$GH_REPO#on-a-mac). Built from $SHA."
+          # The download under the old name would stay there and go stale.
+          gh release delete-asset mac-app Dopplerprint-Mac.zip --yes || true

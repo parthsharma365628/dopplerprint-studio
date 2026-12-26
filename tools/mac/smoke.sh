@@ -1,20 +1,20 @@
 #!/bin/bash
 # Starts the packaged app as a person would, answers its question, opens a recording and searches for it among real
-# flights. usage: tools/mac/smoke.sh <Dopplerprint-Mac.zip> <one-pass.mp3> <screenshot folder>
+# flights. usage: tools/mac/smoke.sh <DopplerPin-Mac.zip> <one-pass.mp3> <screenshot folder>
 set -euo pipefail
 [ $# -eq 3 ] || { sed -n '2,3s/^# *//p' "$0" >&2; exit 2; }
 sw_vers -productVersion; uname -m
 zip=$1 audio=$2 shots=$3 here=$(cd "$(dirname "$0")" && pwd)
 url=http://127.0.0.1:8737 id=io.github.parthsharma365628.dopplerprint-studio
 data="$HOME/Library/Application Support/Dopplerprint"
-folder="$(mktemp -d "$HOME/dopplerprint.XXXX")/with space"; app="$folder/Dopplerprint.app"
+folder="$(mktemp -d "$HOME/dopplerprint.XXXX")/with space"; app="$folder/DopplerPin.app"
 mkdir -p "$folder" "$shots"
 ditto -x -k "$zip" "$folder"
-fail() { echo "FAILED: $1"; screencapture -x "$shots/failed.png" || true; pgrep -fl "Dopplerprint|dopplerprint" || true; cat "$data/server.log" 2>/dev/null || true; exit 1; }
+fail() { echo "FAILED: $1"; screencapture -x "$shots/failed.png" || true; pgrep -fl "DopplerPin|dopplerprint" || true; cat "$data/server.log" 2>/dev/null || true; exit 1; }
 wait_for() { local n=$1; shift; for _ in $(seq "$n"); do "$@" >/dev/null 2>&1 && return; sleep 1; done; return 1; }
 up() { curl -sf -m 3 "$url/api/info"; }
-mine() { pgrep -f "/dopplerprint serve --cache $data "; }
-down() { ! pgrep -x dopplerprint; }
+mine() { pgrep -f "/DopplerPin serve --cache $data "; }
+down() { ! pgrep -x DopplerPin; }
 gone() { ! pgrep -f "$app/Contents/MacOS/"; }
 press() { osascript -e "tell application \"System Events\" to tell (first process whose bundle identifier is \"$id\") to click button \"$1\" of window 1"; }
 start() { open "$app"; wait_for 30 press "$1" || fail "could not press $1"; wait_for 30 up || fail "the app did not start"; }
@@ -38,7 +38,7 @@ down || fail "a server was started without an answer"
 
 start "No Downloads"
 sleep 20; screencapture -x "$shots/browser.png" || true  # the page in the person's own browser
-pgrep -f "dopplerprint serve .*--allow-download false" >/dev/null || fail "No Downloads was not honoured"
+pgrep -f "DopplerPin serve .*--allow-download false" >/dev/null || fail "No Downloads was not honoured"
 job '{}'
 jq '{state, outcome}' <<<"$job"
 [ "$(jq -r .state <<<"$job")" = done ] || fail "the recording was not analysed"
@@ -50,12 +50,12 @@ node "$here/../windows/page.js" "$url/#job-$n" one-pass.mp3 "$shots/page.png" ||
 
 # Opening it again shows the running copy.
 open "$app"; sleep 5
-[ "$(pgrep -x dopplerprint | wc -l)" -eq 1 ] || fail "not exactly one copy is running"
+[ "$(pgrep -x DopplerPin | wc -l)" -eq 1 ] || fail "not exactly one copy is running"
 stop
 
 # After a forced quit the server stays, here on another port because 8737 is taken. The next start replaces it, and
 # leaves the server that has 8737 alone, as it isn't the app's own.
-"$app/Contents/Resources/dopplerprint" serve --cache "$folder/other" --port 8737 >/dev/null 2>&1 & other=$!
+"$app/Contents/Resources/DopplerPin" serve --cache "$folder/other" --port 8737 >/dev/null 2>&1 & other=$!
 sleep 2; url=http://127.0.0.1:8738
 start "Allow Downloads"
 old=$(mine)
@@ -66,7 +66,7 @@ start "No Downloads"
 [ "$(mine | wc -l)" -eq 1 ] || fail "the server left over is still running"
 [ "$(mine)" != "$old" ] || fail "the server left over was kept"
 quit_app; wait_for 20 gone || fail "the app did not quit"
-[ "$(pgrep -x dopplerprint)" = "$other" ] || fail "Quit must stop the app's server and no other"
+[ "$(pgrep -x DopplerPin)" = "$other" ] || fail "Quit must stop the app's server and no other"
 kill $other; wait_for 10 down || fail "the test's own server is still running"
 url=http://127.0.0.1:8737
 codesign --verify --strict --deep "$app" || fail "using the app broke its signature"
@@ -74,7 +74,7 @@ echo "All start checks passed."
 
 # A search near a place, with the flights downloaded, then again from the cache. The example's time and place are known.
 start "Allow Downloads"
-pgrep -f "dopplerprint serve .*--allow-download true" >/dev/null || fail "Allow Downloads was not honoured"
+pgrep -f "DopplerPin serve .*--allow-download true" >/dev/null || fail "Allow Downloads was not honoured"
 for round in downloading "from the cache"; do
   began=$SECONDS
   job '{"start":"2026-09-08T13:23:20Z","tolerance_s":30,"near":"40.43,-83.18","radius_km":10}'
