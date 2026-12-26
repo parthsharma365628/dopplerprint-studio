@@ -400,3 +400,9 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   commit that names it. Record on a phone while the computer searches: a code on Locate opens the site on the phone over https. This is the
   https route that FEAT-20261225-03 left open. Reused: tiny_http's own https with a current rustls, rcgen, qrcode. Checked with Chromium as the
   phone, **not on a real phone**. Proof: `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on` and the web check with this number.
+- 2026-12-26 03:05 IST (Claude, thread "Find a recording's clock error"), new entry FEAT-20261226-01, from the owner's request for new features:
+  `ACCEPTED` and `DONE` in the commits that name it. Notices that the start time given is wrong when only another start within 2 minutes fits, and
+  otherwise says how far the spot moves if the clock was 30 s off. Outdoor sites: 7 right and 1 wrong, from 5 and 3 (used for tuning). Phone clips
+  with the clock 15 to 80 s off: 3 right and 18 wrong, from 1 and 18, so **most clock errors can't be recovered**. Right times: unchanged. Wrong
+  hours: 2 false answers in 40, from 3. No open source version was found. Proof: `app::clock::tests`, `a_wrong_clock_is_found_from_a_turning_flight`, the web check
+  "FEAT-20261226-01" and `docs/research/clock_error_2026-12-26.md`.

@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+// Changed from opus-decoder 0.1.1 for DopplerPin, 2026-12: `flat_fft_forward` uses rustfft instead of a plain sum.
+
 //! Minimal CELT FFT primitives for decoder path.
 //!
 //! This module intentionally implements only the inverse transform behavior

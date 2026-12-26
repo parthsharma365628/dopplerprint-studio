@@ -194,6 +194,34 @@ fn locates_a_turning_flight() {
     assert!(fx.closest_s.iter().any(|t| (t - said).abs() < 2.0), "closest at {said:.2} s, truly at one of {:.2?} s", fx.closest_s);
 }
 
+/// The turns fix the start time, so a clock 75 s out is noticed although only 10 s are allowed for.
+#[test]
+fn a_wrong_clock_is_found_from_a_turning_flight() {
+    let fx = Fixture::with(&Setup { t_start: 1_788_873_325.0, duration_s: 270.0, mic: Some((40.5030, -83.2010)) });
+    let req = LocateRequest {
+        audio: fx.audio.clone(),
+        start: Some(local_edt(fx.start + 75.0)),
+        start_tolerance: Some("10s".into()),
+        near: Some(fx.near()),
+        cache: Some(fx.cache.clone()),
+        config: Some(fx.config.clone()),
+        out: Some(fx.tmp.path().join("out")),
+        offline: true,
+        ..LocateRequest::default()
+    };
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    eprintln!("{}locate took {:.1} s", app::text::render(&rep), rep.runtime_s);
+    let check = rep.clock_check.as_ref().unwrap();
+    assert!(check.corrected && check.pinned && check.given_tolerance_s == 10.0, "{check:?}");
+    assert!((rep.clock.as_ref().unwrap().offset_from_given_s + 75.0).abs() < 2.0);
+    assert_eq!(rep.status, Status::Found, "{:?}", rep.message);
+    // The chance check is as wide as the search it checks.
+    assert!(rep.decoy.as_ref().unwrap().shifts_s.iter().all(|s| s.abs() >= 2.0 * app::clock::REACH_S + rep.duration_s));
+    let loc = rep.location.as_ref().unwrap();
+    let err = distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1);
+    assert!(err < 40.0, "error {err:.0} m");
+}
+
 #[test]
 fn nationwide_single_pass_asks_for_near_with_candidates() {
     let fx = Fixture::build();

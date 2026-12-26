@@ -565,6 +565,27 @@ fn what_a_crash_leaves_is_cleared_up_or_saved() {
     h.stop();
 }
 
+/// The last start saved the sound of a damaged recording, but had no room to write its new details.
+#[test]
+fn a_saved_recording_outlives_the_next_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let [kept, empty] = ["00000000abcd-00000a", "00000000abce-00000b"].map(|id| {
+        std::fs::create_dir(tmp.path().join(id)).unwrap();
+        id
+    });
+    std::fs::write(tmp.path().join(kept).join("job.json.damaged"), [0; 300]).unwrap();
+    std::fs::write(tmp.path().join(kept).join("audio.wav"), WAV).unwrap();
+    // Nothing is left of this one.
+    std::fs::write(tmp.path().join(empty).join("job.json"), [0; 300]).unwrap();
+    for _ in 0..2 {
+        let h = serve(tmp.path());
+        let list = request(&h, "GET", "/api/jobs", &[], b"").json();
+        assert_eq!((&list["total"], &list["jobs"][0]["id"]), (&json!(1), &json!(kept)));
+        assert!(!tmp.path().join(empty).exists());
+        h.stop();
+    }
+}
+
 /// A full disk can't be made in a test, but a folder in the place of the file can't be written over either.
 #[test]
 fn a_search_ends_for_the_page_even_when_nothing_can_be_saved() {
