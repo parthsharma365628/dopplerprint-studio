@@ -11,9 +11,11 @@ if not errorlevel 1 (
   exit /b 0
 )
 
-rem Before 26/12/26 the download was a folder called Dopplerprint. Bring its data along.
+rem Before 26/12/26 the download was a folder called Dopplerprint. Bring its data along from
+rem beside this one. Further away it may be another copy still in use, so ask first.
 set "DATA=%~dp0data"
-for %%D in ("%~dp0..\Dopplerprint\data" "%~dp0..\..\Dopplerprint\data" "%~dp0..\..\Dopplerprint-Windows\Dopplerprint\data") do call :adopt "%%~fD"
+for %%D in ("%~dp0..\Dopplerprint\data") do call :adopt "%%~fD"
+for %%D in ("%~dp0..\..\Dopplerprint\data" "%~dp0..\..\Dopplerprint-Windows\Dopplerprint\data") do call :ask "%%~fD"
 
 echo.
 echo  DopplerPin
@@ -39,6 +41,20 @@ echo  DopplerPin stopped. If you didn't stop it, the reason is above.
 pause
 exit /b
 
+:ask
+if exist "%~dp0data" exit /b
+if not "%DATA%"=="%~dp0data" exit /b
+if not exist "%~1" exit /b
+echo.
+echo  An older Dopplerprint has recordings, results and flight logs in
+echo  "%~1".
+echo  They can be moved here. That older copy then no longer has them.
+set "MOVE="
+set /p "MOVE=Move them here? Type Y or N, then Enter [N]: "
+if /i "%MOVE:~0,1%"=="Y" goto adopt
+echo  Left where they are. To move them later, close this window, delete the "data" folder here if you
+echo  don't need what is in it, and start again.
+exit /b
 :adopt
 if exist "%~dp0data" exit /b
 if not "%DATA%"=="%~dp0data" exit /b
