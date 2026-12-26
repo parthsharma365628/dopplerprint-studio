@@ -1321,6 +1321,31 @@ const CHECKS = {
     });
     await p.waitForFunction(() => document.querySelectorAll(".several tbody tr").length === 5); assert.deepEqual((await p.$$eval(".several .name", (e) => e.map((x) => x.textContent))).slice(3), ["d9.wav", "d10.wav"]); assert.deepEqual(p.problems, []);
   },
+
+  async "BUG-20261226-31 to 35 on the page for several recordings"(b, base) {
+    const look = { saved: { t: 1788873600, wall: null, is_start: true }, heard: { duration_s: 60, verdict: "usable", passes_s: [5], why: null }, error: null }, jobs = []; let info = false, hold = 0;
+    const p = await open(b, base, { "GET /api/info": async () => { while (!info) await sleep(50); return { version: "test", max_upload_bytes: 1e9 }; }, "POST /api/look": look, "GET /api/jobs": () => ({ jobs: [...jobs].reverse(), total: jobs.length }),
+      "POST /api/jobs": (q) => { const j = job("found", { id: `0123456789ab-00000${jobs.length}`, state: "queued", outcome: null, file_name: decodeURIComponent(q.headers()["x-filename"]) }); jobs.push(j); return { status: 202, json: j }; },
+      ...Object.fromEntries([0, 1].map((i) => [`DELETE /api/jobs/0123456789ab-00000${i}`, async () => { await sleep(hold); jobs.splice(jobs.findIndex((j) => j.id.endsWith(i)), 1); return { deleted: i }; }])) });
+    const drop = (files, extra = 0) => p.evaluate(([list, extra]) => {
+      const entry = ([name, text]) => ({ isDirectory: false, file: (ok) => ok(new File([text], name, { lastModified: 1e12 })) }), batches = [[...Array.from({ length: extra }, (_, i) => entry([`n${i}.txt`, ""])), ...list.map(entry)]];
+      const e = new Event("drop", { bubbles: true, cancelable: true }); e.dataTransfer = { files: [], items: [{ kind: "file", webkitGetAsEntry: () => ({ isDirectory: true, createReader: () => ({ readEntries: (ok) => ok(batches.shift() || []) }) }) }] }; document.body.dispatchEvent(e);
+    }, [files, extra]);
+    const rows = (n) => p.waitForFunction((n) => document.querySelectorAll(".several tbody tr").length === n, n), says = (re) => p.waitForFunction((t) => new RegExp(t).test(document.querySelector("#several-say").textContent), re.source);
+    // Dropped before the engine has answered: they wait for it. A copy counts once; other sound under the same name, size and time doesn't.
+    await p.goto(`${base}#several`); await p.waitForFunction(() => globalThis.dopplerprint); await drop([["a.wav", "one"], ["a.wav", "one"], ["a.wav", "two"]]); await sleep(300); assert.equal(await p.$(".several tbody tr"), null); info = true;
+    await rows(2); await says(/1 file left out as already in the table/); await p.fill("#several-near", "40.4246, -83.2120");
+    // While the rest is being taken back, nothing can be sent.
+    await p.click('#several-go:has-text("Search 2")'); await says(/0 of 2 searched, 0 located\. You can/); hold = 500; await p.click("#several-stop"); await p.waitForFunction(() => document.querySelector("#several-go").disabled);
+    await p.waitForSelector('#several-go:enabled:has-text("Search 2")'); assert.equal(jobs.length, 0);
+    // Known again after a reload, and forgotten for good once the recording was deleted elsewhere.
+    await p.click("#several-go"); await says(/0 of 2 searched, 0 located\. You can/); await p.reload(); await rows(2); await drop([["a.wav", "one"]]); await says(/1 file left out as already in the table/); await rows(2);
+    jobs.length = 0; await rows(0); assert.equal(await p.evaluate(() => localStorage.getItem("dopplerprint-several")), "[]");
+    // A folder with too many files says so.
+    await drop([["late.wav", "x"]], 5000); await says(/more than 5,000 files and only the first of them were read/); assert.deepEqual(p.problems, []);
+    // Without an engine the page says that nothing was added.
+    const q = await open(b, base, { "GET /api/info": { status: 404, json: {} } }); await go(q, base, "new"); await q.setInputFiles("#file", ["a.mp3", "b.mp3"].map((name) => ({ name, mimeType: "audio/mpeg", buffer: mp3 }))); await q.waitForSelector("text=The files you chose weren't added"); await q.close();
+  },
 };
 
 (async () => {

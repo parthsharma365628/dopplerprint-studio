@@ -8,15 +8,28 @@ import { placed } from "./place.js";
 import { covered } from "./map.js";
 import { statusOf, spotOf } from "./library.js";
 import { STATUS, coordText, metresText, sentence } from "./explain.js";
-import { soundFiles } from "./files.js";
+import { soundFiles, MOST as READ } from "./files.js";
 
 /** Most rows in the table. */
 const MOST = 100;
 const KEY = "dopplerprint-several";
-const kept = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
-const keep = (ids) => { try { localStorage.setItem(KEY, JSON.stringify(ids)); } catch { /* private window: the table lasts until the page closes */ } };
+const kept = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(v) ? v.filter((x) => typeof x?.id === "string").slice(-MOST) : []; } catch { return []; } };
+const keep = (rows) => { try { localStorage.setItem(KEY, JSON.stringify(rows)); } catch { /* private window: the table lasts until the page closes */ } };
+const NONE = "This page has no engine behind it, so it can't locate recordings.";
 const nth = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Whether two files are the same recording: the same name, size and time, and the same bytes in three places. Of a file sent before the page was closed only the first three are known. */
+async function same(a, b) {
+  if (a.name !== b.name || a.size !== b.size || a.lastModified !== b.lastModified) return false;
+  if (!(b instanceof File)) return true;
+  const part = (f, at) => f.slice(at, at + 65536).arrayBuffer();
+  for (const at of [0, Math.floor(a.size / 2), Math.max(0, a.size - 65536)]) {
+    let x, y; try { [x, y] = (await Promise.all([part(a, at), part(b, at)])).map((p) => new Uint8Array(p)); } catch { return false; } // the check says what is wrong with it
+    if (x.some((v, i) => v !== y[i])) return false;
+  }
+  return true;
+}
 
 /** What the first check says, in a few words, and whether a search is worth it. */
 function short({ verdict, passes_s, why }) {
@@ -25,11 +38,11 @@ function short({ verdict, passes_s, why }) {
 }
 
 /** A cell for a spreadsheet. One that starts like a formula gets an apostrophe, so that a file's name can't run as one. */
-const cell = (v) => `"${String(typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v ?? "").replaceAll('"', '""')}"`;
+const cell = (v) => `"${String(typeof v === "string" && /^\s*[=+\-@]/.test(v) ? `'${v}` : v ?? "").replaceAll('"', '""')}"`;
 
 export class Several {
   constructor() {
-    Object.assign(this, { rows: [], n: 0, engine: null, checking: false, sending: false, halt: false, ready: false, left: "" });
+    Object.assign(this, { rows: [], n: 0, engine: null, checking: false, sending: false, halt: false, stopping: false, ready: false, left: "", early: [], adding: Promise.resolve() });
     const opt = (rows, sel) => rows.map(([v, t]) => new Option(t, v, v === sel, v === sel)), fresh = () => this.draw();
     const pick = (props) => h("input", { type: "file", multiple: true, className: "sr", onchange: (e) => { const f = [...e.target.files]; e.target.value = ""; this.add(f); }, ...props });
     this.near = h("input", { id: "several-near", autocomplete: "off", placeholder: "Livermore, CA, or 37.69, -121.81", oninput: fresh });
@@ -46,12 +59,12 @@ export class Several {
     this.sheet = h("div", { className: "several-table" }, h("table", {}, h("thead", {}, h("tr", {}, ["Recording", "Plane heard?", "Start", "Place", "Result"].map((t) => h("th", { scope: "col" }, t)))), this.body));
     const folder = pick({ id: "several-folder", webkitdirectory: true });
     this.form = h("div", { className: "several-form" },
-      h("div", {}, h("label", { className: "drop", htmlFor: "several-files" }, h("strong", {}, "Drop recordings or a folder here, or choose files"), h("span", {}, "WAV, MP3, FLAC, OGG or M4A")), pick({ id: "several-files", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.mp4,.mov,.webm,.caf,.aif,.aiff" }),
+      h("div", {}, h("label", { className: "drop", htmlFor: "several-files" }, h("strong", {}, "Drop recordings or a folder here, or choose files"), h("span", {}, "WAV, MP3, FLAC, OGG or M4A")), pick({ id: "several-files", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.mp4,.mov,.webm,.caf,.aif,.aiff,.mp2,.wave,.rf64" }),
         h("p", {}, h("button", { type: "button", onclick: () => folder.click() }, "Choose a folder"), folder)),
       h("fieldset", {}, h("legend", {}, "For every recording"),
         h("label", {}, "Place or coordinates", this.near), h("label", {}, "Search within", this.radius), h("label", {}, "Time zone where they were recorded", this.tz), h("label", {}, "Give or take", this.tol),
         h("p", { className: "hint" }, "A place filled in for one recording in the table counts instead of this one.")));
-    this.none = h("p", { className: "note", hidden: true }, "This page has no engine behind it, so it can't locate recordings.");
+    this.none = h("p", { className: "note", hidden: true }, NONE);
     this.el = h("div", { className: "sheet several" }, h("h1", {}, "Several recordings"),
       h("p", {}, "Add recordings from any place and day. Each is checked for a usable plane, then they are searched one after another. Every recording gets a result of its own."),
       this.none, this.form, this.sheet, this.say, h("p", { className: "row" }, this.go, this.stop, this.table, this.clear),
@@ -62,8 +75,9 @@ export class Several {
   /** Called each time the page is opened. `stale()` is whether it was left again. */
   async mounted(engine, stale) {
     this.engine = engine; this.none.hidden = !!engine; this.form.hidden = !engine;
-    if (!this.ready) { this.ready = true; if (engine) for (const id of kept()) this.rows.push(this.row({ id, state: "queued", name: "" })); }
+    if (!this.ready && engine) { this.ready = true; for (const { id, ...was } of kept()) this.rows.push(this.row({ id, was, state: "queued", name: was.name || "" })); }
     this.units(); this.list();
+    if (engine) for (const [files, cut] of this.early.splice(0)) this.add(files, cut);
     while (!stale() && engine) {
       if (this.rows.some((r) => r.id && r.state !== "done")) await this.follow();
       await sleep(this.rows.some((r) => r.id && r.state !== "done") ? 2500 : 500);
@@ -74,8 +88,8 @@ export class Several {
   units() { for (const o of this.radius.options) o.textContent = o.value ? metresText(+o.value * 1000) : `${metresText(10000)}, the usual choice`; }
 
   /** One line of the table. It is built once, so that typing in it isn't disturbed. */
-  row({ file = null, name, id = null, state }) {
-    const r = { key: ++this.n, file, name, id, state, job: null, meta: null, put: null, wrong: "", now: "", on: true, stop: new AbortController() };
+  row({ file = null, was = file && { name: file.name, size: file.size, lastModified: file.lastModified }, name, id = null, state }) {
+    const r = { key: ++this.n, file, was, name, id, state, job: null, meta: null, put: null, wrong: "", now: "", on: true, stop: new AbortController() };
     const said = () => this.draw();
     r.tick = h("input", { type: "checkbox", checked: true, "aria-label": `Search ${name}`, onchange: (e) => { r.on = e.target.checked; said(); } });
     r.title = h("span", { className: "name" }, name); r.heard = h("span", { role: "status" });
@@ -88,13 +102,19 @@ export class Several {
     return r;
   }
 
-  add(files) {
-    if (!this.engine) return;
+  /** Takes files in. `cut` is whether there were more in the folder than are read. Before the engine has answered they wait; one lot is sorted at a time. */
+  add(files, cut = false) {
+    if (this.engine) { this.adding = this.adding.then(() => this.take(files, cut)).catch((e) => toast(e.message)); return; }
+    this.early.push([files, cut]); this.none.textContent = `${NONE} The files you chose weren't added.`;
+  }
+  async take(files, cut) {
     const { sounds, others } = soundFiles(files), room = Math.max(0, MOST - this.rows.length);
-    const known = (f) => this.rows.some(({ file: x }) => x && x.name === f.name && x.size === f.size && x.lastModified === f.lastModified);
-    const news = sounds.filter((f) => !known(f)), big = news.filter((f) => f.size > this.engine.max_upload_bytes), fit = news.filter((f) => !big.includes(f));
+    const news = [];
+    for (const f of sounds) { let old = false; for (const x of [...this.rows.map((r) => r.file || r.was), ...news]) if (x && (old = await same(f, x))) break; if (!old) news.push(f); }
+    const big = news.filter((f) => f.size > this.engine.max_upload_bytes), fit = news.filter((f) => !big.includes(f));
     for (const f of fit.slice(0, room)) this.rows.push(this.row({ file: f, name: f.name, state: "checking" }));
-    this.left = [others && `${nth(others, "file")} left out because ${others === 1 ? "it isn't" : "they aren't"} sound.`, sounds.length > news.length && `${nth(sounds.length - news.length, "file")} already in the table.`,
+    this.left = [others && `${nth(others, "file")} left out because ${others === 1 ? "it isn't" : "they aren't"} sound.`, sounds.length > news.length && `${nth(sounds.length - news.length, "file")} left out as already in the table.`,
+      cut && `The folder holds more than ${READ.toLocaleString("en-US")} files and only the first of them were read. Add its other folders one by one.`,
       big.length && `Too big to send: ${big.map((f) => f.name).join(", ")}.`, fit.length > room && `The table holds ${MOST} recordings, so ${fit.length - room} didn't fit.`].filter(Boolean).join(" ");
     this.list(); this.check();
   }
@@ -103,17 +123,18 @@ export class Several {
   async check() {
     if (this.checking) return;
     this.checking = true;
-    for (let r; (r = this.rows.find((x) => x.state === "checking"));) {
-      r.now = "Checking…"; this.draw();
-      const a = await checked(r.file, { signal: r.stop.signal, page: "several", waiting: () => { r.now = "Waiting for other recordings to be checked…"; this.draw(); } });
-      if (r.gone) continue;
-      r.state = "ready"; r.now = "";
-      if (a?.heard) { const [text, good] = short(a.heard); r.verdict = text; r.on = good; } else { r.verdict = `Couldn't be checked. ${a?.error || "The engine didn't answer."}`; r.on = !a?.error; }
-      r.tick.checked = r.on; r.none = !a?.saved && !a?.error;
-      if (a?.saved) { r.meta = { ...a.saved, ms: a.saved.wall ? Date.parse(`${a.saved.wall}Z`) : a.saved.t * 1000, length: a.heard?.duration_s ?? null }; if (!r.start.value && !r.start.typing) this.fill(r); }
-      this.draw();
-    }
-    this.checking = false;
+    try {
+      for (let r; (r = this.rows.find((x) => x.state === "checking"));) {
+        r.now = "Checking…"; this.draw();
+        const a = await checked(r.file, { signal: r.stop.signal, page: "several", waiting: () => { r.now = "Waiting for other recordings to be checked…"; this.draw(); } });
+        if (r.gone) continue;
+        r.state = "ready"; r.now = "";
+        if (a?.heard) { const [text, good] = short(a.heard); r.verdict = text; r.on = good; } else { r.verdict = `Couldn't be checked. ${a?.error || "The engine didn't answer."}`; r.on = !a?.error; }
+        r.tick.checked = r.on; r.none = !a?.saved && !a?.error;
+        if (a?.saved) { r.meta = { ...a.saved, ms: a.saved.wall ? Date.parse(`${a.saved.wall}Z`) : a.saved.t * 1000, length: a.heard?.duration_s ?? null }; if (!r.start.value && !r.start.typing) this.fill(r); }
+        this.draw();
+      }
+    } finally { this.checking = false; }
   }
 
   /** Puts the metadata's time into a row, as the form for one recording does. */
@@ -139,7 +160,7 @@ export class Several {
   sendable() { return this.rows.filter((r) => r.on && r.state === "ready" && !this.missing(r).some(Boolean)); }
 
   async send() {
-    if (this.sending) return;
+    if (this.sending || this.stopping) return;
     this.sending = true; this.halt = false; this.left = "";
     // What the form says now counts for all of them, whatever is changed while they are sent.
     const todo = this.sendable().map((r) => [r, this.values(r)]);
@@ -163,18 +184,19 @@ export class Several {
 
   /** Takes back what hasn't begun. The search under way goes on. */
   async rest() {
-    this.halt = true; this.stop.disabled = true;
+    this.halt = this.stopping = this.stop.disabled = true; this.draw();
     try {
       // One that is being sent right now is in the queue a moment later.
       while (this.sending) await sleep(100);
       await this.follow();
       for (const r of this.rows.filter((x) => x.state === "queued").reverse()) {
-        try { await api.remove(r.id); } catch (e) { if (e.status !== 404) throw e; }
+        let gone; try { gone = await api.remove(r.id); } catch (e) { if (e.status !== 404) throw e; }
+        if (gone?.stopping) continue; // it had just begun, so it stays in the table as one that was stopped
         // After a reload the file itself isn't at hand any more, only the copy that was just deleted.
         if (r.file) Object.assign(r, { id: null, job: null, state: "ready" }); else this.rows = this.rows.filter((x) => x !== r);
       }
     } catch (e) { toast(e.message); }
-    this.stop.disabled = false; this.note(); this.list();
+    this.stopping = this.stop.disabled = false; this.note(); this.list();
   }
 
   /** Asks how the searches are doing. */
@@ -185,7 +207,7 @@ export class Several {
       if (r.id !== id) continue;
       let j = list.find((x) => x.id === id);
       if (!j || j.state === "running") {
-        try { j = await api.getJob(id); } catch (e) { if (e.status === 404 && r.id === id) { r.id = null; this.rows = this.rows.filter((x) => x !== r); this.list(); } continue; }
+        try { j = await api.getJob(id); } catch (e) { if (e.status === 404 && r.id === id) { r.id = null; this.rows = this.rows.filter((x) => x !== r); this.note(); this.list(); } continue; }
       }
       if (r.id !== id) continue;
       Object.assign(r, { job: j, state: j.state, now: j.state === "running" ? sentence(j.events?.at(-1)?.message || "Starting") : "" });
@@ -193,7 +215,7 @@ export class Several {
     }
     this.note(); this.draw();
   }
-  note() { keep(this.rows.filter((r) => r.id).map((r) => r.id)); }
+  note() { keep(this.rows.filter((r) => r.id).map((r) => ({ id: r.id, ...r.was, name: r.name }))); }
 
   list() { this.body.replaceChildren(...this.rows.map((r) => r.el)); this.draw(); }
 
@@ -201,7 +223,7 @@ export class Several {
     for (const r of this.rows) this.line(r);
     const n = this.rows.length, count = (f) => this.rows.filter(f).length, todo = this.sendable().length, checking = count((r) => r.state === "checking"), lacking = count((r) => r.on && r.state === "ready") - todo;
     const going = count((r) => ["queued", "running", "waiting", "sending"].includes(r.state)), done = this.rows.filter((r) => r.state === "done"), found = done.filter((r) => statusOf(r.job) === "found").length;
-    this.sheet.hidden = !n; this.go.hidden = !this.engine || (!todo && going > 0); this.go.disabled = !todo || this.sending;
+    this.sheet.hidden = !n; this.go.hidden = !this.engine || (!todo && going > 0); this.go.disabled = !todo || this.sending || this.stopping;
     this.go.textContent = todo ? `Search ${nth(todo, "recording")}` : "Search";
     this.stop.hidden = !this.rows.some((r) => r.state === "queued" || r.state === "waiting"); this.table.hidden = this.clear.hidden = !done.length;
     const text = [this.lost, this.left, checking && `Checking ${nth(checking, "recording")}.`, lacking && `${nth(lacking, "recording")} still ${lacking === 1 ? "needs" : "need"} a start time or a place.`,

@@ -629,8 +629,8 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { ti
 
 // ---- whole-page behaviour ----
 /** Several files go to the page that searches them one after another. */
-function many(files) { if (!several.el.isConnected) location.hash = "several"; if (engine) several.engine = engine; several.add(files); }
-form.addEventListener("several", (e) => many(e.detail));
+function many({ files, cut }) { if (!several.el.isConnected) location.hash = "several"; if (engine) several.engine = engine; several.add(files, cut); }
+form.addEventListener("several", (e) => many({ files: e.detail }));
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("over"); });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("over"); });
 addEventListener("drop", (e) => {
