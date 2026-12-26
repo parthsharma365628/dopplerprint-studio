@@ -17,7 +17,7 @@ for the code rules and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the desi
 | `crates/dp-core/src/track/smooth.rs` | Takes the jitter out of logged paths before anything uses them ([research note](docs/research/logged_paths_2026-12-25.md)) |
 | `crates/dp-core/src/app/days.rs`, `many.rs`, `possible.rs` | Searches over many days, what they take, and close matches with a map each. Not tested on a GPU ([research note](docs/research/many_days_2026-12-25.md)) |
 | `crates/dp-core/src/search/pipeline.rs`, `backend.rs` | A rough look before the full scores, and which work goes to an NVIDIA card. Change their limits only with a comparison like the one in the [research note](docs/research/faster_search_2026-12-26.md) |
-| `crates/dp-core/src/app/look.rs`, `filetime.rs` | What is told about a file before a search: a usable plane, and the time in its metadata |
+| `crates/dp-core/src/app/look.rs`, `filetime.rs` | What is told about a file before a search: a usable plane, and the time in its metadata (videos: only from phones) |
 | `crates/dp-core/src/app/together.rs`, `search/together.rs` | Several recordings from one spot searched as one (`--also`) ([research note](docs/research/recordings_together_2026-12-26.md)) |
 | `crates/dp-core/src/app/claim.rs` | Does the recording fit a claimed place? (`--claim`) |
 | `crates/dp-core/src/app/clock.rs` | Was the start time given wrong? Corrects it only when no other start fits ([research note](docs/research/clock_error_2026-12-26.md)) |

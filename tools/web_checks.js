@@ -211,6 +211,29 @@ const CHECKS = {
     assert.match(no.said, /gives no location/); assert.match(no.text, /Can't tell where.*It could be luck\./s); assert.doesNotMatch(no.html, /40\.4126|83\.2012|N1134F|Recorded near/); assert.equal(no.pics, 1); assert.equal(no.map, null);
   },
 
+  async "FEAT-20261226-04: a result as one picture, with a place only for an answer"(b, base) {
+    const d = sample("one-pass"), spot = /40\.4\d|83\.2\d/, make = async (status, r, extra = {}) => {
+      const sent = [], p = await open(b, base, { [`GET /api/jobs/${ID}`]: { ...job(status), file_name: "walk.wav", ...extra }, ...files({ ...d, result: { ...d.result, ...r } }) }, { colorScheme: "dark" });
+      // What is written on the picture, as the browser is asked to write it.
+      await p.addInitScript(() => { globalThis.wrote = []; globalThis.rings = 0; const { fillText, arc } = CanvasRenderingContext2D.prototype; CanvasRenderingContext2D.prototype.fillText = function (t, ...a) { globalThis.wrote.push(t); return fillText.call(this, t, ...a); }; CanvasRenderingContext2D.prototype.arc = function (...a) { globalThis.rings++; return arc.apply(this, a); }; });
+      await go(p, base, `job-${ID}`); const page = await p.textContent("#panel"); await p.evaluate(() => { globalThis.wrote = []; globalThis.rings = 0; });
+      p.on("request", (q) => q.method() !== "GET" && sent.push(q.url()));
+      await p.click("#result-card"); await p.waitForSelector("#card-save:enabled", { timeout: 60000 }); await p.waitForFunction(() => document.querySelector("#card-shown").naturalWidth);
+      const [f] = await Promise.all([p.waitForEvent("download"), p.click("#card-save")]); assert.equal(f.suggestedFilename(), "walk-result.png");
+      if (process.env.SHOTS) { await f.saveAs(`${process.env.SHOTS}/card-${status}-${r.claim?.fit || "plain"}.png`); await p.screenshot({ path: `${process.env.SHOTS}/card-page-${status}.png` }); }
+      const seen = { page, text: (await p.evaluate(() => globalThis.wrote)).join(" "), said: await p.textContent("#card-offer"), rings: await p.evaluate(() => globalThis.rings), size: await p.$eval("#card-shown", (i) => [i.naturalWidth, i.naturalHeight]) };
+      assert.deepEqual([sent, p.problems], [[], []]); await p.close(); return seen;
+    };
+    const claim = (fit) => ({ fit, message: "About the claim.", place: { lat: 41.98765, lon: -84.98765, radius_km: 1, label: "Claimtown" } });
+    const yes = await make("found", { claim: claim("consistent"), noisy: true });
+    assert.match(yes.text, /Recorded near 40\.41267, -83\.20107.*Confidence: medium.*region covers.*9 times in 10.*Recording started \d\d\/\d\d\/\d\d.*N1134F.*The claimed place fits\..*noisy.*OpenStreetMap/s);
+    assert.match(yes.said, /exactly where and when.*hasn't been sent anywhere/s); assert.ok(yes.rings > 0, "the spot is marked on the map"); assert.equal(yes.size[0], 1620);
+    for (const t of ["Recorded near 40.41267, -83.20107", "Confidence: medium", "The claimed place fits"]) assert.ok(yes.page.includes(t), `the page says it the same way: ${t}`);
+    const no = await make("inconclusive", { status: "inconclusive", location: null, rejected: { lat: 40.412657, lon: -83.201223, score: 100 }, reasons: [{ code: "chance_match", message: "it could be luck near Secretville" }], area: { ...d.result.area, label: "Secretville" }, claim: claim("does_not_fit") });
+    assert.match(no.text, /Can't tell where this was recorded.*It could be luck near the place searched\..*no location is given.*Can't tell if the claimed place is right/s); assert.equal(no.rings, 0, "no pin"); assert.doesNotMatch(no.text, /OpenStreetMap/, "no map, so no credit for one");
+    assert.doesNotMatch(no.text, spot); assert.doesNotMatch(no.text, /N1134F|Claimtown|Secretville|41\.98|Confidence|started|doesn't fit|Recorded near/); assert.match(no.said, /gives no location/);
+  },
+
   async "BUG-02 the wrong-hour example says how far the search got"(b, base) {
     const p = await open(b, base);
     await go(p, base, "example-wrong-hour");
@@ -697,7 +720,7 @@ const CHECKS = {
     await p.click("#save-picture"); await p.waitForFunction(() => globalThis.said.some((x) => /^Sample, not a recording of yours, One straight pass/.test(x))); assert.deepEqual(p.problems, []);
   },
 
-  async "FEAT-20261225-14 the start time is filled in from the audio's metadata, says so, and can be changed"(b, base) {
+  async "FEAT-20261225-14 the start time is filled in from the file's metadata, says so, and can be changed"(b, base) {
     let saved = { t: Date.UTC(2026, 8, 8, 13, 25, 20) / 1000, wall: null, is_start: false };
     const heard = { duration_s: 120, verdict: "usable", passes_s: [62], why: null };
     const p = await open(b, base, { "POST /api/look": () => ({ saved, heard, error: null }) });
@@ -705,22 +728,44 @@ const CHECKS = {
     await go(p, base, "new"); await choose("walk.mp3");
     // The time can be the start or the end, so the middle is taken, with room for both.
     assert.deepEqual([await startOf(p), await p.inputValue("#tol")], ["2026-09-08T09:24:20", "180"]);
-    assert.match(await p.textContent("#from-file"), /^Filled in from the audio's metadata\. You can change it\.It says 08\/09\/26, 09:25:20 your time\./);
+    assert.match(await p.textContent("#from-file"), /^Filled in from the file's metadata\. You can change it\.It says 08\/09\/26, 09:25:20 your time\./);
     assert.ok(!(await p.isVisible("#saved-time")), "one source is enough");
     await p.click("#file-end"); assert.deepEqual([await startOf(p), await p.inputValue("#tol")], ["2026-09-08T09:23:20", "120"]);
-    await p.fill("#clock", "08:00:00"); assert.match(await p.textContent("#from-file"), /^The audio's metadata says 08\/09\/26, 09:25:20 your time\. Use that time$/);
+    await p.fill("#clock", "08:00:00"); assert.match(await p.textContent("#from-file"), /^The file's metadata says 08\/09\/26, 09:25:20 your time\. Use that time$/);
     await p.click("#use-file-time"); assert.equal(await startOf(p), "2026-09-08T09:24:20");
     // The moment is known, so choosing the zone where it was recorded doesn't move it.
     await p.selectOption("#tz", "America/Chicago"); assert.equal(await startOf(p), "2026-09-08T08:24:20"); assert.match(await p.textContent("#from-file"), /^Filled in/); assert.match(await p.textContent("#start-hint"), /08\/09\/26 13:24:20 UTC/);
     // Another file: a time from the last one goes, and one that is a start is taken as it is.
     saved = { ...saved, is_start: true }; await choose("moth.wav");
-    assert.deepEqual([await startOf(p), await p.inputValue("#tol"), await p.textContent("#from-file")], ["2026-09-08T08:25:20", "120", "Filled in from the audio's metadata. You can change it."]);
+    assert.deepEqual([await startOf(p), await p.inputValue("#tol"), await p.textContent("#from-file")], ["2026-09-08T08:25:20", "120", "Filled in from the file's metadata. You can change it."]);
     saved = { t: null, wall: "2026-09-08T07:25:20", is_start: false }; await choose("zoom.wav"); await p.selectOption("#tz", "America/Denver");
     assert.equal(await startOf(p), "2026-09-08T07:24:20"); assert.match(await p.textContent("#from-file"), /You can change it\. The metadata has no time zone, so check the one below\.It says 08\/09\/26, 07:25:20\. /);
     saved = null; await choose("plain.wav"); assert.equal(await startOf(p), ""); assert.ok(!(await p.isVisible("#from-file"))); assert.match(await p.textContent("#start-hint"), /^This file's metadata has no start time/);
     // A time someone typed is never replaced.
     await setStart(p, "2026-01-02T03:04:05"); saved = { t: 1788873920, wall: null, is_start: false }; await choose("walk.mp3");
     assert.equal(await startOf(p), "2026-01-02T03:04:05"); assert.ok(await p.isVisible("#use-file-time")); assert.deepEqual(p.problems, []);
+  },
+
+  async "FEAT-20261226-05: a phone video is sent as its sound alone, with the same sound and its own notes"(b, base) {
+    const video = fs.readFileSync(path.join(WEB, "../../../dp-core/src/audio/testdata/tone250-video.mov")), sent = [];
+    const p = await open(b, base, { "POST /api/look": (q) => { sent.push(q.postDataBuffer()); return { saved: { t: 1778778120, wall: null, is_start: false }, heard: { duration_s: 4, verdict: "nothing", passes_s: [], why: "Too short." }, error: null }; } });
+    const choose = async (name, buffer, mimeType = "video/quicktime") => { const n = sent.length; await p.setInputFiles("#file", { name, mimeType, buffer }); await p.waitForFunction(() => document.querySelector("#heard strong")); assert.equal(sent.length, n + 1); return sent.at(-1); };
+    await go(p, base, "new"); const got = await choose("IMG_0042.MOV", video);
+    assert.ok(got.length < video.length * 0.6, `${got.length} of ${video.length} bytes`); assert.match(await p.textContent("#file-note"), /of sound from a video of .* The picture isn't sent or kept/); assert.equal(await p.textContent("#file-name"), "IMG_0042.MOV");
+    assert.ok(got.includes("2026-05-14T10:02:00-0700") && got.includes("vide") && got.includes("skip"), "the notes stay, and that it was a video");
+    const same = await p.evaluate(async ([x, y]) => {
+      const read = async (s) => (await new OfflineAudioContext(1, 1, 48000).decodeAudioData(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer)).getChannelData(0), [a, c] = [await read(x), await read(y)];
+      return [a.length, c.length, a.every((v, i) => v === c[i]), Math.max(...a.slice(0, 48000))];
+    }, [video.toString("base64"), got.toString("base64")]);
+    assert.ok(same[0] > 180000 && same[0] === same[1] && same[2] && same[3] > 0.05, `the same sound: ${same}`);
+    // What can't be taken apart safely is sent as it is: a file cut short, one whose index lies, and sound alone.
+    const cut = video.subarray(0, video.length - 2000), lies = Buffer.from(video), at = lies.indexOf("stco", lies.indexOf("soun")); lies.writeUInt32BE(0x7fffffff, at + 4 + 4);
+    for (const [name, file] of [["cut.mov", cut], ["lies.mov", lies]]) { await p.evaluate(() => document.querySelector("#heard").replaceChildren()); assert.ok((await choose(name, file)).equals(file), name); }
+    // Another file chosen while the sound is being taken out wins.
+    await p.setInputFiles("#file", { name: "late.mov", mimeType: "video/quicktime", buffer: video }); await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 }); await sleep(500); assert.equal(await p.textContent("#file-name"), "walk.mp3");
+    // Several at once are treated the same.
+    const before = sent.length; await go(p, base, "several"); await p.setInputFiles("#several-files", { name: "a.mov", mimeType: "video/quicktime", buffer: video }); await p.waitForFunction(() => /Too short/.test(document.querySelector(".several-table").textContent)); assert.ok(sent.at(-1).equals(got) && sent.length === before + 1);
+    assert.deepEqual(p.problems, []);
   },
 
   async "FEAT-20261225-15 a file just chosen is checked for a usable plane, and can be sent whatever the check says"(b, base) {

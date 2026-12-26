@@ -1,6 +1,6 @@
 // Files and folders dropped on the page, and which of them are sound.
 
-const SOUND = /\.(wav|wave|mp3|mp2|flac|ogg|oga|opus|m4a|aac|mp4|mov|webm|caf|aiff?|rf64)$/i;
+const SOUND = /\.(wav|wave|mp3|mp2|flac|ogg|oga|opus|m4a|aac|mp4|mov|m4v|3gp|3g2|webm|mkv|caf|aiff?|rf64)$/i;
 /** Most files read out of a dropped folder, so that a whole disk dropped by mistake ends. */
 export const MOST = 5000;
 

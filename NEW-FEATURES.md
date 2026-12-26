@@ -433,3 +433,17 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   the page warns about the firewall beforehand, shows how far the phone got and what to try. Proof: `phone::tests`, `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on`, and the web
   check "A phone that can't connect gets help". After allowing the app, a recording made on the
   owner's phone (model not known) arrived on their Windows PC.
+- 2026-12-26 18:35 IST (Claude, thread "Build the newly listed features"), FEAT-20261226-04, shareable result card, picked by the owner on the reviewer's list at 18:24 IST: `ACCEPTED`. A screenshot of the page
+  leaves out how sure the answer is, and the map, the picture of the sound and the wording already exist for the report, so it is small. The bugs open on the mirror are being fixed in the thread
+  "Prepare the first beta release", so this doesn't hold them up.
+- 2026-12-26 18:35 IST (Claude, same thread), FEAT-20261226-05, video input, picked by the owner at the same time: `ACCEPTED`. The decoder already opens the containers phones use, so most of the work is
+  picking the sound track, the start time and what the page says. Following a plane in the picture stays out, as the entry says.
+- 2026-12-26 18:50 IST (Claude, same thread), FEAT-20261226-04: `DONE` in the commit that adds this line. "Save a picture" on a result shows the card first, with a warning that it gives the place away. The entry
+  asks for the date and time on every card; a card that can't tell leaves them out, because with the time others could go on searching (the point of BUG-20261226-28). It doesn't name a claimed place either.
+  Drawn with the browser's own canvas from the report's map and sound, so no outside code was added. Proof: the web check with this number, which reads what is written on a found, a can't-tell and a claim-check card.
+- 2026-12-26 19:35 IST (Claude, same thread), FEAT-20261226-05: `DONE` in the commit that adds this line. The decoder already read the sound of MP4, MOV, WebM and MKV videos. New: the page takes the sound track
+  out before sending, so size limits, playback and storage work as for a voice memo, and the start time follows FEAT-20261225-14. An iPhone's own date with its UTC offset comes first. The other date in a video
+  counts only when an iPhone or Android phone made it, because many cameras write local time there; otherwise the start stays unknown. Before, such a video's time was believed. Reuse considered: mediabunny (MPL-2.0)
+  and mp4box.js (BSD) take tracks out as well, but write a new index without the video's own dates, and add hundreds of kilobytes. ffmpeg would have to be shipped. Measured: a made-up flyover as a video, as its sound
+  alone and as cut by the page gave the same spot, score and region. **Not tried on a video from a real phone.** Not covered: AVI, and 3GP with AMR sound. Proof: `a_video_gives_its_time_only_when_its_zone_is_known`,
+  `every_kind_of_recording_keeps_its_length_and_pitch`, and the web check with this number.

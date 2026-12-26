@@ -1,4 +1,4 @@
-//! Recording time from the file itself: the MP4/M4A/MOV `mvhd` creation_time, else a date tag
+//! Recording time from the file itself: the date an iPhone writes into a video, the MP4/M4A/MOV `mvhd` creation_time, else a date tag
 //! (ID3 TDRC, Vorbis DATE, iTunes ©day, RIFF ICRD) that carries a time and a UTC offset. WAV files from field
 //! recorders have it in the comment an AudioMoth writes, or in the `bext` chunk, which has no zone.
 
@@ -11,6 +11,7 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::{MetadataOptions, StandardTagKey, Tag};
 use symphonia::core::probe::Hint;
 
+use crate::audio::children;
 use super::when::{InstantError, fmt_utc, parse_instant};
 
 /// Seconds from 1904-01-01 (QuickTime epoch) to 1970-01-01.
@@ -28,7 +29,15 @@ pub enum FileTime {
 }
 
 pub fn recording_time(path: &Path) -> FileTime {
-    if let Some(t) = mp4_creation_time(path) {
+    let video = Video::of(path).unwrap_or_default();
+    // It stays when a video is sent on or exported, while the other time becomes that of the copy.
+    if let Some(t) = video.apple_date.as_deref().and_then(|d| parse_instant(d).ok()).filter(|t| plausible(*t)) {
+        return FileTime::Found(t, "QuickTime creationdate".into());
+    }
+    // It should be UTC, but many cameras write what their clock shows, hours off. Phones are known to follow the rule.
+    if (!video.picture || video.phone)
+        && let Some(t) = mp4_creation_time(path)
+    {
         return FileTime::Found(t, "MP4 creation_time".into());
     }
     let mut no_zone = None;
@@ -136,6 +145,77 @@ fn tags(path: &Path) -> Vec<Written> {
         .collect()
 }
 
+/// What an MP4 or MOV says about being a video, and about what made it.
+#[derive(Default)]
+struct Video {
+    picture: bool,
+    /// Made by a phone, going by the notes that iPhones and Android add.
+    phone: bool,
+    /// The iPhone's own date, with its UTC offset.
+    apple_date: Option<String>,
+}
+
+impl Video {
+    fn of(path: &Path) -> Option<Self> {
+        let mut f = File::open(path).ok()?;
+        let len = f.metadata().ok()?.len();
+        let (moov, moov_len) = find_box(&mut f, 0, len, b"moov")?;
+        let mut v = Self::default();
+        for (kind, start, end) in children(&mut f, moov, moov + moov_len) {
+            match &kind {
+                // The site sends a video without its picture, and leaves that track's description under the name `skip`.
+                b"trak" | b"skip" => {
+                    let inside = |f: &mut File, (s, n), k| find_box(f, s, s + n, k);
+                    let hdlr = inside(&mut f, (start, end - start), b"mdia").and_then(|b| inside(&mut f, b, b"hdlr"));
+                    let mut head = [0u8; 12];
+                    v.picture |= hdlr.is_some_and(|(at, n)| n >= 12 && f.seek(SeekFrom::Start(at)).and_then(|_| f.read_exact(&mut head)).is_ok() && &head[8..] == b"vide");
+                }
+                b"meta" => v.notes(&mut f, start, end),
+                // Where converters such as ffmpeg put them.
+                b"udta" => {
+                    if let Some((at, n)) = find_box(&mut f, start, end, b"meta") {
+                        v.notes(&mut f, at, at + n);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Some(v)
+    }
+
+    /// Reads `meta`: `keys` lists the names and `ilst` the values, by their number in that list.
+    fn notes(&mut self, f: &mut File, start: u64, end: u64) {
+        // MP4 puts four bytes ahead of the boxes in it, QuickTime doesn't.
+        let Some(((keys, keys_len), start)) = [start, start + 4].into_iter().find_map(|s| Some((find_box(f, s, end, b"keys")?, s))) else { return };
+        let mut read = |at: u64, n: u64| {
+            let mut b = vec![0u8; n.min(1 << 16) as usize];
+            f.seek(SeekFrom::Start(at)).and_then(|_| f.read_exact(&mut b)).ok().map(|()| b)
+        };
+        let Some(all) = read(keys, keys_len) else { return };
+        let (mut rest, mut n) = (all.get(8..).unwrap_or_default(), 0u32);
+        let mut date = None;
+        while let Some(size) = rest.first_chunk::<4>().map(|b| u32::from_be_bytes(*b) as usize).filter(|s| (8..=rest.len()).contains(s)) {
+            n += 1;
+            let name = &rest[8..size];
+            self.phone |= name.starts_with(b"com.apple.quicktime.") || name.starts_with(b"com.android.");
+            if name == b"com.apple.quicktime.creationdate" {
+                date = Some(n);
+            }
+            rest = &rest[size..];
+        }
+        let Some(date) = date else { return };
+        self.apple_date = find_box(f, start, end, b"ilst")
+            .and_then(|(s, n)| find_box(f, s, s + n, &date.to_be_bytes()))
+            .and_then(|(s, n)| find_box(f, s, s + n, b"data"))
+            .filter(|(_, n)| (9..=64).contains(n))
+            .and_then(|(s, n)| {
+                let mut b = vec![0u8; n as usize - 8];
+                f.seek(SeekFrom::Start(s + 8)).and_then(|_| f.read_exact(&mut b)).ok()?;
+                String::from_utf8(b).ok()
+            });
+    }
+}
+
 /// `moov/mvhd` creation time, when set and plausible.
 pub fn mp4_creation_time(path: &Path) -> Option<f64> {
     let mut f = File::open(path).ok()?;
@@ -228,6 +308,44 @@ mod tests {
         assert_eq!(mp4_creation_time(&p), Some(t as f64));
         std::fs::write(&p, &file[..file.len() - 20]).unwrap();
         assert_eq!(mp4_creation_time(&p), None);
+    }
+
+    #[test]
+    fn a_video_gives_its_time_only_when_its_zone_is_known() {
+        let t: u64 = 1_778_778_120;
+        let mut mvhd = vec![0u8; 100];
+        mvhd[4..8].copy_from_slice(&((t + MAC_EPOCH) as u32).to_be_bytes());
+        let track = |name: &[u8; 4], kind: &[u8; 4]| bx(name, &bx(b"mdia", &bx(b"hdlr", &[&[0; 8][..], kind, &[0; 12]].concat())));
+        let notes = |head: &[u8], list: &[(&str, &str)]| {
+            let keys: Vec<u8> = list.iter().flat_map(|(k, _)| bx(b"mdta", k.as_bytes())).collect();
+            let values: Vec<u8> = list.iter().zip(1u32..).flat_map(|((_, v), i)| bx(&i.to_be_bytes(), &bx(b"data", &[&[0, 0, 0, 1, 0, 0, 0, 0][..], v.as_bytes()].concat()))).collect();
+            bx(b"meta", &[head, &bx(b"hdlr", &[0; 24]), &bx(b"keys", &[&[0; 4][..], &(list.len() as u32).to_be_bytes(), &keys].concat()), &bx(b"ilst", &values)].concat())
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("walk.mov");
+        let time = |picture: Vec<u8>, meta: Vec<u8>| {
+            let moov = bx(b"moov", &[bx(b"mvhd", &mvhd), picture, track(b"trak", b"soun"), meta].concat());
+            std::fs::write(&p, [bx(b"ftyp", b"qt  \0\0\0\0"), moov].concat()).unwrap();
+            recording_time(&p)
+        };
+        let made = |what: &str| FileTime::Found(t as f64, what.into());
+        let iphone = [("com.apple.quicktime.make", "Apple"), ("com.apple.quicktime.creationdate", "2026-05-14T10:02:00-0700")];
+        // The date an iPhone wrote wins over the other one, which changes when the video is sent on.
+        for (name, head) in [(b"trak", &[][..]), (b"skip", &[0; 4])] {
+            assert_eq!(time(track(name, b"vide"), notes(head, &iphone)), made("QuickTime creationdate"));
+            assert_eq!(time(track(name, b"vide"), notes(head, &[("com.android.version", "16")])), made("MP4 creation_time"));
+            // A camera or an editor: it may be off by the hours of the time zone, so nothing is made up.
+            assert_eq!(time(track(name, b"vide"), vec![]), FileTime::Unknown);
+            assert_eq!(time(track(name, b"vide"), notes(head, &[("com.apple.quicktime.creationdate", "yesterday")])), made("MP4 creation_time"));
+        }
+        assert_eq!(time(track(b"trak", b"vide"), bx(b"udta", &notes(&[0; 4], &iphone))), made("QuickTime creationdate"));
+        // Without a picture nothing changes.
+        assert_eq!(time(vec![], vec![]), made("MP4 creation_time"));
+        // Lengths that lie end the reading, and nothing else.
+        let mut broken = notes(&[], &iphone);
+        let at = broken.windows(4).position(|w| w == b"mdta").unwrap() - 4;
+        broken[at..at + 4].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert_eq!(time(track(b"trak", b"vide"), broken), FileTime::Unknown);
     }
 
     #[test]

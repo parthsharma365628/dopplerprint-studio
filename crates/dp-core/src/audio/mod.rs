@@ -19,6 +19,7 @@ mod tests;
 pub use decode::{AudioInfo, decode_band, probe};
 pub use frontend::FrontEnd;
 pub use hum::{HumParams, HumReport, analyse_hum};
+pub(crate) use priming::children;
 pub use refine::IfRefiner;
 pub use spectrogram::{
     LogSpectrogram, SpecParams, combine_max, log_power_spectrogram, log_spectrogram, log_spectrogram_multi,
