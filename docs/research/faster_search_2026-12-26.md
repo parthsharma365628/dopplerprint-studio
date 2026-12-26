@@ -29,13 +29,27 @@ searches, so each row holds for both versions:
 - The published 29, 5 and 6 were measured with real wind as well ([note](logged_paths_2026-12-25.md)). That version (`430fde0`) also gives 27, 7 and 6 on
   the inputs of the first row, with the same place and status on every clip, so nothing was lost since.
 - Two made-up sounds on real flights, with one plane and with three, also gave the same place, aircraft, region and chance check in 6 of 6 searches.
-- These runs were made before the last change to how work is shared with a card.
+- These runs were made before the last change to how work is shared with a card, which doesn't touch searches on a processor. The timed runs below include it.
 - The clips were used to tune the engine before, and some of the limits of the rough look were chosen on a few of them. It could still pass over the right cell on
   other recordings.
 
 ## Time on a processor
 
-Being measured on a quiet machine.
+Every fifth of the 40 clips, one search at a time on 4 cores with nothing else running, right time, still air. Seconds for the whole search, old and new:
+
+| Clip | Tight, old | new | Rough, old | new |
+|---|---|---|---|---|
+| N1387U_R44 | 30 | 18 | 126 | 54 |
+| N310MG_R23 | 108 | 24 | 486 | 54 |
+| N4040_R12 | 42 | 21 | 164 | 26 |
+| N413AK_R05 | 60 | 24 | 118 | 23 |
+| N456CS_R38 | 12 | 9 | 39 | 18 |
+| N500MG_R17 | 40 | 15 | 106 | 18 |
+| N662EZ_R48 | 37 | 15 | 55 | 17 |
+| N958JX_R50 (no usable plane) | 0.3 | 0.3 | 0.3 | 0.3 |
+| **All** | **329** | **128** | **1093** | **210** |
+
+2.6 times as fast for tight searches and 5.2 times for rough ones, from 1.3 to 9 times on single clips. The same place and status in all 16, here with the final version.
 
 ## On an NVIDIA graphics card
 
