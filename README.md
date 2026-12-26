@@ -119,7 +119,7 @@ time you start it. If it isn't, move `data` into the new folder yourself.
 
 ### On a Mac
 
-The app runs on Apple silicon and Intel, on macOS 13 or newer, and is tested on 15 and 26. It isn't registered with Apple, so macOS stops it the first time:
+The app runs on Apple silicon and Intel, on macOS 13 or newer, and is tested on macOS 15. It isn't registered with Apple, so macOS stops it the first time:
 
 1. Move **DopplerPin** to your Applications folder and open it. macOS says Apple could not verify it. Click **Done**,
    not **Move to Trash**.
