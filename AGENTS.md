@@ -85,6 +85,8 @@ Engine work owns `crates/dp-core/src/app/{decoy,nationwide,report,run,text}.rs` 
 Web work owns `crates/dp-serve`, `crates/dp-cli/src/cmd/serve_backend.rs`, `crates/dp-core/src/output`,
 `crates/dp-core/src/app/results.rs` and `assets/viewer.html`. Agree on changes to `result.json` first.
 
+To run everything on a fresh Linux machine, see [TESTING.md](TESTING.md).
+
 ## Read first: BUGS.md and NEW-FEATURES.md
 
 At the start of every session, any agent (especially Claude) must read
