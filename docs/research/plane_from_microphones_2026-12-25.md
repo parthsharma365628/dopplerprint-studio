@@ -2,7 +2,7 @@
 
 FEAT-20261225-07, Phase 0. The question: can two or three recordings of one flyover, from known places with matching
 clocks, give the aircraft's track and height **without any flight data**? This was tried on made-up passes only. No real
-recording was used, and nothing in the app uses it.
+recording was used. Since 26 December the app's "Find a plane" page uses it, marked as not thoroughly tested ([below](#in-the-app-26-december-2026)).
 
 ## Answer
 
@@ -172,6 +172,68 @@ within 2 m, all within 19 m, heights within 12 m. Three were refused: two whose 
 With seed 3, before the fixes, 39 of 40 were placed, all within 21 m. This is the easy case:
 still air, exact places and clocks, a loud aircraft and a steady engine.
 
+## In the app, 26 December 2026
+
+"Find a plane" (`crates/dp-core/src/app/plane.rs`) takes two or three recordings with their places, traces the notes and calls
+the same solver. The solver's thresholds are unchanged. New is how the recordings are lined up:
+
+- **By a clap** made with the phones side by side: the loudest short sound within 1.5 s of the time given for it. This counts as checked clocks, so two
+  recordings are enough.
+- **By start times**: the solver is told to expect clocks 0.5 s off (standard deviation). Two recordings are refused, because nothing in them would show a wrong clock.
+
+Simulated passes, seed 21, 100 per row, without arrival times, columns as above. "0.5 s off" is how far the clocks really were off (standard deviation).
+
+| Mics | Condition | One answer | Several | Too wide | Misfit | Wrong | Place m (50/90 %) | Height m (50/90 %) | Height given | Speed m/s (50/90 %) | Heading ° (50/90 %) | Truth in 90 % place / height |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3 | clap: ordinary | 100 % | 0 % | 0 % | 0 % | 0 % | 9.1 / 25 | 3.6 / 17 | 79 % | 0.2 / 0.5 | 0.1 / 0.4 | 100 % / 100 % |
+| 3 | clap: places 15 m off | 100 % | 0 % | 0 % | 0 % | 0 % | 26 / 58 | 11 / 52 | 80 % | 0.3 / 0.8 | 0.6 / 1.9 | 84 % / 86 % |
+| 3 | clap: control: turn 1°/s | 0 % | 0 % | 0 % | 100 % | 0 % | – / – | – / – | – | – / – | – / – | – / – |
+| 3 | clap: control: clocks 2–20 s off | 1 % | 0 % | 0 % | 99 % | 1 % | 827 / 827 | 101 / 101 | 100 % | 1.1 / 1.1 | 56 / 56 | 0 % / 0 % |
+| 3 | clap: control: one microphone hears another aircraft | 0 % | 0 % | 0 % | 100 % | 0 % | – / – | – / – | – | – / – | – / – | – / – |
+| 3 | clap: control: two aircraft, each microphone follows the nearer | 16 % | 0 % | 0 % | 84 % | 0 % | 125 / 2115 | 232 / 1372 | 88 % | 14 / 29 | 37 / 175 | 44 % / 44 % |
+| 2 | clap: ordinary | 0 % | 87 % | 13 % | 0 % | 0 % | 13 / 40 | 6.7 / 26 | 71 % | 0.3 / 0.7 | 0.3 / 0.9 | 99 % / 98 % |
+| 2 | clap: places 15 m off | 0 % | 80 % | 20 % | 0 % | 0 % | 28 / 66 | 14 / 34 | 71 % | 0.3 / 0.7 | 0.7 / 2.2 | 94 % / 95 % |
+| 2 | clap: control: turn 1°/s | 0 % | 0 % | 0 % | 100 % | 0 % | – / – | – / – | – | – / – | – / – | – / – |
+| 2 | clap: control: clocks 2–20 s off | 0 % | 28 % | 0 % | 72 % | 12 % | 361 / 988 | 206 / 612 | 79 % | 0.4 / 0.8 | 40 / 171 | 11 % / 32 % |
+| 2 | clap: control: one microphone hears another aircraft | 0 % | 0 % | 0 % | 100 % | 0 % | – / – | – / – | – | – / – | – / – | – / – |
+| 2 | clap: control: two aircraft, each microphone follows the nearer | 0 % | 15 % | 5 % | 80 % | 0 % | 557 / 1772 | 327 / 874 | 73 % | 3.1 / 40 | 18 / 67 | 33 % / 40 % |
+| 3 | start times, 0.3 s off: ordinary | 100 % | 0 % | 0 % | 0 % | 0 % | 13 / 26 | 4.7 / 17 | 87 % | 0.3 / 0.7 | 0.5 / 1.3 | 100 % / 100 % |
+| 3 | start times, 0.3 s off: places 15 m off | 100 % | 0 % | 0 % | 0 % | 0 % | 24 / 59 | 11 / 34 | 79 % | 0.3 / 0.7 | 0.6 / 2.3 | 82 % / 90 % |
+| 3 | start times, 0.3 s off: control: turn 1°/s | 0 % | 0 % | 0 % | 100 % | 0 % | – / – | – / – | – | – / – | – / – | – / – |
+| 3 | start times, 0.3 s off: control: clocks 2–20 s off | 0 % | 0 % | 0 % | 100 % | 0 % | – / – | – / – | – | – / – | – / – | – / – |
+| 3 | start times, 0.3 s off: control: one microphone hears another aircraft | 0 % | 0 % | 0 % | 100 % | 0 % | – / – | – / – | – | – / – | – / – | – / – |
+| 3 | start times, 0.3 s off: control: two aircraft, each microphone follows the nearer | 15 % | 0 % | 0 % | 85 % | 0 % | 23 / 1961 | 9.5 / 793 | 93 % | 0.5 / 21 | 0.5 / 34 | 67 % / 67 % |
+| 3 | start times, 0.5 s off: ordinary | 100 % | 0 % | 0 % | 0 % | 0 % | 15 / 35 | 6.2 / 19 | 83 % | 0.3 / 0.9 | 0.5 / 2.1 | 99 % / 99 % |
+| 3 | start times, 0.5 s off: places 15 m off | 100 % | 0 % | 0 % | 0 % | 0 % | 37 / 89 | 15 / 80 | 71 % | 0.3 / 0.8 | 0.9 / 2.2 | 78 % / 87 % |
+| 3 | start times, 0.5 s off: control: turn 1°/s | 0 % | 0 % | 0 % | 100 % | 0 % | – / – | – / – | – | – / – | – / – | – / – |
+| 3 | start times, 0.5 s off: control: clocks 2–20 s off | 1 % | 0 % | 0 % | 99 % | 0 % | 330 / 330 | 11 / 11 | 100 % | 1.1 / 1.1 | 79 / 79 | 0 % / 100 % |
+| 3 | start times, 0.5 s off: control: one microphone hears another aircraft | 0 % | 0 % | 0 % | 100 % | 0 % | – / – | – / – | – | – / – | – / – | – / – |
+| 3 | start times, 0.5 s off: control: two aircraft, each microphone follows the nearer | 16 % | 0 % | 0 % | 84 % | 0 % | 19 / 1451 | 9.7 / 365 | 88 % | 0.5 / 23 | 1.1 / 98 | 62 % / 69 % |
+| 3 | start times, 1 s off: ordinary | 99 % | 0 % | 0 % | 1 % | 0 % | 22 / 54 | 9.1 / 22 | 79 % | 0.4 / 1.0 | 0.8 / 2.5 | 93 % / 98 % |
+| 3 | start times, 1 s off: places 15 m off | 98 % | 0 % | 0 % | 2 % | 0 % | 28 / 69 | 16 / 52 | 78 % | 0.4 / 1.0 | 1.2 / 2.9 | 85 % / 90 % |
+| 3 | start times, 1 s off: control: turn 1°/s | 0 % | 0 % | 0 % | 100 % | 0 % | – / – | – / – | – | – / – | – / – | – / – |
+| 3 | start times, 1 s off: control: clocks 2–20 s off | 0 % | 1 % | 0 % | 99 % | 0 % | 129 / 129 | 64 / 64 | 100 % | 2.0 / 2.0 | 14 / 14 | 0 % / 0 % |
+| 3 | start times, 1 s off: control: one microphone hears another aircraft | 1 % | 0 % | 0 % | 99 % | 0 % | 201 / 201 | 129 / 129 | 100 % | 1.3 / 1.3 | 29 / 29 | 0 % / 0 % |
+| 3 | start times, 1 s off: control: two aircraft, each microphone follows the nearer | 12 % | 0 % | 0 % | 88 % | 0 % | 30 / 1043 | 14 / 1047 | 100 % | 0.5 / 35 | 1.6 / 46 | 58 % / 58 % |
+
+- By a clap, three microphones do as well as in the big table. Two give the plane and its mirror image.
+- By start times, half of the places are within 15 m with clocks 0.5 s off and within 22 m at 1 s, against 9 m by a clap.
+- **Two microphones and a wrong clap** is the weakest case: 28 % still got an answer and 12 % of all passes were plainly wrong. The page
+  shows which moment it took for the clap in each recording and says that the result is wrong if that wasn't it.
+- Places that are 15 m off make the 90 % region too small (it held the truth in 78–95 %). The page asks for exact places.
+
+Rendered sound through the whole chain (clap finder, note tracker, solver), still air, noise and exact places:
+
+| Lined up by | Mics | Passes | Placed | Can't tell | Place, worst | Truth in 90 % reach | Seeds |
+|---|---|---|---|---|---|---|---|
+| clap | 3 | 10 | 10 | 0 | 11 m | 10 of 10 | 31 |
+| clap | 2 | 10 | 7, each with its mirror image | 3 | 10 m, on the right side | 7 of 7 | 32 |
+| start times 0.5 s off | 3 | 8 | 8 | 0 | 49 m | 8 of 8 | 33 |
+
+The clap was found in all 50 recordings. The rendered clap is a clean one: a soft or echoing clap may be missed, and then the page asks for another way.
+
+Still not tried: **any real recording**, a real clap on real phones, and phones whose clocks run at different speeds.
+
 ## Not known
 
 - Anything about real recordings: phone clocks, wind gusts, engines that change power, towns between the microphones.
@@ -192,6 +254,7 @@ repository's own curve fit. Related papers, found but not read in full:
 ```bash
 cargo run --release -p dp-core --example plane_from_mics -- 250 11         # the big table, about 15 minutes on 4 cores
 cargo run --release -p dp-core --example plane_from_mics -- 1000 12 height # when the height can be told
-cargo run --release -p dp-core --example plane_from_mics_audio -- 40 13    # through the note tracker
+cargo run --release -p dp-core --example plane_from_mics_audio -- 12 1 clap 3   # sound through the app's whole chain
+cargo run --release -p dp-core --example plane_from_mics -- 100 21 page   # the app's two ways of lining up
 cargo test --release -p dp-core --test plane_from_mics
 ```

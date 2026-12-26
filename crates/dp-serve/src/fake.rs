@@ -33,6 +33,12 @@ impl LocateBackend for FakeBackend {
         Ok(serde_json::json!({ "duration_s": 120.0, "verdict": "usable", "passes_s": [41.0, 97.5], "why": null }))
     }
 
+    fn plane(&self, mics: &[PlaneMic], clocks: &str) -> anyhow::Result<serde_json::Value> {
+        anyhow::ensure!(clocks == "clap", "The fake backend knows only claps.");
+        let sizes = mics.iter().map(|m| Ok(std::fs::metadata(&m.audio)?.len())).collect::<anyhow::Result<Vec<_>>>()?;
+        Ok(serde_json::json!({ "status": "unknown", "message": "The fake backend found no plane.", "flights": [], "sizes": sizes }))
+    }
+
     fn estimate(&self, req: &LocateRequest) -> anyhow::Result<serde_json::Value> {
         let days = req.options.days.unwrap_or(1);
         Ok(serde_json::json!({ "days": days, "windows": days, "checkable": true, "download_gb": 0.4 * f64::from(days), "disk_gb": 0.1 * f64::from(days),

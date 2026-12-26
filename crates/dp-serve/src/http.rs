@@ -11,6 +11,7 @@
 //! - `GET  /api/jobs/{id}/files/{html|geojson|json|gpkg|spectrogram}`
 //! - `GET  /api/jobs/{id}/files/possible-{rank}.{json|geojson}` → the values and map of one possible match
 //! - `POST /api/look` raw audio body, `X-Filename`, `X-Page` (a page's newer look replaces its older one) → what can be told before a search; nothing is kept
+//! - `POST /api/plane` two or three recordings one after another as the body, `X-Plane: <percent-encoded {clocks, recordings: [{name, lat, lon, at_s, bytes}]}>`, `X-Page` → the path of the aircraft heard in all of them; nothing is kept
 //! - `POST /api/estimate` JobForm JSON → what that search would download and how long it might take
 //! - `POST /api/jobs/{id}/trace` `{settings}` → how passes are found, step by step, under those settings
 //! - `POST /api/jobs/{id}/fit` `{settings, points, snap}` → the pass a hand-drawn curve gives
@@ -20,7 +21,7 @@
 use crate::phone;
 use crate::jobs::{Job, JobForm, Queue, State, Store, now, request};
 use crate::assets;
-use crate::backend::LocateBackend;
+use crate::backend::{LocateBackend, PlaneMic};
 use crate::upload::{UploadError, display_name, percent_decode, save_audio};
 use serde_json::{Value, json};
 use std::io::Read;
@@ -178,6 +179,7 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
         (Method::Get, ["api", "jobs"]) => ok(library(ctx, before(req.url()).as_deref())),
         (Method::Post, ["api", "jobs"]) => create(ctx, req),
         (Method::Post, ["api", "look"]) => look(ctx, req),
+        (Method::Post, ["api", "plane"]) => plane(ctx, req),
         (Method::Post, ["api", "logs"]) => flight_log(ctx, req),
         (Method::Post, ["api", "overhead"]) => overhead(ctx, req),
         (Method::Post, ["api", "estimate"]) => estimate(ctx, req),
@@ -269,6 +271,65 @@ fn look(ctx: &Ctx, req: &mut Request) -> Resp {
             let (heard, wrong) = heard.map_or_else(|e| (Value::Null, json!(format!("{e:#}"))), |v| (v, Value::Null));
             ok(json!({ "saved": saved, "heard": heard, "error": wrong }))
         }
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    resp
+}
+
+/// What `X-Plane` says.
+#[derive(serde::Deserialize)]
+struct PlaneForm {
+    clocks: String,
+    recordings: Vec<PlaneMic>,
+}
+
+/// The path of an aircraft heard at two or three places. The recordings come as one body, so that nothing has to be kept
+/// between requests. `X-Plane` is required, which forces a preflight like `X-Locate` does.
+fn plane(ctx: &Ctx, req: &mut Request) -> Resp {
+    let Some(mut form) = header(req, "X-Plane").and_then(|s| serde_json::from_str::<PlaneForm>(&percent_decode(&s)).ok()) else {
+        return error(400, "Missing request details.");
+    };
+    if !(2..=3).contains(&form.recordings.len()) {
+        return error(400, "Add two or three recordings.");
+    }
+    if form.recordings.iter().any(|m| m.bytes > ctx.max_upload) {
+        return too_large(ctx);
+    }
+    if req.body_length().map(|n| n as u64) != Some(form.recordings.iter().map(|m| m.bytes).sum()) {
+        return error(400, "The recordings didn't arrive whole.");
+    }
+    let Some(turn) = ctx.looks.begin(header(req, "X-Page").unwrap_or_default()) else {
+        return error(503, "Other recordings are being checked. Try again in a moment.");
+    };
+    let dir = match ctx.store.reserve_look() {
+        Ok(d) => d,
+        Err(e) => return error(500, &format!("{e:#}")),
+    };
+    let mut body = Body(req.as_reader(), &turn);
+    let mut wrong = None;
+    for (i, m) in form.recordings.iter_mut().enumerate() {
+        m.name = display_name(&m.name);
+        let own = dir.join(i.to_string());
+        let saved = std::fs::create_dir_all(&own).map_err(UploadError::from).and_then(|()| save_audio(&mut (&mut body).take(m.bytes), ctx.max_upload, &own));
+        match saved {
+            Ok((name, n)) if n == m.bytes => m.audio = own.join(name),
+            Ok(_) => wrong = Some(error(400, "The recordings didn't arrive whole.")),
+            Err(e) => wrong = Some(refused(ctx, e)),
+        }
+        if wrong.is_some() {
+            break;
+        }
+    }
+    let one = if wrong.is_none() { turn.listen() } else { None };
+    let resp = match (wrong, one) {
+        _ if turn.replaced() => error(409, REPLACED),
+        (Some(r), _) => r,
+        (None, None) => error(409, REPLACED),
+        (None, Some(_one)) => match catch_unwind(AssertUnwindSafe(|| ctx.backend.plane(&form.recordings, &form.clocks))) {
+            Ok(Ok(v)) => ok(v),
+            Ok(Err(e)) => error(422, &format!("{e:#}")),
+            Err(_) => error(500, "Working out the plane's path failed unexpectedly."),
+        },
     };
     let _ = std::fs::remove_dir_all(&dir);
     resp
