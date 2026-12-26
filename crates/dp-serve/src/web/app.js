@@ -13,8 +13,9 @@ import { TraceView } from "./trace.js";
 import { Hud } from "./hud.js";
 import { Profile } from "./profile.js";
 import { library, spotOf } from "./library.js";
+import { offer } from "./report.js";
 import { partners } from "./together.js";
-import { still as picture, film, canFilm } from "./picture.js";
+import { still as picture, film, canFilm, credits } from "./picture.js";
 import { comparison } from "./compare.js";
 import { cut } from "./trim.js";
 import { spots } from "./record.js";
@@ -135,8 +136,10 @@ async function show(data) {
   if (at) map.pin(maybe ? "guess" : "best", maybe ? "guess" : "best", at, maybe ? { label: "Possible, not confirmed" } : undefined);
   $("legend").hidden = !at;
   frame();
-  let spec = null;
-  try { spec = data.spec || (data.spectrogram ? await fromEngine(data.spectrogram) : data.blob && data.blob.size <= DECODE_MAX ? await fromFile(data.blob) : null); } catch (e) { console.warn("spectrogram:", e); }
+  cur.sound = (async () => {
+    try { return data.spec || (data.spectrogram ? await fromEngine(data.spectrogram) : data.blob && data.blob.size <= DECODE_MAX ? await fromFile(data.blob) : null); } catch (e) { console.warn("spectrogram:", e); return null; }
+  })();
+  const spec = await cur.sound;
   if (cur?.id !== data.id) return;
   const dur = r?.duration_s || spec?.t1 || 0;
   timeline.load({ spec, events, duration: dur });
@@ -219,11 +222,21 @@ function considered(open) {
   if (cur.geojson) { if (open) { heat(); map.put("region", regions()); } else { map.put("heat", []); map.put("region", []); } $("legend").hidden = !open; }
 }
 
+/** Offers the result on show as one page. The map is drawn from the answer alone, not from what the map on show has on it. */
+function report(c) {
+  if (filming) { toast("Stop the film first"); return; }
+  const feats = c.geojson?.features || [], at = answer(c.result), modes = (c.result.posterior?.modes || []).filter((m) => m.probability > 0.03), pts = at ? [at, ...modes.map((m) => [m.lon, m.lat])] : [];
+  if (at) for (const f of c.flights) for (let t = 0; t <= c.result.duration_s; t += 5) { const p = f.at(c.start + t); if (p) pts.push([p[0], p[1]]); }
+  if (at) for (const f of regions()) pts.push(...(f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates).flat(2));
+  const data = { heat: { type: "FeatureCollection", features: heatCells({ features: feats }, 25, -1) }, region: { type: "FeatureCollection", features: regions() }, tracks: map.data.tracks, area: map.data.area };
+  offer(c, { spec: c.sound, map: at && ((size, draw) => map.still(pts, data, size, draw)), credit: credits(map, true) });
+}
+
 const panel = (...kids) => { $("panel").replaceChildren(...kids.flat(Infinity).filter(Boolean)); $("panel").scrollTop = 0; };
 const actions = (job) => ({
   seek: (t) => { player.loop = false; player.setSilent(false); player.seek(t - 6); player.play(); },
   go: (p) => map.map.easeTo({ center: p, zoom: Math.max(14, map.map.getZoom()) }),
-  considered,
+  considered, report,
   again: () => { location.hash = `again-${job.id}`; },
   engine: (name) => { swap = name; location.hash = `again-${job.id}`; },
   compare: () => comparison({ at: cur.mic, rings: regions().flatMap((f) => (f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates)) }, (other, name) => {
@@ -277,7 +290,7 @@ async function example(id, mine, lead) {
   const data = await sampleData(id);
   if (mine !== route) return;
   const ready = show(data);
-  repaint = () => panel(lead?.(), resultPanel(cur, actions()), !lead && h("section", {}, h("h2", {}, "About this sample"), madeOf(), h("p", {}, h("a", { href: "#samples" }, "See the other samples")))); repaint();
+  repaint = () => panel(lead?.(), resultPanel(cur, { ...actions(), report }), !lead && h("section", {}, h("h2", {}, "About this sample"), madeOf(), h("p", {}, h("a", { href: "#samples" }, "See the other samples")))); repaint();
   await ready;
 }
 

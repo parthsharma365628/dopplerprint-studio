@@ -406,3 +406,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   with the clock 15 to 80 s off: 3 right and 18 wrong, from 1 and 18, so **most clock errors can't be recovered**. Right times: unchanged. Wrong
   hours: 2 false answers in 40, from 3. No open source version was found. Proof: `app::clock::tests`, `a_wrong_clock_is_found_from_a_turning_flight`, the web check
   "FEAT-20261226-01" and `docs/research/clock_error_2026-12-26.md`.
+- 2026-12-26 03:10 IST (Claude, report thread), new entry FEAT-20261226-S3, part of the owner's request for new features: `ACCEPTED` and `DONE` in the commit that adds
+  this line. "Save a report" on a result makes one HTML page that opens and prints without the app. Reuse considered: jsPDF and html2canvas (both MIT) would add
+  hundreds of kilobytes and turn text into pictures, and every browser already prints a page to PDF, so no outside code was added. The old link
+  "Standalone report" is now called "Interactive map page", because it needs the internet for its map. Proof: the web check "Report: one page". Printed only by Chromium.
