@@ -25,6 +25,15 @@ so a wrong guess shows up as a large clock offset. A loose start also takes long
 plane, 42 s at ±1 min, 2.5 min at ±10 min and 4.6 min at ±1 h. The search says how long is left, and warns when it
 expects to need more than 5 minutes. In the browser app it can be stopped.
 
+<a id="clock"></a>**A wrong clock.** With `--near` and a start given to better than ±2 min, the search also looks 2 minutes to either side of it.
+
+- If only a start outside what you gave fits, that one is used, the chance check becomes as wide, and the result says that the clock was
+  probably wrong (`clock_check.corrected`).
+- If other starts fit as well, the answer stays and the result says how far the spot is out if the clock was 30 s off. This is the usual
+  case: one plane flying straight past fits any start, with the spot moved along its path. **A start said to be good to 10 s that
+  isn't often gives a wrong place**: 18 of 40 phone clips with a clock 15 to 80 s off, 16 of them marked low confidence. When unsure, leave the 2 minutes.
+- Two passes, or a plane that turns, can fix the start. Method and numbers: docs/research/clock_error_2026-12-26.md.
+
 Without `--start`, the file's own timestamp is used: MP4/M4A/MOV `creation_time`, or a date tag that has a
 time and a UTC offset. Devices stamp either the start or the end of a recording, so the window then spans
 both. An AudioMoth's own comment is used too, and is taken as the start. A tag without a time zone, or the

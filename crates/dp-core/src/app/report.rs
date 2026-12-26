@@ -110,6 +110,9 @@ pub struct Report {
     pub alternatives: Vec<Alternative>,
     pub aircraft: Vec<Matched>,
     pub clock: Option<Clock>,
+    /// What the sound says about the start time that was given; `None` when that was not looked at.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clock_check: Option<super::clock::ClockCheck>,
     pub start: Option<StartPrior>,
     pub area: Option<Area>,
     pub terrain: String,
@@ -164,6 +167,7 @@ impl Report {
             alternatives: Vec::new(),
             aircraft: Vec::new(),
             clock: None,
+            clock_check: None,
             start: None,
             area: None,
             terrain: String::new(),

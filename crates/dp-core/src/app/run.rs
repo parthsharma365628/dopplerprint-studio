@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail, ensure};
 
 use super::cache::Cache;
 use super::claim;
+use super::clock;
 use super::days::Plan;
 use super::decoy::{self, Outcome, Verdict};
 use super::fetch::FetchOptions;
@@ -15,7 +16,7 @@ use super::many::{self, Fleet};
 use super::possible::{self, Possible};
 use super::engine::Engine;
 use super::flown::{TURNED_DEG, flown};
-use super::inputs::{around, claimed, given_start, registrations, resolve_area, start_prior, terrain};
+use super::inputs::{Given, around, claimed, given_start, registrations, resolve_area, start_prior, terrain};
 use super::nationwide;
 use super::place::Area;
 use super::posterior;
@@ -146,7 +147,12 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
 
     let fo = FetchOptions { offline: req.offline, yes: req.yes, keep_raw: req.keep_raw, max_cache_gb: req.max_cache_gb };
     let reach = near.as_ref().map(|a| flights::bbox(a, TRACK_REACH_M));
-    let (flights, skipped) = many::gather(&cache, req, reach, &mut plan, &fo, ui)?;
+    // Someone who gives a start to a few seconds may still have a clock that is a minute out, so look a little wider too.
+    let mut looser = match given {
+        Given::User(_) if near.is_some() && req.engine == Engine::Standard && !plan.many() => clock::looser(&prior).map(|w| self::plan(req, &w, rep.duration_s)).transpose()?,
+        _ => None,
+    };
+    let (flights, skipped) = many::gather(&cache, req, reach, looser.as_mut().unwrap_or(&mut plan), &fo, ui)?;
     rep.flights = flights.info();
     let many = plan.many() || !skipped.is_empty();
     rep.days = (many || req.days > 1).then(|| super::days::Days { skipped, ..plan.report() });
@@ -176,7 +182,8 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         flew.iter_mut().zip(merge(&mut tracks, &logs, w)).for_each(|(all, now)| *all |= now);
         Ok(tracks)
     };
-    let tracks = plan.windows.iter().map(|w| load(plan.load(w))).collect::<Result<Vec<_>>>()?;
+    let loaded = looser.as_ref().unwrap_or(&plan);
+    let tracks = loaded.windows.iter().map(|w| load(loaded.load(w))).collect::<Result<Vec<_>>>()?;
     for ((l, name), _) in logs.iter().zip(&mut rep.flight_logs).zip(&flew).filter(|(_, flew)| !**flew) {
         ui.info(&format!("{}: no positions around the time of the recording; check that its times are in UTC", l.name));
         name.push_str(" (not used: no positions at that time)");
@@ -228,7 +235,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             }
         }
     };
-    let shifts = plan.shifts(&|w| flights.covers(w), decoy::REGIONAL_SHIFTS);
+    let mut shifts = plan.shifts(&|w| flights.covers(w), decoy::REGIONAL_SHIFTS);
     let checks = if shifts.is_empty() && many { 0 } else { decoy::REGIONAL };
     let mut watch: Option<Watch<'_>> = None;
     let (mut hits, mut abstained): (Vec<Hit>, bool) = (Vec::new(), false);
@@ -263,12 +270,43 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         let mut keep = possible::keep(&hits.iter().map(Hit::best).collect::<Vec<_>>(), KEPT).into_iter();
         hits.retain(|_| keep.next().unwrap_or(false));
     }
+    let mut other_starts: Option<Hit> = None;
+    if let Some(wide) = looser {
+        ui.step("clock", 0.68, "Checking the start time against the sound...");
+        let mut again = |w: &StartPrior| -> Result<Hit> {
+            let (params, air) = params(w);
+            let (res, used) = search(&tracks[0], &params, &mut Watch::new(ui, "clock", "Checking the start time", (0.68, 0.7), 1))?;
+            rep.cells_scored += res.cells_scored;
+            rep.timing += res.timing;
+            Ok(Hit { window: 0, res, used, params, air })
+        };
+        let hit = again(&wide.windows[0])?;
+        let mut off = !hit.res.abstains() && clock::suspect(&hit.res.ranked, &prior);
+        if off {
+            let within = if prior.hi - prior.lo < 2.0 * clock::COMPARABLE_S { Some(again(&clock::around(&prior, clock::COMPARABLE_S))?) } else { None };
+            let within = within.as_ref().or(hits.first()).and_then(|h| h.res.ranked.first());
+            off = clock::wrong(&hit.res.ranked, within.map(|c| c.score));
+        }
+        if off {
+            // From here on this is a search of the looser window, so the chance check is as wide as well.
+            plan = wide;
+            shifts = plan.shifts(&|w| flights.covers(w), decoy::REGIONAL_SHIFTS);
+            rep.clock_check = clock::describe(&hit.res.ranked, hit.best(), &prior, true);
+            hits = vec![hit];
+        } else if !hit.res.abstains() && !hit.res.ranked.is_empty() {
+            other_starts = Some(hit);
+        }
+    }
+    let loosen = match &other_starts {
+        Some(_) if hits.is_empty() => format!(" A flight does fit if the recording started up to {:.0} minutes earlier or later, so the clock may have been off: allow more give or take.", clock::REACH_S / 60.0),
+        _ => String::new(),
+    };
     if hits.is_empty() && abstained {
-        return stop(rep, Code::UnknownAircraft, "no logged flight explains the passes heard better than an unknown aircraft would; no location is reported.");
+        return stop(rep, Code::UnknownAircraft, &format!("no logged flight explains the passes heard better than an unknown aircraft would; no location is reported.{loosen}"));
     }
     let Some(hit) = hits.first() else {
         let msg = format!(
-            "none of the {} passes heard matches a logged flight within {:.0} km of {} for a start between {} and {}; check --start (and its UTC offset) and --near.",
+            "none of the {} passes heard matches a logged flight within {:.0} km of {} for a start between {} and {}; check --start (and its UTC offset) and --near.{loosen}",
             rep.events_found,
             area.radius_km,
             area.label,
@@ -281,6 +319,9 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     rep.events_used = used.len();
 
     rep.location = Some(location(best));
+    if rep.clock_check.is_none() && matches!(given, Given::User(_)) && !nationwide && !many && req.engine == Engine::Standard {
+        rep.clock_check = clock::describe(&other_starts.as_ref().unwrap_or(hit).res.ranked, best, &prior, false);
+    }
     let flown_of = |hit: &Hit, c: &Candidate| -> Vec<Option<super::flown::Flown>> {
         let obs = search::pipeline::cell_observer(c.cell, dem.as_ref(), &hit.params).2;
         let each = hit.used.iter().zip(&c.track_ids).map(|(e, id)| {

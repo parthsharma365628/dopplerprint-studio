@@ -393,3 +393,9 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   first and lost tones, so none is used. On 240 noisy mixes not used for tuning: 171 right tones instead of 157, 41 wrong instead of 39. On the 24 mixes it changes that
   could be searched: 10 answers within 1 km instead of 5, 5 over 1 km instead of 1; with a wrong start time 4 answers instead of 3 (`docs/research/noise_2026-12-26.md`).
   Proof: `a_second_listen_only_when_nothing_was_heard`, `levelling_across_pitch_removes_noise_that_raises_only_some_pitches` and the web check "FEAT-20261226-N1".
+- 2026-12-26 03:05 IST (Claude, thread "Find a recording's clock error"), new entry FEAT-20261226-01, from the owner's request for new features:
+  `ACCEPTED` and `DONE` in the commits that name it. Notices that the start time given is wrong when only another start within 2 minutes fits, and
+  otherwise says how far the spot moves if the clock was 30 s off. Outdoor sites: 7 right and 1 wrong, from 5 and 3 (used for tuning). Phone clips
+  with the clock 15 to 80 s off: 3 right and 18 wrong, from 1 and 18, so **most clock errors can't be recovered**. Right times: unchanged. Wrong
+  hours: 2 false answers in 40, from 3. No open source version was found. Proof: `app::clock::tests`, `a_wrong_clock_is_found_from_a_turning_flight`, the web check
+  "FEAT-20261226-01" and `docs/research/clock_error_2026-12-26.md`.
