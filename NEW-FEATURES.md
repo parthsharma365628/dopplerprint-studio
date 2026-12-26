@@ -428,3 +428,8 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   card when there is one, and Settings chooses where light and heavy work run. On a laptop RTX 3050 the answers were the same in 80 runs, and whole searches 2 to 2.8 times as fast as on its
   processor where there is heavy work ([measurements and limits](docs/research/faster_search_2026-12-26.md)). Proof: the web checks with these numbers,
   `batches_go_where_they_were_sent`, `every_choice_reads_back`, `a_tighter_limit_only_leaves_out_what_costs_more`.
+- 2026-12-26 17:00 IST (Claude, same spot thread), FEAT-20261226-S2: the owner's first try on a real phone could not connect to a Windows PC. Cause: the
+  Windows firewall's question had been declined, and Windows doesn't ask twice. Two weak spots found meanwhile: the address was the system's way out, which a VPN takes over, and the page said little. Now the Wi-Fi comes first, another connection can be chosen, and
+  the page warns about the firewall beforehand, shows how far the phone got and what to try. Proof: `phone::tests`, `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on`, and the web
+  check "A phone that can't connect gets help". After allowing the app, a recording made on the
+  owner's phone (model not known) arrived on their Windows PC.

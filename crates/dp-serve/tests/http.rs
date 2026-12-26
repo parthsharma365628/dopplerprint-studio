@@ -483,13 +483,24 @@ fn a_phone_gets_in_over_https_with_the_code_only_while_it_is_on() {
     let turn = |on: bool| request(&h, "POST", "/api/phone", &[("Content-Type", "application/json")], json!({ "on": on, "ip": "127.0.0.1" }).to_string().as_bytes());
     assert_eq!(request(&h, "GET", "/api/info", &[], b"").json()["phone"]["on"], false);
     assert_eq!(request(&h, "POST", "/api/phone", &[("Content-Type", "text/plain")], b"{\"on\":true}").status, 415, "another site can't turn it on");
+    let step = || request(&h, "GET", "/api/phone", &[], b"").json()["step"].clone();
+    assert!(step().is_null());
     let r = turn(true).json();
+    assert_eq!((r["ip"].clone(), step()), (json!("127.0.0.1"), json!("waiting")));
     let url = r["url"].as_str().unwrap().to_string();
     let (base, key) = url.split_once("/open/").unwrap();
     assert!(base.starts_with("https://127.0.0.1:") && key.len() == 32, "{url}");
     let rows: Vec<&str> = r["code"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
     assert!(rows.len() >= 21 && rows.iter().all(|x| x.len() == rows.len()) && rows[0].starts_with("11111110"));
     assert_eq!(turn(true).json()["url"], url.as_str(), "a phone keeps its access");
+
+    // A phone that stops at the certificate's warning never sends a request.
+    drop(TcpStream::connect(base.trim_start_matches("https://")).unwrap());
+    let t0 = Instant::now();
+    while step() != "reached" {
+        assert!(t0.elapsed() < Duration::from_secs(5), "{}", step());
+        std::thread::sleep(Duration::from_millis(20));
+    }
 
     let tls = ureq::tls::TlsConfig::builder().disable_verification(true).build();
     let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(tls).http_status_as_error(false).max_redirects(0).timeout_global(Some(Duration::from_secs(10))).build().into();
@@ -501,10 +512,13 @@ fn a_phone_gets_in_over_https_with_the_code_only_while_it_is_on() {
     for (path, cookie) in [("/", "x=1"), ("/api/jobs", "x=1"), ("/api/jobs", "dopplerprint=0123"), ("/open/0123", "x=1")] {
         assert_eq!(get(path, cookie).0, 403, "{path} {cookie}");
     }
+    assert_eq!(step(), "reached", "no secret, so not in");
     let (status, cookie, _) = get(&format!("/open/{key}"), "x=1");
     let cookie = cookie.unwrap();
     assert!(status == 303 && cookie.contains("; Secure; HttpOnly; SameSite=Lax"), "{status} {cookie}");
+    assert_eq!(step(), "open");
     let cookie = cookie.split(';').next().unwrap();
+    assert_eq!(get("/api/phone", cookie).0, 404);
     assert!(get("/", cookie).2.contains("<html"));
     let info: Value = serde_json::from_str(&get("/api/info", cookie).2).unwrap();
     assert!(info["phone"].is_null(), "only the computer itself can turn it on or off");
@@ -515,6 +529,9 @@ fn a_phone_gets_in_over_https_with_the_code_only_while_it_is_on() {
     assert_eq!(sent.status(), 202, "{:?}", sent.body_mut().read_to_string());
     assert_eq!(request(&h, "GET", "/api/jobs", &[], b"").json()["jobs"][0]["file_name"], "phone.wav");
 
+    let gone = request(&h, "POST", "/api/phone", &[("Content-Type", "application/json")], b"{\"on\":true,\"ip\":\"203.0.113.9\"}");
+    assert!(gone.status == 409 && step().is_null(), "an address this computer doesn't have");
+    turn(true);
     assert!(turn(false).json()["url"].is_null());
     std::thread::sleep(Duration::from_millis(200));
     let shut = agent.get(format!("{base}/api/info")).header("Cookie", cookie).config().timeout_global(Some(Duration::from_secs(1))).build().call();

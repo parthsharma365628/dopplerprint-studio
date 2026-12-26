@@ -31,8 +31,10 @@ export const jobs = (before) => call(`/api/jobs${before ? `?before=${encodeURICo
 export const getJob = (id) => call(job(id));
 export const remove = (id) => call(job(id), { method: "DELETE" });
 const post = (path, body) => call(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-/** Turns the address for a phone on this network on or off: {url, code: rows of 0 and 1}, or {url: null}. */
-export const phone = (on) => post("/api/phone", { on });
+/** Turns the address for a phone on this network on or off: {url, code: rows of 0 and 1, ip, addresses: [{ip, name, unlikely}]}, or {url: null}. */
+export const phone = (on, ip) => post("/api/phone", { on, ...(ip && { ip }) });
+/** How far a phone got: {step: "waiting", "reached", "open" or null}. */
+export const phoneStep = () => call("/api/phone");
 export const rerun = (id, form) => post(`${job(id)}/rerun`, here(form));
 /** Propeller planes about to pass a place: {area, planes: [{name, type_code, engine, in_s, distance_m, altitude_m}]}. */
 export const overhead = (near, ground_m, source) => post("/api/overhead", { near, ground_m, source });

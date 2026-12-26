@@ -87,7 +87,7 @@ matches the two, shows the spot on a map, and says "can't tell" when the match c
 **To record and share**
 
 - **Record here:** record with the computer's microphone, and see if a plane is about to pass.
-- **Record with your phone:** scan a code to record on a phone in the same network, while the computer does the search. Not tried on a real phone yet.
+- **Record with your phone:** scan a code to record on a phone in the same network, while the computer does the search.
 - **Save:** export a picture, a film of the flyover, or files for other mapping programs.
 
 Every feature is described in [docs/WEB.md](docs/WEB.md).

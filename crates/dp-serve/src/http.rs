@@ -1,7 +1,8 @@
 //! Routing and handlers. Every API error is `{"error": "<human sentence>"}` with a 4xx/5xx status.
 //!
 //! - `GET  /api/info` → `{max_upload_bytes, version, card, phone?}`; `card` names the NVIDIA card that can be used, or is null; `phone` is there when this page can turn on an address for a phone
-//! - `POST /api/phone` `{on, ip?}` → `{url, code}`: turns that address on or off, only for a page on this computer
+//! - `GET  /api/phone` → `{step}`: how far a phone got, "waiting", "reached" or "open"
+//! - `POST /api/phone` `{on, ip?}` → `{url, code, ip, addresses: [{ip, name, unlikely}]}`: turns that address on or off, only for a page on this computer
 //! - `GET  /api/jobs` → `{jobs: [Job], total}`: the newest [`LISTED`], with only what a list shows; `?before={id}` gives
 //!   the ones older than that recording
 //! - `POST /api/jobs` raw audio body, `X-Filename`, `X-Locate: <percent-encoded JobForm JSON>` → 202 Job
@@ -49,7 +50,7 @@ pub struct Ctx {
     /// Turns the phone's address on. `None` on that address itself and on anything else reached over a network.
     pub phone: Option<phone::Switch>,
     /// What a request has to know, on the phone's address.
-    pub key: Option<String>,
+    pub key: Option<phone::Key>,
 }
 
 /// Answers requests, each on a thread of its own, until the server is unblocked.
@@ -147,11 +148,12 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
     let path = req.url().split('?').next().unwrap_or("").to_string();
     let method = req.method().clone();
     if let Some(key) = &ctx.key {
-        if path.strip_prefix("/open/").is_some_and(|k| phone::same(k, key)) {
-            let cookie = format!("{COOKIE}={key}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=2592000");
+        if path.strip_prefix("/open/").is_some_and(|k| phone::same(k, &key.secret)) {
+            let cookie = format!("{COOKIE}={}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=2592000", key.secret);
+            key.opened.store(true, Ordering::Relaxed);
             return Response::empty(303).with_header(h("Location", "/#new")).with_header(h("Set-Cookie", &cookie)).with_header(h("Referrer-Policy", "no-referrer")).boxed();
         }
-        let known = header(req, "Cookie").is_some_and(|c| c.split(';').any(|c| c.trim().split_once('=').is_some_and(|(n, v)| n == COOKIE && phone::same(v, key))));
+        let known = header(req, "Cookie").is_some_and(|c| c.split(';').any(|c| c.trim().split_once('=').is_some_and(|(n, v)| n == COOKIE && phone::same(v, &key.secret))));
         if !known {
             return error(403, "Scan the code on the computer again to open DopplerPin here.");
         }
@@ -167,7 +169,11 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
     }
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     match (method, parts.as_slice()) {
-        (Method::Get, ["api", "info"]) => ok(json!({ "max_upload_bytes": ctx.max_upload, "version": env!("CARGO_PKG_VERSION"), "card": ctx.backend.card(), "phone": ctx.phone.as_ref().map(|p| json!({ "on": p.url().is_some() })) })),
+        (Method::Get, ["api", "info"]) => ok(json!({ "max_upload_bytes": ctx.max_upload, "version": env!("CARGO_PKG_VERSION"), "card": ctx.backend.card(), "phone": ctx.phone.as_ref().map(|p| json!({ "on": p.is_on() })) })),
+        (Method::Get, ["api", "phone"]) => match &ctx.phone {
+            Some(p) => ok(json!({ "step": p.step() })),
+            None => not_found(),
+        },
         (Method::Post, ["api", "phone"]) => for_phone(ctx, req),
         (Method::Get, ["api", "jobs"]) => ok(library(ctx, before(req.url()).as_deref())),
         (Method::Post, ["api", "jobs"]) => create(ctx, req),
@@ -349,7 +355,7 @@ fn for_phone(ctx: &Ctx, req: &mut Request) -> Resp {
         Ok(i) => i,
         Err(_) => return error(400, "That isn't a network address."),
     };
-    match switch.on(ctx, ip).and_then(|url| Ok(json!({ "code": phone::code(&url)?, "url": url }))) {
+    match switch.on(ctx, ip).and_then(|(url, ip, all)| Ok(json!({ "code": phone::code(&url)?, "url": url, "ip": ip, "addresses": all }))) {
         Ok(v) => ok(v),
         Err(e) => error(409, &e.to_string()),
     }
