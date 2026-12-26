@@ -5,6 +5,7 @@ use rayon::prelude::*;
 
 use super::candidate::{Cand, analyze};
 use super::comb::{Comb, harmonic_shift};
+use super::ends::without_faint_ends;
 use super::fit::{cv_freq, fit_cv_with};
 use super::merge::{merge_related, ridge_of, same_source_keep};
 use super::refine::refined_ridge;
@@ -98,6 +99,7 @@ pub(super) fn judge(
     let mut all: Vec<(Cand, Result<Event, Dropped>)> = cands
         .into_par_iter()
         .map(|cd| {
+            let cd = without_faint_ends(spec, &cd, p).unwrap_or(cd);
             let e = finalize(spec, &cd, refiner, p);
             (cd, e)
         })

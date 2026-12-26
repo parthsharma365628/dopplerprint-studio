@@ -2383,3 +2383,13 @@ own spectrogram shows each pitch relative to its own usual level, so the mean in
 - Where: `web/several.js`, `web/app.js` many()
 - Wrong result: the selection vanished.
 - 2026-12-26 11:00 IST (Claude, thread "Locate many recordings at once"): files dropped before the engine has answered wait for it. Without an engine the page says they weren't added. Proof: the web check "BUG-20261226-31 to 35".
+
+### BUG-20261226-C1 (P3) — a traced line runs on after the plane has faded
+- Status: RESOLVED (in the commit that adds this entry)
+- Found: 2026-12-26 16:57 IST by the owner, on a real recording (phone clip N451EE_R45), in the released engine
+- Where: `crates/dp-core/src/events/track.rs`: the tracker follows sound above its usual level, and gusts raise every pitch
+- Wrong result: the line ended at 0:28, though the plane fades at about 0:23.
+- 2026-12-26 (Claude, thread "Stop curves running past the plane"): ends are cut back to where the tone last stood out from the pitches beside it (`events/ends.rs`).
+  On 44 real recordings, each with two setups: 39 right before and after, 19 wrong before and 17 after; better with the time known to 10 s, slightly worse at 2 minutes. It doesn't change the
+  answer for the owner's recording, which was decided by the chance check ([measurements](docs/research/line_ends_2026-12-26.md)).
+  Proof: `a_line_ends_where_the_plane_fades_not_where_the_wind_does`, `only_a_lasting_fade_at_the_end_counts`.
