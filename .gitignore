@@ -17,3 +17,5 @@ __pycache__/
 /CLAUDE.md
 .gpu-host
 !crates/dp-serve/src/web/samples/*.mp3
+/smoke-results.json
+/smoke.log

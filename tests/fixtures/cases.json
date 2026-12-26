@@ -1,0 +1,93 @@
+{
+ "about": "Synthetic engine sound of a real logged flight (the C172 in crates/dp-core/tests/fixtures/adsb), and three simulated microphones. No real recordings. See TESTING.md.",
+ "recording": "flyover.flac",
+ "searches": [
+  {
+   "name": "locate finds the spot",
+   "form": {
+    "start": "2026-09-08 09:23:32 -04:00",
+    "tolerance_s": 60,
+    "near": "40.4246,-83.2120",
+    "radius_km": 4
+   },
+   "expect": {
+    "status": "found",
+    "lat": 40.412598975703084,
+    "lon": -83.20100963849957,
+    "within_km": 0.4
+   }
+  },
+  {
+   "name": "wrong hour is can't tell",
+   "form": {
+    "start": "2026-09-08 09:53:32 -04:00",
+    "tolerance_s": 60,
+    "near": "40.4246,-83.2120",
+    "radius_km": 4
+   },
+   "expect": {
+    "status": "inconclusive"
+   }
+  },
+  {
+   "name": "claim of the right place fits",
+   "form": {
+    "start": "2026-09-08 09:23:32 -04:00",
+    "tolerance_s": 60,
+    "near": "40.4246,-83.2120",
+    "radius_km": 4,
+    "claim": "40.4126,-83.2010"
+   },
+   "expect": {
+    "status": "found",
+    "claim": "consistent"
+   }
+  },
+  {
+   "name": "claim of a place 10 km off does not fit",
+   "form": {
+    "start": "2026-09-08 09:23:32 -04:00",
+    "tolerance_s": 60,
+    "near": "40.4246,-83.2120",
+    "radius_km": 4,
+    "claim": "40.5026,-83.2010"
+   },
+   "expect": {
+    "status": "found",
+    "claim": "does_not_fit"
+   }
+  }
+ ],
+ "plane": {
+  "clocks": "clap",
+  "recordings": [
+   {
+    "file": "plane/mic-1.flac",
+    "name": "mic-1.flac",
+    "lat": 40.42227119315969,
+    "lon": -83.21580905804383,
+    "at_s": 3.933000255591052
+   },
+   {
+    "file": "plane/mic-2.flac",
+    "name": "mic-2.flac",
+    "lat": 40.42227119315969,
+    "lon": -83.20819094195618,
+    "at_s": 9.135685425858236
+   },
+   {
+    "file": "plane/mic-3.flac",
+    "name": "mic-3.flac",
+    "lat": 40.428093210260464,
+    "lon": -83.21123818839123,
+    "at_s": 7.786689758716108
+   }
+  ],
+  "expect": {
+   "status": "found",
+   "heading_deg": 278.0,
+   "speed_mps": 80.7,
+   "height_m": 380
+  }
+ }
+}
