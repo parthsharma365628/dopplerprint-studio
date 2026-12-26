@@ -109,13 +109,15 @@ export class Several {
     this.early.push([files, cut]); this.none.textContent = `${NONE} The files you chose weren't added.`;
   }
   async take(files, cut) {
-    const { sounds, others } = soundFiles(files), room = Math.max(0, MOST - this.rows.length);
-    for (const [i, f] of sounds.entries()) sounds[i] = await soundOnly(f);
+    const { sounds: all, others } = soundFiles(files), sounds = [], silent = [], stuck = [], room = Math.max(0, MOST - this.rows.length);
+    for (const f of all) try { sounds.push(await soundOnly(f)); } catch (e) { console.warn("video:", e.message); (e.silent ? silent : stuck).push(f.name); }
     const news = [];
     for (const f of sounds) { let old = false; for (const x of [...this.rows.map((r) => r.file || r.was), ...news]) if (x && (old = await same(f, x))) break; if (!old) news.push(f); }
     const big = news.filter((f) => f.size > this.engine.max_upload_bytes), fit = news.filter((f) => !big.includes(f));
     for (const f of fit.slice(0, room)) this.rows.push(this.row({ file: f, name: f.name, state: "checking" }));
     this.left = [others && `${nth(others, "file")} left out because ${others === 1 ? "it isn't" : "they aren't"} sound.`, sounds.length > news.length && `${nth(sounds.length - news.length, "file")} left out as already in the table. If it is another recording, give it another name first.`,
+      silent.length && `Left out because they have no sound: ${silent.join(", ")}.`,
+      stuck.length && `Left out because the sound couldn't be taken out of the video: ${stuck.join(", ")}. Under Locate you can choose to use one whole, with its picture.`,
       cut && `The folder holds more than ${READ.toLocaleString("en-US")} files and only the first of them were read. Add its other folders one by one.`,
       big.length && `Too big to send: ${big.map((f) => f.name).join(", ")}.`, fit.length > room && `The table holds ${MOST} recordings, so ${fit.length - room} didn't fit.`].filter(Boolean).join(" ");
     this.list(); this.check();

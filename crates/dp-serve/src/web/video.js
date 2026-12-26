@@ -114,6 +114,7 @@ export async function soundOnly(file) {
   const v = new DataView(await file.slice(...index).arrayBuffer()), [moov] = boxes(v, 0, v.byteLength), all = [...boxes(v, moov.body, moov.end)], traks = all.filter((b) => b.type === "trak");
   const pictures = traks.filter((t) => kindOf(v, t) === "vide"), kept = traks.find((t) => kindOf(v, t) === "soun");
   if (!pictures.length && kept) return file;
+  if (!traks.length) no("it has no tracks");
   if (!kept) throw Object.assign(new Error("it has no sound"), { silent: true });
   if (pieces || all.some((b) => b.type === "mvex")) no("it is stored in fragments");
   const sound = track(v, kept);
