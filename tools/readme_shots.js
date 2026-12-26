@@ -1,9 +1,12 @@
 // Takes the README's pictures again, from the bundled examples. Needs playwright, and internet for the map backgrounds.
 //
-//   dopplerprint serve --demo --port 8077
+//   cargo run --release -p dp-cli --example web_samples -- /tmp/samples /tmp/dp-cache
+//   dopplerprint serve --port 8077 --cache /tmp/dp-cache --jobs /tmp/dp-jobs --allow-download false
 //   node tools/readme_shots.js http://localhost:8077/ [picture name]
+//
+// Only "several" searches for real, in /tmp/samples or the folder in $SAMPLES. With `serve --demo` its results are made up.
 const { chromium } = require("playwright");
-const path = require("node:path");
+const fs = require("node:fs"), path = require("node:path");
 
 const U = process.argv[2], ONLY = process.argv[3], ROOT = path.join(__dirname, ".."), OUT = path.join(ROOT, "docs/img/readme");
 const wait = (p, s) => p.waitForTimeout(s * 1000);
@@ -11,9 +14,10 @@ const seek = (p, t) => p.$eval("#scrub", (e, v) => { e.value = v; e.dispatchEven
 const example = async (p, id, view, t) => { await p.goto(`${U}#example-${id}`); await wait(p, 6); await p.click(`[data-view="${view}"]`); if (t) await seek(p, t); };
 
 /** Types a start time the way a person would: the date day first, then the time. */
-const setStart = async (p, iso) => { await p.fill("#day", iso.replace(/^..(..)-(..)-(..).*/, "$3/$2/$1")); await p.fill("#clock", iso.slice(11)); };
+const setStart = async (p, iso, row = "") => { await p.fill(`#day${row}`, iso.replace(/^..(..)-(..)-(..).*/, "$3/$2/$1")); await p.fill(`#clock${row}`, iso.slice(11)); };
 
 const SHOTS = {
+  "home": async (p) => { await p.goto(U); },
   "result-3d": async (p) => { await example(p, "two-passes", "3d", 62); },
   "from-the-microphone": async (p) => { await example(p, "two-passes", "3d", 60); await p.click('[data-cam="listen"]'); },
   "mirror-spot": async (p) => { await example(p, "one-pass", "map", 40); },
@@ -24,6 +28,22 @@ const SHOTS = {
     await p.setInputFiles("#file", path.join(ROOT, "crates/dp-serve/src/web/samples/two-passes.mp3"));
     await p.fill("#near", "40.503, -83.201"); await p.selectOption("#radius", "5"); await setStart(p, "2026-09-08T09:15:25"); await p.selectOption("#tol", "60");
     await p.evaluate(() => { document.activeElement.blur(); document.querySelector("#panel").scrollTop = 0; });
+  },
+  "several": async (p) => {
+    const rows = [["marion-north.wav", "two-passes", "2026-09-08T09:15:25", "40.51, -83.21"], ["marion-south.wav", "one-pass", "2026-09-08T09:23:20", "40.42, -83.21"], ["marion-south-wrong-clock.wav", "one-pass", "2026-09-08T09:53:20", "40.42, -83.21"]];
+    await p.goto(`${U}#several`); await wait(p, 2); await p.selectOption("#several-radius", "5"); await p.selectOption("#several-tol", "60");
+    await p.setInputFiles("#several-files", rows.map(([name, id]) => ({ name, mimeType: "audio/wav", buffer: fs.readFileSync(path.join(process.env.SAMPLES || "/tmp/samples", id, "recording.wav")) })));
+    for (const [name, , start, near] of rows) {
+      const row = p.locator(".several tbody tr", { has: p.locator(".name", { hasText: new RegExp(`^${name}$`) }) }), id = await row.locator("input[id^=clock]").getAttribute("id");
+      await setStart(p, start, id.slice(5)); await row.locator("input[aria-label^=Place]").fill(near);
+    }
+    await p.click('#several-go:has-text("Search 3")'); await p.waitForFunction(() => /^.*3 of 3 searched/.test(document.querySelector("#several-say").textContent), null, { timeout: 900000 });
+    await p.setViewportSize({ width: 1280, height: 880 }); await p.evaluate(() => document.activeElement.blur());
+  },
+  "report": async (p) => {
+    await p.goto(`${U}#example-two-passes`); await p.click("#report");
+    const [f] = await Promise.all([p.waitForEvent("download").then((d) => d.path()), p.click("#report-save:enabled")]);
+    await p.setViewportSize({ width: 900, height: 619 }); await p.setContent(fs.readFileSync(f, "utf8"));
   },
 };
 
