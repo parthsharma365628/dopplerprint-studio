@@ -640,7 +640,7 @@ $("settings").onclick = () => {
     engine && h("section", { id: "runs-on" }, h("h2", {}, "Where searches run"),
       pick("light", "Light work", [["cpu", ["Processor", h("small", {}, "Recommended")]], ["card", "Graphics card"]], !engine.card),
       pick("heavy", "Heavy work", [["cpu", "Processor"], ["card", ["Graphics card", h("small", {}, "Recommended")]]], !engine.card),
-      h("p", { className: "hint" }, engine.card ? `Your card is ${engine.card}. A search has light and heavy parts, so one search can use both. The answer is the same either way. Some matching always runs on the processor.`
+      h("p", { className: "hint" }, engine.card ? `Your card is ${engine.card}. A search has light and heavy parts, so one search can use both. The answer is the same either way. Light work on the card with heavy work on the processor was slower than no card when we timed it. Some matching always runs on the processor.`
         : "No NVIDIA graphics card that can be used was found on this computer, so the processor does everything.")),
     h("section", {}, h("h2", {}, "Keyboard"), h("dl", {}, KEYS.map(([k, t]) => [h("dt", {}, h("kbd", {}, k)), h("dd", {}, t)]))),
     h("p", { className: "row" }, h("button", { type: "button", onclick: () => d.close() }, "Done")));
