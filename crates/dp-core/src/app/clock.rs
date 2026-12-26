@@ -31,6 +31,10 @@ pub struct ClockCheck {
     /// What was given, and how far to either side was looked (s).
     pub given_tolerance_s: f64,
     pub searched_s: f64,
+    /// The sound fits best at this start (s after the time given), which is outside what was given, and no start within it fits as
+    /// well. Too near to be searched for as a wrong clock (`COMPARABLE_S`), so the answer stays the best within what was given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub better_s: Option<f64>,
     /// How far the spot moves if the start is `SLIP_S` out; `None` when that is not known.
     pub moves_m: Option<f64>,
 }
@@ -39,13 +43,16 @@ impl ClockCheck {
     /// One plain sentence or two for the text output.
     pub fn sentence(&self) -> String {
         let shift = |s: f64| if s.abs() < 1.0 { "the time given".into() } else { format!("{} {}", fmt_duration(s), if s < 0.0 { "earlier" } else { "later" }) };
-        let range = format!("{} to {}", shift(self.earliest_s), shift(self.latest_s));
+        let (first, last) = (shift(self.earliest_s), shift(self.latest_s));
+        if let Some(s) = self.better_s {
+            return format!("the sound fits better if the recording started {}, just outside the ±{} given; allow more give or take to search there", shift(s), fmt_duration(self.given_tolerance_s));
+        }
         match (self.corrected, self.pinned) {
             (true, _) => format!("that is outside the ±{} given, but the sound fits no start within it, so the clock was probably off", fmt_duration(self.given_tolerance_s)),
-            (false, true) => format!("the sound itself fits only this start ({range})"),
+            (false, true) => format!("the sound itself fits only this start ({first} to {last})"),
             (false, false) => {
                 let moves = self.moves_m.map_or_else(String::new, |m| format!("; if the clock was {} off, the spot is about {:.1} km from here", fmt_duration(SLIP_S), m / 1000.0));
-                format!("the sound can't confirm it: other starts fit as well ({range}){moves}")
+                format!("the sound can't confirm it: other starts fit about as well, the earliest {first} and the latest {last}{moves}")
             }
         }
     }
@@ -76,7 +83,8 @@ pub fn wrong(looser: &[Candidate], within: Option<f64>) -> bool {
 pub fn describe(ranked: &[Candidate], answer: &Candidate, given: &StartPrior, corrected: bool) -> Option<ClockCheck> {
     let (lo, hi) = fitting(ranked).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), c| (lo.min(c.clock), hi.max(c.clock)));
     // A start that another plane or another spot explains says nothing about this answer.
-    let pinned = pinned(ranked) && (ranked[0].clock - answer.clock).abs() <= SAME_S;
+    let pinned = pinned(ranked) && fitting(ranked).all(|c| (c.clock - answer.clock).abs() <= SAME_S);
+    let better_s = ranked.first().filter(|_| !corrected && fitting(ranked).all(|c| c.clock < given.lo || c.clock > given.hi)).map(|b| b.clock - given.nominal);
     (lo <= hi).then(|| ClockCheck {
         corrected,
         pinned,
@@ -84,6 +92,7 @@ pub fn describe(ranked: &[Candidate], answer: &Candidate, given: &StartPrior, co
         latest_s: hi.max(answer.clock) - given.nominal,
         given_tolerance_s: 0.5 * (given.hi - given.lo),
         searched_s: REACH_S.max(0.5 * (given.hi - given.lo)),
+        better_s,
         moves_m: if pinned { None } else { moves(ranked, answer) },
     })
 }
@@ -98,8 +107,13 @@ fn pinned(ranked: &[Candidate]) -> bool {
 }
 
 /// How far the spots of the same flights move for `SLIP_S`, the larger of an earlier and a later start. The nearest spot
-/// that fits is taken, so that the mirror image across the path doesn't count.
+/// that fits is taken, so that the mirror image across the path doesn't count. Starts further off are only asked, for
+/// their share, when none near `SLIP_S` fits.
 fn moves(ranked: &[Candidate], answer: &Candidate) -> Option<f64> {
+    moves_at(ranked, answer, 0.5 * SLIP_S..=1.5 * SLIP_S).or_else(|| moves_at(ranked, answer, 1.5 * SLIP_S..=2.0 * REACH_S))
+}
+
+fn moves_at(ranked: &[Candidate], answer: &Candidate, apart: std::ops::RangeInclusive<f64>) -> Option<f64> {
     [-1.0, 1.0]
         .into_iter()
         .filter_map(|side| {
@@ -108,7 +122,7 @@ fn moves(ranked: &[Candidate], answer: &Candidate) -> Option<f64> {
                 .filter_map(|c| {
                     let dt = side * (c.clock - answer.clock);
                     let d = distance_m(answer.lat_deg, answer.lon_deg, c.lat_deg, c.lon_deg);
-                    (0.5 * SLIP_S..=1.5 * SLIP_S).contains(&dt).then_some(d * SLIP_S / dt)
+                    apart.contains(&dt).then_some(d * SLIP_S / dt)
                 })
                 .reduce(f64::min)
         })
@@ -151,6 +165,36 @@ mod tests {
         // Within what was given, or what can't be compared, nothing is wrong.
         assert!(!suspect(&[at(1018.0, 50.0, 0.0, "a")], &given(10.0)));
         assert!(!suspect(&[], &given(10.0)) && !wrong(&[], None) && describe(&[], &off[0], &given(10.0), false).is_none());
+    }
+
+    #[test]
+    fn a_better_start_just_outside_what_was_given_is_said() {
+        // BUG-20261226-24: too near for a correction, but no start within what was given fits.
+        let near = [at(1018.0, 130.0, 0.0, "a")];
+        assert!(!suspect(&near, &given(10.0)));
+        let c = describe(&near, &at(995.0, 60.0, 4000.0, "b"), &given(10.0), false).unwrap();
+        assert_eq!((c.better_s, c.pinned), (Some(18.0), false));
+        assert!(c.sentence().contains("fits better") && !c.sentence().contains("as well"), "{}", c.sentence());
+        // One within it that fits about as well, or a corrected start, leaves nothing to say.
+        assert_eq!(describe(&[near[0].clone(), at(1002.0, 127.0, 0.0, "a")], &near[0], &given(10.0), false).unwrap().better_s, None);
+        assert_eq!(describe(&near, &near[0], &given(10.0), true).unwrap().better_s, None);
+    }
+
+    #[test]
+    fn a_start_is_pinned_around_the_answer_itself() {
+        // BUG-20261226-25: each is near the best one, but not near the answer.
+        let ranked = [at(1015.0, 40.0, 900.0, "a"), at(1030.0, 38.0, 1800.0, "a"), at(1000.0, 36.0, 0.0, "a")];
+        let c = describe(&ranked, &ranked[2], &given(60.0), false).unwrap();
+        assert!(!c.pinned && (c.moves_m.unwrap() - 1800.0).abs() < 15.0, "{c:?}");
+    }
+
+    #[test]
+    fn a_far_start_tells_how_much_rests_on_the_time_when_no_nearer_one_fits() {
+        // BUG-20261226-27.
+        let ranked = [at(1000.0, 40.0, 0.0, "a"), at(1060.0, 39.0, 3600.0, "a")];
+        assert!((describe(&ranked, &ranked[0], &given(10.0), false).unwrap().moves_m.unwrap() - 1800.0).abs() < 15.0);
+        let other = [at(1000.0, 40.0, 0.0, "a"), at(1060.0, 39.0, 3600.0, "b")];
+        assert_eq!(describe(&other, &other[0], &given(10.0), false).unwrap().moves_m, None, "another flight's spot says nothing about this one's");
     }
 
     #[test]
