@@ -3,6 +3,7 @@ import { h } from "./dom.js";
 import { look } from "./api.js";
 import { stamp, isoAt } from "./when.js";
 import { ANY_TIME } from "./scope.js";
+import { NOISY } from "./explain.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 const at = (t) => `${Math.floor(t / 60)}:${pad(Math.floor(t % 60))}`;
@@ -15,8 +16,8 @@ const BUSY_S = [1, 2, 4, 8, 15];
 const SAID = [400, 413, 415, 422, 500, 503, 507];
 
 /** The verdict in words: [lead, rest]. */
-export function verdict({ verdict: v, passes_s: p, why }) {
-  if (v === "usable") return ["This recording looks usable.", `Something that sounds like a propeller plane or helicopter goes by at ${new Intl.ListFormat("en").format(p.map(at))}. ${p.length > 1 ? "" : "With only one, fill in a rough place below: a search of the whole country needs two. "}This is a quick check, not a promise of an answer.`];
+export function verdict({ verdict: v, passes_s: p, noisy, why }) {
+  if (v === "usable") return ["This recording looks usable.", `Something that sounds like a propeller plane or helicopter goes by at ${new Intl.ListFormat("en").format(p.map(at))}. ${p.length > 1 ? "" : "With only one, fill in a rough place below: a search of the whole country needs two. "}${noisy ? `${NOISY} ` : ""}This is a quick check, not a promise of an answer.`];
   if (v === "doubtful") return ["This recording probably won't work.", "Some sounds fall in pitch, but not the way a propeller plane or helicopter does as it goes by. You can still try."];
   return ["This recording probably won't work.", `${why} You can still try.`];
 }

@@ -627,6 +627,7 @@ const CHECKS = {
     await go(p, base, "new"); assert.ok(!(await p.isVisible("#heard")));
     assert.match(await say({ verdict: "usable", passes_s: [62.1] }), /^This recording looks usable\. .* goes by at 1:02\. With only one, .* not a promise/);
     assert.match(await say({ verdict: "usable", passes_s: [62.1, 118] }), /goes by at 1:02 and 1:58\. This is a quick check/);
+    assert.match(await say({ verdict: "usable", passes_s: [62.1, 118], noisy: true }), /1:58\. It is hard to make out over the noise\. Wind, .* can change the answer\. This is/);
     assert.match(await say({ verdict: "doubtful" }), /^This recording probably won't work\. /);
     assert.match(await say({ verdict: "nothing", why: "The recording is silent." }), /^This recording probably won't work\. The recording is silent\. You can still try\.$/);
     assert.ok(await p.isEnabled("#submit"));
@@ -1250,6 +1251,17 @@ const CHECKS = {
       const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), [`POST /api/jobs/${ID}/trace`]: { ...sample("one-pass-trace"), levelled } });
       await p.goto(`${base}#trace-${ID}`); await p.waitForSelector(".curves li");
       assert.equal(/Nothing usable was heard at first/.test(await p.textContent("#panel")), levelled);
+      assert.deepEqual(p.problems, []);
+    }
+  },
+
+  async "FEAT-20261226-N1: a noisy recording says that noise can change the answer"(b, base) {
+    for (const s of ["found", "inconclusive"]) for (const noisy of [true, false]) {
+      const d = sample("one-pass"), r = s === "found" ? d.result : { ...d.result, status: s, message: "It may be chance.", location: null, posterior: null };
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job(s), ...files({ ...d, result: { ...r, noisy } }) });
+      await go(p, base, `job-${ID}`); await p.waitForSelector("#panel h1");
+      assert.equal(/Wind, traffic, voices and other noisy sounds can change the answer/.test(await p.textContent("#panel")), noisy, `${s} ${noisy}`);
+      if (process.env.SHOTS && noisy) await p.screenshot({ path: `${process.env.SHOTS}/noisy-${s}.png` });
       assert.deepEqual(p.problems, []);
     }
   },

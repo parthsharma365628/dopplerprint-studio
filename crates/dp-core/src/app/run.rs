@@ -33,7 +33,7 @@ use crate::adsb::TrackQuery;
 use crate::audio::{self, Audio};
 use crate::config::Config;
 use crate::dem::{Dem, geoid_undulation};
-use crate::events::{DiscoverConfig, Event, select};
+use crate::events::{DiscoverConfig, Event, noisy, select};
 use crate::search::global::AMBIGUITY_MARGIN;
 use crate::search::hypothesis::UNEXPLAINED_ID;
 use crate::search::pipeline::Candidate;
@@ -135,7 +135,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         Some(p) => heard.events(p)?,
         None => heard.found.clone(),
     };
-    let Heard { audio, spec, .. } = heard;
+    let Heard { audio, spec, again, .. } = heard;
     rep.events_found = events.len();
     if events.is_empty() {
         return stop(rep, Code::NoPasses, &no_passes(&audio));
@@ -144,6 +144,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         Some(_) => events,
         None => select(&events, req.max_events).into_iter().map(|i| events[i].clone()).collect(),
     };
+    rep.noisy = again || noisy(&events);
 
     let fo = FetchOptions { offline: req.offline, yes: req.yes, keep_raw: req.keep_raw, max_cache_gb: req.max_cache_gb };
     let reach = near.as_ref().map(|a| flights::bbox(a, TRACK_REACH_M));

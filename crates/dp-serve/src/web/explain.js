@@ -16,6 +16,9 @@ export const STAGES = [
 ];
 
 /** What to try next, by reason code. */
+/** Said when the engine finds that noise nearly hides the plane. */
+export const NOISY = "It is hard to make out over the noise. Wind, traffic, voices and other noisy sounds can change the answer.";
+
 export const TIPS = {
   no_passes: "Use a clip where a propeller plane or helicopter can be heard coming and going. Jets high up rarely work.",
   no_flights: "Check the date, time zone and place. If they are right, no logged aircraft was close enough.",

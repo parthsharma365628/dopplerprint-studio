@@ -120,6 +120,8 @@ pub struct Report {
     pub air: String,
     /// Who chose the passes: anything but `engine` means a person tuned or corrected the detection.
     pub passes_from: PassesFrom,
+    /// Noise nearly hides the aircraft searched for, so it may have changed the answer.
+    pub noisy: bool,
     pub events_found: usize,
     pub events_used: usize,
     pub tracks_considered: usize,
@@ -173,6 +175,7 @@ impl Report {
             terrain: String::new(),
             air: String::new(),
             passes_from: PassesFrom::Engine,
+            noisy: false,
             events_found: 0,
             events_used: 0,
             tracks_considered: 0,

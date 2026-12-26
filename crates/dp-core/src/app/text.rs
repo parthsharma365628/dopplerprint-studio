@@ -64,6 +64,9 @@ pub fn render(r: &Report) -> String {
             return s;
         }
     }
+    if r.noisy {
+        s.push_str("Noise:       the plane is hard to make out here; wind, traffic, voices and other noise can change the answer\n");
+    }
     if let Some(c) = &r.claim {
         let word = match c.fit {
             Fit::Consistent => "consistent",

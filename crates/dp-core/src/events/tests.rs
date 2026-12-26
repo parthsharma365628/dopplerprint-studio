@@ -300,6 +300,10 @@ fn a_second_listen_only_when_nothing_was_heard() {
     };
     let clear = hear(0.5, 1.0);
     assert!(clear.events.iter().any(usable) && !clear.again && clear.cfg == cfg, "a clear plane is heard as before");
+    assert!(!noisy(&clear.events), "it stands out");
+    let faint = hear(5.0, 0.2);
+    assert!(faint.events.iter().any(usable) && noisy(&faint.events), "noise nearly hides it");
+    assert!(!noisy([]), "nothing heard is not noise");
     let buried = hear(1000.0, 1e-3);
     assert!(!buried.events.iter().any(usable) && !buried.again && buried.cfg == cfg, "noise alone is no plane");
 

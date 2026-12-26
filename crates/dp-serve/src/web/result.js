@@ -4,7 +4,7 @@ import { dayFirst } from "./when.js";
 import { clock } from "./timeline.js";
 import { truthText } from "./record.js";
 import { tabsOf, tabBar, values, searched } from "./possible.js";
-import { STATUS, TIPS, failedTip, ENGINE, confidenceText, metresText, areaText, coordText, sentence, secondsText } from "./explain.js";
+import { STATUS, TIPS, NOISY, failedTip, ENGINE, confidenceText, metresText, areaText, coordText, sentence, secondsText } from "./explain.js";
 
 const osm = (lat, lon) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=15/${lat}/${lon}`;
 const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
@@ -155,6 +155,8 @@ function clockSection(c, off) {
     !c.pinned && c.moves_m != null && h("p", {}, `So this answer rests on the time. If the clock was 30 seconds off, the true spot is about ${metresText(c.moves_m)} from here.`));
 }
 
+const noise = (r) => r?.noisy && h("p", { className: "note", id: "noisy" }, h("strong", {}, "This recording is noisy."), ` The plane was heard, but ${NOISY[0].toLowerCase()}${NOISY.slice(1)}`);
+
 /** `chosen` is a possible match on show, `{rank, report}`, when the search has any. */
 export function resultPanel(cur, on, chosen) {
   const { result: r, job, title, truth } = cur, at = answer(r), out = [];
@@ -169,6 +171,7 @@ export function resultPanel(cur, on, chosen) {
     out.push(h("h1", {}, "Recorded near ", h("span", { className: "coords" }, coordText(at[1], at[0]))),
       even && h("p", { className: "note", id: "even" }, `Or near ${coordText(even.lat, even.lon)}, ${metresText(even.distance_km * 1000)} ${even.direction}. The two fit about as well as each other: ${Math.round(first.probability * 100)}% here, ${Math.round(even.probability * 100)}% there. `,
         h("button", { type: "button", className: "plain", onclick: () => on.go([even.lon, even.lat]) }, "Show the other one")),
+      noise(r),
       h("p", { className: "row" }, h("button", { type: "button", onclick: () => copy(coordText(at[1], at[0])) }, "Copy coordinates"), link(osm(at[1], at[0]), "Open in OpenStreetMap")),
       claimed(r, on),
       h("section", {}, h("h2", {}, `Confidence: ${r.confidence?.level || "not rated"}`), h("p", {}, confidenceText(r.confidence)),
@@ -184,6 +187,7 @@ export function resultPanel(cur, on, chosen) {
     out.push(h("h1", {}, failed ? "The search didn't finish" : "Can't tell where this was recorded"),
       reasons.map((x) => h("p", {}, sentence(x.message))),
       !failed && h("p", {}, "That is a real result: the evidence isn't strong enough, so no location is given."),
+      !failed && noise(r),
       !failed && claimed(r, on),
       !failed && match && [h("section", {}, h("h2", {}, tabs.length > 1 ? "Planes that could fit" : "A plane that could fit"), bar), shown],
       !failed && searched(r?.days),

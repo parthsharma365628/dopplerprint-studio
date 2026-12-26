@@ -61,6 +61,7 @@ older field in the last column.
 
 `alternatives` are other spots, never the best one.
 
+`noisy` says that noise nearly hides the plane; the page then warns that it can change the answer, and so does the first check.
 `passes_from` says who chose the curves: `engine`, `tuned` (settings were changed) or `edited` (picked or drawn by hand).
 
 ## Comparing answers
