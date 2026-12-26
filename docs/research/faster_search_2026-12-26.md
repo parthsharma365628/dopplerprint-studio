@@ -1,7 +1,6 @@
 # A faster search, 26 December 2026
 
 The condition for this work was that the answers stay as good as before. "Old" is `main` at `67bce2a`.
-**Measurements are still running.** What is missing is said below.
 
 ## What changed
 
@@ -12,6 +11,31 @@ The condition for this work was that the answers stay as good as before. "Old" i
 - **The sound is prepared once** for a recording and shared by its up to ten searches.
 - **The first match is shown early**, marked as still being checked. It isn't an answer until the checks are done.
 - **An NVIDIA card gets heavy batches only**, unless Settings or `--backend` say otherwise.
+
+## Same answers
+
+The 40 phone clips of [Zenodo 24075029](https://zenodo.org/records/24075029), old and new on the same inputs. "Tight" is a start time good to 10 s and
+4 km, "rough" 2 minutes and 10 km; "wrong time" adds 100 to 200 minutes. Still air. Place (within 1 m) and status were the same in all 200 pairs of
+searches, so each row holds for both versions:
+
+| | Within 1 km | Over 1 km off | Can't tell |
+|---|---|---|---|
+| Tight, right time, real ground heights | 27 | 7 | 6 |
+| Tight, right time, sea level | 23 | 10 | 7 |
+| Tight, wrong time, sea level | 0 | 1 | 39 |
+| Rough, right time, sea level | 4 | 13 | 23 |
+| Rough, wrong time, sea level | 0 | 3 | 37 |
+
+- The published 29, 5 and 6 were measured with real wind as well ([note](logged_paths_2026-12-25.md)). That version (`430fde0`) also gives 27, 7 and 6 on
+  the inputs of the first row, with the same place and status on every clip, so nothing was lost since.
+- Two made-up sounds on real flights, with one plane and with three, also gave the same place, aircraft, region and chance check in 6 of 6 searches.
+- These runs were made before the last change to how work is shared with a card.
+- The clips were used to tune the engine before, and some of the limits of the rough look were chosen on a few of them. It could still pass over the right cell on
+  other recordings.
+
+## Time on a processor
+
+Being measured on a quiet machine.
 
 ## On an NVIDIA graphics card
 
