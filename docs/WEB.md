@@ -13,6 +13,7 @@
 | Guide | How to make a recording, fill in the form and read the answer, then why it works and how good it is |
 | Locate a recording | Choose a file, time and place, in that order; everything else is under "More options". The sound is drawn and playable before a search is started |
 | A first check | On Locate, as soon as a file is chosen (`look.js`): whether something that sounds like a propeller plane or helicopter goes by, before any flight data is downloaded. It only advises; the file can be sent anyway. See "The first check" below |
+| Several recordings | From Locate, or by dropping several files or a folder anywhere (`several.js`): each is given the first check and its start time from the metadata, then the ones ticked are searched one after another. Each is a search of its own, with a line in a table that can be saved for a spreadsheet. See "Several recordings" below |
 | Start time from the metadata | On Locate: filled in when the file's metadata has one, with a line that says so. A time someone typed is never replaced. Unless the device is known to write the start, the time can be the start or the end, so the middle is filled in and "Give or take" is widened to cover both. Choosing another time zone then shows the same moment in that zone |
 | Dates | Day first everywhere, dd/mm/yy, whatever language the browser uses. The date field is the site's own (`start.js`), because a native one follows the browser. Engine text passes through `dayFirst` in `when.js`; files and the command line keep 2026-11-04 |
 | How sure is the date? | On Locate: searches up to 31 days from the date given, and "Any time of day" under "Give or take" searches every hour. What that downloads, the disk space and a rough time are shown before the search starts, and going over the disk limit has to be allowed |
@@ -206,10 +207,26 @@ It listens the way a search does and calls a file usable when at least one pass 
   out usable and are not counted as everyday sound.
 - A 4-minute file takes about 1 second and an 81-minute one 17 seconds, on a 4-core cloud computer.
 
+## Several recordings
+
+The page needs nothing of its own from the server: it calls `POST /api/look`, then `POST /api/jobs` for each file, and the server's queue
+searches them one at a time. Recordings from one spot that should give one answer are another matter; here every file stands alone.
+
+- A recording the first check doesn't call usable starts unticked. It can still be ticked and searched.
+- A start time and a place are required, unlike on Locate. A search of the whole country downloads about 3.5 GB for each date, so a list of
+  them could fill a disk; those are left to Locate, one at a time.
+- A start time that may be the end of the recording widens "Give or take" for that line only, by the rule Locate uses (`guessStart` in `look.js`).
+- "Don't search the rest" takes back what hasn't begun. When the disk is full or the engine is gone, sending stops and the rest stay ready.
+- The browser keeps the ids of the recordings sent, so the table is there again after the page was closed. Files not sent yet have to be added again.
+- In the saved table only a located recording has coordinates. Text that starts like a formula gets an apostrophe in front.
+- Every recording is judged alone. Wrong answers over a long list have not been measured.
+- At most 100 lines, and at most 5,000 files are read out of a dropped folder. The page says so when there were more.
+- The same file twice counts once: same name, size and time, and the same bytes at the start, middle and end.
+
 ## Bundled third-party files
 
 MapLibre GL JS (BSD-3-Clause) and Barlow (OFL) are in `web/vendor` with their licences. The WAV writer in `web/trim.js` is
-cut down from audiobuffer-to-wav (MIT), whose licence is there too. `samples/basemap.json` is from
+cut down from audiobuffer-to-wav (MIT), whose licence is there too. Reading dropped folders in `web/files.js` is cut down from file-selector 5.0.3 (MIT), with its licence there as well. `samples/basemap.json` is from
 Overture Maps, © OpenStreetMap contributors (ODbL). `samples/states.json` is from us-atlas (US Census, public domain).
 
 The Opus decoder is opus-decoder 0.1.1 (MIT or Apache-2.0, used under Apache-2.0), kept in `vendor/opus-decoder` with its licence and a faster

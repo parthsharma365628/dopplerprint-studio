@@ -45,7 +45,7 @@ matches the two, shows the spot on a map, and says "can't tell" when the match c
    **No Downloads**. Your browser opens.
 3. Pick **See samples**. The three samples need no recording and no downloads.
 4. To use your own recording, choose **Locate a recording**, drop in the file, and give the start time and a rough place.
-   Then press **Locate**.
+   Then press **Locate**. Drop several at once, or a whole folder, to search them one after another and get a table of results.
 
 To stop, close the black window on Windows, or quit Dopplerprint from the Dock on a Mac. Your recordings stay on your computer.
 [What leaves it](docs/WEB.md#what-leaves-the-computer) is listed in the docs.

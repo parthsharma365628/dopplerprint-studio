@@ -5,8 +5,8 @@ import { stamp, isoAt } from "./when.js";
 import { ANY_TIME } from "./scope.js";
 
 const pad = (n) => String(n).padStart(2, "0");
-const at = (t) => `${Math.floor(t / 60)}:${pad(Math.floor(t % 60))}`;
-const wallIso = (ms) => new Date(ms).toISOString().slice(0, 19);
+export const clockAt = (t) => `${Math.floor(t / 60)}:${pad(Math.floor(t % 60))}`;
+export const wallIso = (ms) => new Date(ms).toISOString().slice(0, 19);
 /** Seconds a clock may be out when nothing better is known, the form's usual "give or take". */
 const USUAL = 120;
 /** Seconds to wait before asking again while the engine checks as many recordings as it can. */
@@ -14,9 +14,26 @@ const BUSY_S = [1, 2, 4, 8, 15];
 /** Answers of the engine itself, which say what is wrong. */
 const SAID = [400, 413, 415, 422, 500, 503, 507];
 
+/** What the engine says about a file, asked again while it is busy with others: the answer, {error} with what is wrong, or null without an engine. */
+export async function checked(file, { signal, page, waiting }) {
+  for (const wait of [...BUSY_S, null]) {
+    let r; try { r = await look(file, signal, page); } catch (e) { r = SAID.includes(e.status) ? { error: e.message, busy: e.status === 503 } : null; }
+    if (!r?.busy || !wait || signal.aborted) return r;
+    waiting();
+    await new Promise((done) => { setTimeout(done, wait * 1000); signal.addEventListener("abort", done, { once: true }); });
+    if (signal.aborted) return null;
+  }
+}
+
+/** The start a metadata time stands for, and the seconds of "give or take" that needs. Devices write when a recording started or when it stopped, so unless `which` or the device says, the middle is taken with room for both. */
+export function guessStart({ ms, length, is_start }, which = is_start ? "start" : null) {
+  const back = which === "start" ? 0 : which === "end" ? length : (length || 0) / 2;
+  return { ms: Math.round(ms / 1000 - back) * 1000, need: which ? USUAL : length ? Math.ceil((length / 2 + USUAL - 3) / 60) * 60 : 900 };
+}
+
 /** The verdict in words: [lead, rest]. */
 export function verdict({ verdict: v, passes_s: p, why }) {
-  if (v === "usable") return ["This recording looks usable.", `Something that sounds like a propeller plane or helicopter goes by at ${new Intl.ListFormat("en").format(p.map(at))}. ${p.length > 1 ? "" : "With only one, fill in a rough place below: a search of the whole country needs two. "}This is a quick check, not a promise of an answer.`];
+  if (v === "usable") return ["This recording looks usable.", `Something that sounds like a propeller plane or helicopter goes by at ${new Intl.ListFormat("en").format(p.map(clockAt))}. ${p.length > 1 ? "" : "With only one, fill in a rough place below: a search of the whole country needs two. "}This is a quick check, not a promise of an answer.`];
   if (v === "doubtful") return ["This recording probably won't work.", "Some sounds fall in pitch, but not the way a propeller plane or helicopter does as it goes by. You can still try."];
   return ["This recording probably won't work.", `${why} You can still try.`];
 }
@@ -42,16 +59,9 @@ export class Look {
   async check(file, current, recorded) {
     this.clear(); this.file = file;
     this.heard.hidden = false; this.heard.replaceChildren("Checking whether a usable plane can be heard…");
-    let r;
-    for (const wait of [...BUSY_S, null]) {
-      // Without an engine behind the page there is nothing to say.
-      try { r = await look(file, (this.asking = new AbortController()).signal); } catch (e) { r = SAID.includes(e.status) ? { error: e.message, busy: e.status === 503 } : null; }
-      if (this.file !== file || !current()) return;
-      if (!r?.busy || !wait) break;
-      this.heard.replaceChildren("Waiting for other recordings to be checked…");
-      await new Promise((done) => setTimeout(done, wait * 1000));
-      if (this.file !== file || !current()) return;
-    }
+    // Without an engine behind the page there is nothing to say.
+    const r = await checked(file, { signal: (this.asking = new AbortController()).signal, waiting: () => { if (this.file === file && current()) this.heard.replaceChildren("Waiting for other recordings to be checked…"); } });
+    if (this.file !== file || !current()) return;
     this.heard.hidden = !r?.heard && !r?.error;
     if (r?.heard) { const [lead, rest] = verdict(r.heard); this.heard.replaceChildren(h("strong", {}, lead), ` ${rest}`); }
     else if (r?.error) this.heard.replaceChildren(h("strong", {}, "This recording couldn't be checked."), ` ${r.error}`);
@@ -61,12 +71,9 @@ export class Look {
     if (this.meta && untouched) this.fill(); else this.change();
   }
 
-  /** Puts the metadata's time into the fields. Devices write when a recording started or when it stopped, so unless `which` or the device says, the middle is taken with room for both. */
+  /** Puts the metadata's time into the fields, as the device wrote it or as the person says (`which`). */
   fill(which = this.meta.is_start ? "start" : null) {
-    const { ms, wall, length } = this.meta, tol = this.$("tol"), before = this.put?.before ?? tol.value;
-    const back = which === "start" ? 0 : which === "end" ? length : (length || 0) / 2;
-    const need = which ? USUAL : length ? Math.ceil((length / 2 + USUAL - 3) / 60) * 60 : 900;
-    const start = Math.round(ms / 1000 - back) * 1000;
+    const { wall } = this.meta, { ms: start, need } = guessStart(this.meta, which), tol = this.$("tol"), before = this.put?.before ?? tol.value;
     if (wall) { this.$("start").value = wallIso(start); this.known = null; } else this.moment(start);
     const wide = Math.max(need, +before);
     if (![...tol.options].some((o) => +o.value === wide)) tol.insertBefore(new Option(`${wide / 60} minutes`, wide), [...tol.options].find((o) => +o.value > wide) || null);

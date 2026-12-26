@@ -61,6 +61,8 @@ pub fn get(path: &str) -> Option<(&'static [u8], &'static str)> {
         "phone.js" => JS,
         "trim.js" => JS,
         "when.js" => JS,
+        "several.js" => JS,
+        "files.js" => JS,
         "samples/basemap.json" => JSON,
         "samples/states.json" => JSON,
         "samples/two-passes.json" => JSON,
