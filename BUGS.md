@@ -2393,3 +2393,273 @@ own spectrogram shows each pitch relative to its own usual level, so the mean in
   On 44 real recordings, each with two setups: 39 right before and after, 19 wrong before and 17 after; better with the time known to 10 s, slightly worse at 2 minutes. It doesn't change the
   answer for the owner's recording, which was decided by the chance check ([measurements](docs/research/line_ends_2026-12-26.md)).
   Proof: `a_line_ends_where_the_plane_fades_not_where_the_wind_does`, `only_a_lasting_fade_at_the_end_counts`.
+
+### BUG-20261226-15 (P2, PR #58) — the same sound can back itself
+- Status: RESOLVED (commit `8b754eb`)
+- Found: 2026-12-26 02:44 IST, at PR #58 head 1b7a97b
+- Where: dp-core/app/together.rs refuse (no dedup), dp-serve/http.rs known() (dedups only by job source id); docs/WEB.md claims "the same sound twice" is refused
+- Trigger: locate a.wav --also "a.wav@<same start>", a copy of the file, or re-uploading the same audio in the web UI
+- Wrong result: identical evidence counted twice — score and passes double, both copies pass the decoy check, backed > 1 bypasses the weak-fit branch and mirror logic. Needs content identity (hash), not path/source.
+- 2026-12-26 20:38 IST (Claude, beta release thread): the samples are compared, whatever the file is called, and a second copy is refused with both names. Proof: the last part of `recordings_of_one_spot_are_searched_as_one`.
+
+### BUG-20261226-16 (P2, PR #58) — a phone can't tell this computer from an impostor
+- Status: RESOLVED (commit `4c73dfb`)
+- Found: 2026-12-26 02:44 IST, at PR #58 head 1b7a97b
+- Where: dp-serve/phone.rs certificate (self-signed per switch-on, no fingerprint shown/pinned), web/phone.js (instructs clicking through "connection isn't private", checking only IP:port)
+- Trigger: attacker on the same network spoofs the shown IP:port with their own self-signed cert
+- Wrong result: indistinguishable warning; attacker reads the /open/<secret> path and gains see/search/delete (in fact everything the page can do) until toggled off. UI warns "only on a network you trust", but WEB.md's "how it is kept safe" overstates safety against an active LAN attacker.
+- 2026-12-26 20:38 IST (Claude, beta release thread): a certificate that nobody vouches for can't rule this out, so the page now shows its SHA-256 fingerprint to compare with the one on the phone, and docs/WEB.md says plainly that someone active on the same network could learn the secret. The risk stays for a person who doesn't compare. Proof: `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on`. How phones show the fingerprint was not tried on a real one.
+
+### BUG-20261226-17 (P3, PR #58) — bench_together reuses results of another build
+- Status: RESOLVED (commit `70b1596`)
+- Found: 2026-12-26 02:44 IST, at PR #58 head 1b7a97b
+- Where: tools/bench_together.py cache key (setup/k/seed/n/arm only)
+- Trigger: rerun after code or clip changes
+- Wrong result: old JSON (possibly mismatched result.geojson) reused; printed summary also lacks the research table's medians/farthest/mirror counts, so S1 numbers are not reproducible from the tool alone.
+- 2026-12-26 20:38 IST (Claude, beta release thread): the name of a kept run holds a hash of the build, the sounds and every argument, and the summary gives the median, the farthest and how often the mirror spot wasn't ruled out. The tables in the research note were made with the tool as it was.
+
+### BUG-20261226-18 (P3, PR #58) — --also misreads names with an @
+- Status: RESOLVED (commit `8b754eb`)
+- Found: 2026-12-26 02:44 IST, at PR #58 head 1b7a97b
+- Where: dp-core/app/together.rs Also::from_str (splits on last @ unless whole string is an existing file)
+- Trigger: not-yet-existing filename containing @, or a file literally named x.wav@2026-… given as FILE@START
+- Wrong result: wrong path/start, or start silently ignored and metadata time used.
+- 2026-12-26 20:38 IST (Claude, beta release thread): Proof: `a_name_with_an_at_sign_isnt_taken_for_a_start`. When both readings are existing files, it asks for one to be renamed.
+
+### BUG-20261226-19 (P3, PR #58) — turning the phone's address off lets a running upload finish
+- Status: RESOLVED (commit `4c73dfb`)
+- Found: 2026-12-26 02:44 IST, at PR #58 head 1b7a97b
+- Where: dp-serve/phone.rs Switch::off (only unblocks accept loop)
+- Trigger: phone mid-upload or DELETE when switched off (or off→on rotation)
+- Wrong result: already-accepted request threads run to completion and enqueue; "off" is not immediate revocation.
+- 2026-12-26 20:38 IST (Claude, beta release thread): every request asks whether the address is still on, and again before a search is queued. A deletion that had begun is still finished. Proof: the upload that is under way in `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on`.
+
+### BUG-20261226-20 (P3, PR #58) — results name the folders of joined recordings
+- Status: RESOLVED (commit `8b754eb`)
+- Found: 2026-12-26 02:44 IST, at PR #58 head 1b7a97b
+- Where: dp-core/app/together.rs Part.audio (r.audio.display())
+- Trigger: export/share result JSON, or any phone session
+- Wrong result: server paths of all joined recordings exposed in the API payload (web UI correctly doesn't render them).
+- 2026-12-26 20:38 IST (Claude, beta release thread): only the file's name is kept. Proof: `recordings_of_one_spot_are_searched_as_one`.
+
+### BUG-20261226-21 (P3, PR #58) — documentation and page say more than is so
+- Status: RESOLVED (commit `8b754eb`, `4c73dfb`)
+- Found: 2026-12-26 02:44 IST, at PR #58 head 1b7a97b
+- Where: CLI --also help (says needs --near, --claim alone accepted), docs/WEB.md (port "8747 or next free" but falls back to any ephemeral port after 8747–8756), left_out explanation (asserts other-times fit even when left out for no solid match or skipped decoy check), NEW-FEATURES S2 "checked with Chromium as the phone" (tests mock /api/phone / disable TLS verification; no phone-browser mic test; docs do disclose not tried on a real phone)
+- Wrong result: users/docs misled on requirements, port, reason a recording was left out, and test coverage.
+- 2026-12-26 20:38 IST (Claude, beta release thread): the help of `--also`, the port and the refusal of the same sound are corrected, and a recording that is left out now comes with its own reason (`why`): chance, no clear match, too few flights to check, or alone against the first. Proof: `each_recording_left_out_says_why` and the web check "FEAT-20261226-S1". On test coverage: a phone's browser was tried by hand, first Chromium with its test microphone and later the owner's phone, as FEAT-20261226-S2 says. No automatic check uses a real certificate and a microphone together.
+
+### BUG-20261226-22 (P3, PR #58) — fractions of a second are lost from start tolerances
+- Status: RESOLVED (commit `8b754eb`)
+- Found: 2026-12-26 02:44 IST, at PR #58 head 1b7a97b
+- Where: dp-cli/cmd/serve_backend.rs also ({t:.0}s)
+- Trigger: partner tolerance e.g. 0.4 s or 90.5 s
+- Wrong result: becomes 0s / 90s, silently changing that recording's start prior.
+- 2026-12-26 20:38 IST (Claude, beta release thread): they are passed on as given, for the first recording too.
+
+### BUG-20261226-24 (P2, PR #59) — a start just outside what was given is called one of many
+- Status: RESOLVED (commit `15d0a0a`)
+- Found: 2026-12-26 03:33 IST, at PR #59 head 06e2248
+- Where: dp-core/app/clock.rs suspect (max(half-width, 20)), run.rs; test asserts !suspect(+18 s, given ±10 s)
+- Trigger: given ±10 s, only a +18 s start fits, large score gap
+- Wrong result: wrong-place answer stands; describe forces it into range and says other starts fit as well when only +18 s does — contradicts PR/USAGE claim and the claimed 15–80 s slip range. If 20 s floor is deliberate, claims/sentence still need fixing.
+- 2026-12-26 20:38 IST (Claude, beta release thread): the 20 s floor stays, because below it a better start is too often luck. The result now says that a start outside fits better, by how much, and to allow more give or take (`better_s`). Proof: `a_better_start_just_outside_what_was_given_is_said` and the web check "FEAT-20261226-01".
+
+### BUG-20261226-25 (P3, PR #59) — pinned although a start 30 s off fits
+- Status: RESOLVED (commit `15d0a0a`)
+- Found: 2026-12-26 03:33 IST, at PR #59 head 06e2248
+- Where: clock.rs pinned/moves_m, result.js
+- Trigger: answer 0 s, looser best +15 s, candidate +30 s within 5 of best
+- Wrong result: pinned=true, moves_m=None, web says no other start within 2 minutes fits — but a 30 s-off start fits.
+- 2026-12-26 20:38 IST (Claude, beta release thread): judged around the answer itself. Proof: `a_start_is_pinned_around_the_answer_itself`.
+
+### BUG-20261226-26 (P3, PR #59) — a range is claimed where only single starts fit
+- Status: RESOLVED (commit `15d0a0a`)
+- Found: 2026-12-26 03:33 IST, at PR #59 head 06e2248
+- Where: clock.rs earliest/latest, result.js
+- Trigger: fitting candidates only at e.g. −25 s and +35 s
+- Wrong result: web claims anything from X to Y fits about as well; only discrete candidates (+ forced-in answer) support it.
+- 2026-12-26 20:38 IST (Claude, beta release thread): it names the earliest and the latest start that fit, and claims nothing in between. Proof: the web check "FEAT-20261226-01".
+
+### BUG-20261226-27 (P3, PR #59) — no figure for the clock when only far starts fit
+- Status: RESOLVED (commit `15d0a0a`)
+- Found: 2026-12-26 03:33 IST, at PR #59 head 06e2248
+- Where: clock.rs moves (None unless same-track candidate with |Δclock| in [15,45] s)
+- Trigger: fitting candidates only at ±60 s, or slip candidate has different track IDs
+- Wrong result: clock unconfirmed but no sensitivity figure, contrary to PR/USAGE; one-sided candidate reported as the directionless effect.
+- 2026-12-26 20:38 IST (Claude, beta release thread): starts further off are used, for their share, when none near 30 s fits. Another aircraft's spot still gives none, as it says nothing about this one. Proof: `a_far_start_tells_how_much_rests_on_the_time_when_no_nearer_one_fits`.
+
+### BUG-20261226-28 (P2, PR #60) — a report without an answer still says where was searched
+- Status: RESOLVED (commit `e9eea8f`)
+- Found: 2026-12-26 03:33 IST, at PR #60 head 4ac3e59
+- Where: dp-serve/web/report.js facts(r), result.js facts rows
+- Trigger: inconclusive search, rough place typed as exact coordinates, or revealing flight-log filename
+- Wrong result: report includes "Searched around <label>", exact start, flight-log filenames, device/GPU, although PR says only found shows a place and dialog says it gives no location. Rejected spot itself is correctly excluded.
+- 2026-12-26 20:38 IST (Claude, beta release thread): without an answer it leaves out the place, the time, the names of files and flight logs, and the device. Proof: the web check "Report: one page".
+
+### BUG-20261226-29 (P3, PR #60) — a report's map keeps the satellite picture
+- Status: RESOLVED (commit `e9eea8f`)
+- Found: 2026-12-26 03:33 IST, at PR #60 head 4ac3e59
+- Where: dp-serve/web/map.js style(paper)
+- Trigger: imagery basemap selected, save report
+- Wrong result: imagery/base/terrain not overridden; photo background with night-colour overlays, caption still describes shading/USGS.
+- 2026-12-26 20:38 IST (Claude, beta release thread): always the light chart without terrain. Proof: the web check "BUG-20261226-29 and 30".
+
+### BUG-20261226-30 (P3, PR #60) — a closed report goes on drawing
+- Status: RESOLVED (commit `e9eea8f`)
+- Found: 2026-12-26 03:33 IST, at PR #60 head 4ac3e59
+- Where: report.js offer(), map.js still()
+- Trigger: close dialog while making, reopen and start second
+- Wrong result: first keeps consuming tile/WebGL work; its finally restores triggerRepaint while second still renders, so on-screen map repaints mid-report.
+- 2026-12-26 20:38 IST (Claude, beta release thread): closing it stops the pictures, and the map repaints only when the last one is done. Proof: the web check "BUG-20261226-29 and 30".
+
+### BUG-20261226-36 (P3, PR #60/#58) — two features with one number
+- Status: RESOLVED
+- Found: 2026-12-26 03:33 IST, at PR #60 head 4ac3e59
+- Where: NEW-FEATURES.md in PR #60 (one-page report) vs PR #58 (together search, already in mirror ledger)
+- Wrong result: same feature ID for two features; one must be renumbered before merge. PR #59/#60/#61 also append to same NEW-FEATURES.md tail from f418d29, so later merges conflict.
+- 2026-12-26 20:38 IST (Claude, beta release thread): fixed in PR #60 before it was merged: the report is FEAT-20261226-S3.
+
+### BUG-20261226-37 (P3, PR #62) — the curve page shows the word false
+- Status: DISPUTED
+- Found: 2026-12-26 04:33 IST, at PR #62 head 2f34a3f
+- Where: dp-serve/web/trace.js, replaceChildren array containing this.trace?.levelled && h(...)
+- Trigger: open curves page for a normal (not levelled) recording, or before trace loads
+- Wrong result: false/undefined in the array is converted to a text node by replaceChildren, so the panel shows the literal word. Web check only asserts the note's absence.
+- 2026-12-26 20:38 IST (Claude, beta release thread): the array ends in `.filter(Boolean)` before `replaceChildren` gets it, so no such text node is made. The web check "FEAT-20261226-N1" reads the panel for both cases.
+
+### BUG-20261226-38 (P3, PR #62) — a lower limit isn't used by the second listen
+- Status: RESOLVED (commit `8b754eb`)
+- Found: 2026-12-26 04:33 IST, at PR #62 head 2f34a3f
+- Where: dp-core/events/mod.rs again() (min_snr.max(12.0)), tracing.rs settings JSON
+- Trigger: user lowers min_snr in trace/settings to find faint curves, first listen still finds nothing usable
+- Wrong result: second listen runs stricter (12) than the user asked, and displayed settings don't show the override or local_octaves; lowering min_snr below 12 has no effect on the listen that produces the shown curves.
+- 2026-12-26 20:38 IST (Claude, beta release thread): someone who asks for fainter lines than usual gets them in the second listen too, and the curve page says when that one asks for more than the setting. Proof: `a_second_listen_only_when_nothing_was_heard`.
+
+### BUG-20261226-39 (P3, PR #62) — a saved result doesn't say that it took a second listen
+- Status: RESOLVED (commit `8b754eb`)
+- Found: 2026-12-26 04:33 IST, at PR #62 head 2f34a3f
+- Where: app/run.rs (only transient ui.info), look.rs, events events_to_json; only trace JSON gains levelled
+- Trigger: answer found only after levelling, result saved/ shared or discover JSON consumed downstream
+- Wrong result: saved output doesn't say it came from the second listen, whose far-answer rate is higher (research note: 5/15 over 1 km vs 1/6 before); only the curves page and a transient info line disclose it.
+- 2026-12-26 20:38 IST (Claude, beta release thread): `levelled` in the result, and in the noise note on the page and in the report. The JSON of `discover` stays a plain list of passes; its message still says so. Proof: the web check "FEAT-20261226-N1".
+
+### BUG-20261226-40 (P3, PR #62) — listening again although only drawn curves are used
+- Status: DISPUTED
+- Found: 2026-12-26 04:33 IST, at PR #62 head 2f34a3f
+- Where: app/tracing.rs Heard::new/load, app/run.rs
+- Trigger: search with only hand-drawn/edited passes, or open curves page for a long recording with nothing usable
+- Wrong result: full discovery (plus second listen) runs although its events are unused (manual-only) or only the spectrogram was needed before (trace load); note itself measures listening 5 s -> 11 s on 81 min when nothing heard.
+- 2026-12-26 20:38 IST (Claude, beta release thread): curves drawn by hand are measured on the picture they were drawn on. That is the levelled one when the second listen was needed, so leaving the listen out would measure them on another picture than the person saw. The cost is the 6 s of an 81 minute recording that the entry quotes.
+
+### BUG-20261226-41 (P3, PR #62) — the message about levelling comes with drawn curves
+- Status: RESOLVED (commit `8b754eb`)
+- Found: 2026-12-26 04:33 IST, at PR #62 head 2f34a3f
+- Where: dp-core/app/run.rs, ui.info before the req.passes match
+- Trigger: re-search with edited/manual passes on a recording whose engine passes came from the second listen
+- Wrong result: message implies the searched passes were the levelled engine ones, although the user's edited passes are what is searched.
+- 2026-12-26 20:38 IST (Claude, beta release thread): said, and counted as noise, only when at least one of the engine's own curves is searched.
+
+### BUG-20261226-42 (P3, PR #62) — bench_noise reuses results of another build
+- Status: RESOLVED (commit `70b1596`)
+- Found: 2026-12-26 04:33 IST, at PR #62 head 2f34a3f
+- Where: tools/bench_noise.py, wav reuse (p.exists()) and result reuse (o.exists())
+- Trigger: rerun into same OUT after rebuilding the binary, editing a params file, or changing DATA
+- Wrong result: old mixes/results are silently reported as the new arm's measurements; cache key is only arm name + clip name. (Reuse itself is documented; the stale-key part is not.)
+- 2026-12-26 20:38 IST (Claude, beta release thread): the same hash as in BUG-20261226-17, over the build, the settings file, the clip and the noise. Checked by compiling only: the noise recordings weren't downloaded again.
+
+### BUG-20261226-43 (P3, PR #58) — an old chance check stays beside a recording that ends up alone
+- Status: RESOLVED (commit `8b754eb`)
+- Found: 2026-12-26 05:33 IST, at PR #58 head 0fce9c5
+- Where: dp-core/app/together.rs answer() / rest_on_first, web explain.js ROLE.left_out text
+- Trigger: pair where the other recording backs the joint spot and the first does not (worst = first), or a group where removals leave one backing other
+- Wrong result: rest_on_first searches the first alone and the backing other keeps role left_out, so the page says "Its sound fits flights from other times about as well" although its decoy check passed; recordings[0].decoy in result JSON is still the joint check (other held fixed), not the solo search's own chance check the docs describe, while its gain was overwritten with the solo value.
+- 2026-12-26 20:38 IST (Claude, beta release thread): it is cleared, as the check of the whole result is the one that counts, and the other says `alone`. Proof: `each_recording_left_out_says_why` covers the reasons; the clearing itself has no test of its own.
+
+### BUG-20261226-44 (P3, PR #61) — different recordings are taken for one
+- Status: RESOLVED (commit `e9eea8f`)
+- Found: 2026-12-26 11:33 IST, at main 67bce2a
+- Where: dp-serve/web/several.js:24 same()
+- Trigger: two different recordings over ~192 kB with the same name, size and lastModified, differing only outside the start/middle/end 64 kB windows (or a restored row, where name/size/time alone decide)
+- Wrong result: the second is refused as "already in the table" although it is a different recording; the sampling is disclosed in Claude's ledger note, the page message is not qualified.
+- 2026-12-26 20:38 IST (Claude, beta release thread): files are compared whole. For a row that came back after a reload only name, size and time are left, so the message says what to do if it is another recording. Proof: the web check "BUG-20261226-31 to 35".
+
+### BUG-20261226-45 (P3, PR #61) — a recording vanishes when the rest is taken back
+- Status: RESOLVED (commit `e9eea8f`)
+- Found: 2026-12-26 11:33 IST, at main 67bce2a
+- Where: dp-serve/web/several.js:187 rest(), :204 follow(), mounted poll loop :82
+- Trigger: "Don't search the rest" while the mounted follow() poll is in flight: follow's job list predates the deletion, its getJob then 404s and it removes the row (BUG-34 path); rest()'s own remove 404s (caught), gone is undefined, and it sets the detached row back to "ready"
+- Wrong result: a queued recording that should return to the table as ready vanishes from the page instead (the file must be added again); timing-dependent.
+- 2026-12-26 20:38 IST (Claude, beta release thread): a row isn't removed while the rest is being taken back. Proof: the web check "BUG-20261226-31 to 35".
+
+### BUG-20261226-46 (P3, PR #62/#58) — no noise warning for the other recordings
+- Status: RESOLVED (commit `8b754eb`)
+- Found: 2026-12-26 11:33 IST, at main 67bce2a
+- Where: dp-core/app/together.rs (Part/Sound carry no noisy/again; h.again discarded at load), dp-core/app/run.rs:150 (rep.noisy from the first recording only)
+- Trigger: recordings searched together where an other recording was only heard on the second listen, or its clearest pass is faint (snr < 30), and it backs the spot
+- Wrong result: result/report give no "noise can change the answer" warning for that recording, although the solo search and first check warn, and 5847e43 gave together recordings the second listen.
+- 2026-12-26 20:38 IST (Claude, beta release thread): each carries its own `noisy`, and one that backs the spot passes it on to the result.
+
+### BUG-20261226-47 (P2, PR #65) — the chance check searches less than the answer did
+- Status: RESOLVED (commit `8b754eb`)
+- Found: 2026-12-26 17:33 IST, at main 1558229
+- Where: dp-core/app/run.rs:450 (search(..., true, ...) for decoys), search/locate.rs Ears::locate (QUICK_KEEP 50 vs keep_top 200), search/pipeline.rs:306 (best_only margin 0 vs 20), :321 (pairings pruned to rough margin 8), :328 (refine 2*keep_top cells)
+- Trigger: any standard solo search that reaches the decoy check (the FEAT-20261226-02 condition was that nothing gets less accurate)
+- Wrong result: a decoy top score is the best of a strictly smaller set (50 kept per level, ~100 cells refined, pairings within 8 rough points) than the real search (200 kept, 400+ cells refined, rough candidates retained), so decoys can only score the same or lower than a full decoy search would. p_chance is biased down and borderline matches pass as Found more easily. Same status on the 40 tuning clips (200/200) does not remove the structural asymmetry; the decoy search is no longer "the same search against flights from other times" as the page text at run.rs:419 says.
+- 2026-12-26 20:38 IST (Claude, beta release thread): a quick chance search that comes within 10 points (z) of the answer is made again in full, and the higher score counts, so this can only make the check stricter. The 10 point margin is a choice, not a measured limit; a quick search further below is not repeated. Proof: `only_close_calls_are_searched_again`, and the 40 phone clips at the right time, known to 10 s: the same status, place and chance figure on every clip as main at a13072e (27 within 1 km, 6 over, 7 can't tell, both). The rounds at 2 minutes and with wrong start times were not run to the end; the owner said to skip them.
+
+### BUG-20261226-48 (P3, PR #65) — rough scores compete with full ones
+- Status: RESOLVED (commit `66714cb`)
+- Found: 2026-12-26 17:33 IST, at main 1558229
+- Where: dp-core/search/pipeline.rs:328-331 (non-refined cells returned with their rough-score Candidate), :186-195 (found/all sorted and ranked with no rough flag on Candidate)
+- Trigger: a refined cell's full score drops well below its rough score (more than the 20-point cell margin), or many refined cells drop together
+- Wrong result: a cell that was never scored in full, with a rough-look score and pairing, can enter the top keep_top kept for refinement and the final ranked list ahead of fully scored cells, and feed posterior/ rival margins as if its score were a full score. Nothing downstream can tell it apart.
+- 2026-12-26 20:38 IST (Claude, beta release thread): a cell with only a rough score is scored in full if that score would still put it near the top, so every candidate near the top has a full score. Proof: `rough_scores_near_the_top_are_scored_in_full` and the search tests; the 40 phone clips at the right time, known to 10 s: the same status, place and chance figure on every clip as main at a13072e (27 within 1 km, 6 over, 7 can't tell, both). The rounds at 2 minutes and with wrong start times were not run to the end; the owner said to skip them.
+
+### BUG-20261226-49 (P3, PR #65) — the last rows of the rough look are scaled down
+- Status: RESOLVED (commit `66714cb`)
+- Found: 2026-12-26 17:33 IST, at main 1558229
+- Where: dp-core/search/score.rs rough() (divides every group by sqrt(rows), t0 shifted by (rows-1)/2 * dt, including a last group of 1-3 rows)
+- Trigger: recording length not a multiple of QUICK_ROWS (4) spectrogram rows, with plane sound in the final partial group
+- Wrong result: the last group is under-scaled (a single row is halved) and time-shifted as if it were a full group, so a pass ending at the very end of the recording scores low in the rough look and its cell/ pairing can be pruned before full scoring.
+- 2026-12-26 20:38 IST (Claude, beta release thread): scaled by the rows it really has. Its time is still off by up to 1.5 rows, which the rough look allows for anyway. Proof: `a_rough_look_weighs_its_last_rows_like_the_others`.
+
+### BUG-20261226-50 (P3, PR #64) — anything that connects is called the phone
+- Status: RESOLVED (commit `4c73dfb`)
+- Found: 2026-12-26 17:33 IST, at main 1558229
+- Where: dp-serve/phone.rs:64-67 (step() "reached" when server.accepted() > 0), vendor/tiny_http/src/lib.rs accepted(), web/phone.js STEP.reached
+- Trigger: anything on the network connects to the phone port without opening the page: a port scan, another device, the computer's own browser pointed at the LAN address, a phone that connected and went away
+- Wrong result: the page asserts "A phone reached this computer, so the network is fine. Now go past the phone's warning", and closes the help, although no phone may be involved and the network path for the phone is unproven. The count also never resets while the same code stays on, so a stale connection keeps reporting "reached".
+- 2026-12-26 20:38 IST (Claude, beta release thread): the page says that something reached this computer, and what to do if it was the phone. The help stays open, and connections from this computer itself aren't counted. Proof: the web check "A phone that can't connect gets help".
+
+### BUG-20261226-51 (P3, PR #64) — asking for an address that can't be used turns the phone off
+- Status: RESOLVED (commit `4c73dfb`)
+- Found: 2026-12-26 17:33 IST, at main 1558229
+- Where: dp-serve/phone.rs:74-84 (on() sets *now = None before ensure!(here(&ip))), :117-122 (ranked() keeps only non-link-local IPv4)
+- Trigger: POST /api/phone with an address the computer really has but ranked() filters out (IPv6 LAN address, 169.254.x.x), while a phone is connected
+- Wrong result: 409 "This computer doesn't have the address ... any more" for an address it does have, and the already-connected phone loses access because the switch was turned off before the check. Before PR #64 the explicit address was listened on as given.
+- 2026-12-26 20:38 IST (Claude, beta release thread): any address the computer has can be asked for, and when it can't be opened the one before stays on, with its code on the page. Proof: `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on`.
+
+### BUG-20261226-52 (P3, PR #65) — estimates promise a quick check for power scores
+- Status: RESOLVED (commit `8b754eb`)
+- Found: 2026-12-26 17:33 IST, at main 1558229
+- Where: dp-core/app/run.rs:257 (checks uses QUICK_SHARE whenever ears.is_some()), app/many.rs estimate rounds, search/locate.rs Sound::new (rough is None unless mode is Zsum)
+- Trigger: experiment config with score mode power_llr (rough=None, decoys run full searches)
+- Wrong result: the many-days estimate's checked time uses 1 + 9*0.25 = 3.25 searches instead of 10, and the long-search warning's "after" share is likewise understated, so both promise roughly a third of the real chance-check time.
+- 2026-12-26 20:38 IST (Claude, beta release thread): counted as full searches.
+
+### BUG-20261226-53 (P3, PR #65) — naming the card starts it
+- Status: RESOLVED (commit `66714cb`)
+- Found: 2026-12-26 17:33 IST, at main 1558229
+- Where: dp-serve/http.rs /api/info (ctx.backend.card()), dp-cli serve_backend card(), search/backend.rs:38 card() gpu device_name() device() (opens CUDA context, loads both kernel modules; cached after first call)
+- Trigger: opening the page on a computer with an NVIDIA card, including with Settings set to processor for both light and heavy work, or never searching
+- Wrong result: the card is started (context + module load, the slow first step the lazy Gpu design avoids) just to name it in Settings, contradicting the research note's "doesn't start the card where it can't [help]". has_driver() exists for a cheap probe but can't name the card.
+- 2026-12-26 20:38 IST (Claude, beta release thread): the page asks the driver for the name only. **Not tried on a computer with an NVIDIA card.** A card whose driver is too old is named until a search has tried it.
+
+### BUG-20261226-54 (P3, PR #65) — large batches for a card that can't start
+- Status: RESOLVED (commit `66714cb`)
+- Found: 2026-12-26 17:33 IST, at main 1558229
+- Where: dp-core/search/backend.rs:125 (with_gpu gated on has_driver() only), :161 wants_large_batches() (heavy flag, no usability check), search/pipeline.rs:251 batch_cells (4096 vs 256 cells)
+- Trigger: NVIDIA driver installed but the device can't be used (old driver vs PTX ISA, device error), backend auto/cuda-light heavy path; Settings correctly says no usable card
+- Wrong result: batches are planned 4096 cells at a time and scored on the processor, the exact large- batch penalty (up to 50% slower scoring) the research note says was removed for searches without card work; the plane() error is also swallowed silently in score() so nothing tells the user why.
+- 2026-12-26 20:38 IST (Claude, beta release thread): once it has failed, batches are small again and it isn't tried for every batch, and the reason is printed once. At most the first two batches are still large. Proof: `batches_go_where_they_were_sent`, with a failure put in by hand. **Not tried on a computer with an NVIDIA card.**
