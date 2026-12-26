@@ -109,13 +109,14 @@ Browsers give a page the microphone only over https, so "Record with your phone"
 - With several networks it takes the Wi-Fi or cable before any VPN or virtual machine, told apart by the name and kind of the connection (if-addrs, MIT
   or BSD-3-Clause). The page offers the others too.
 - The page says how far the phone got. A connection without a request means that the network is fine and the phone stopped at the certificate's
-  warning. After 25 seconds without any, it opens the help: same Wi-Fi, VPN, firewall, hotspot.
+  warning. After 25 seconds without any, it opens the help: firewall, same Wi-Fi, VPN, hotspot. On Windows the page says beforehand that the firewall will ask.
 - The code holds a random 128-bit secret. Opening it once gives the phone a cookie; without that every request gets 403. Turning it
   off and on again makes a new secret, which locks earlier phones out.
 - The certificate is made on the spot and never saved. No authority vouches for it, so the phone warns once each time it is new.
 - A phone that is in can do what the page can: see, search and delete recordings. It can't turn the address on or off.
 
-Checked with Chromium as the phone, using its test microphone. **Not tried on a real phone yet**, neither Android nor iPhone.
+Checked with Chromium as the phone, using its test microphone, and once on a real phone (model not known) with a Windows PC on 26 December 2026: the
+recording arrived.
 
 ## Correcting curves
 

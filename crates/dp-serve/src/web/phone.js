@@ -19,14 +19,19 @@ const STEP = {
 /** How long nobody may arrive before the help opens by itself. */
 const PATIENCE = 25000;
 
-const help = () => h("details", { id: "phone-help" }, h("summary", {}, "The phone can't connect?"),
-  h("p", {}, "Try these in order, and open the link on the phone again after each:"),
-  h("ol", {},
-    h("li", {}, "Check that the phone is on the same Wi-Fi as this computer, not on mobile data or a guest network."),
-    h("li", {}, "Turn off any VPN, on this computer and on the phone."),
-    h("li", {}, "Let the app through this computer's firewall. On Windows, search the Start menu for “Allow an app through Windows Firewall”, press “Change settings”, and tick both Private and Public beside dopplerprint. If it isn't listed, add dopplerprint.exe from the app's folder with “Allow another app”."),
-    h("li", {}, "Some Wi-Fi networks, such as those of colleges, hotels and offices, keep devices apart. Then turn on the phone's own hotspot, connect this computer to it, and show the code again. Flight data this computer downloads then uses your mobile data.")),
-  h("p", {}, "You can always record with the phone's own app and send the file to this computer."));
+// The page that shows the code is open on the computer itself.
+const WINDOWS = /Windows/.test(navigator.userAgent);
+
+const help = () => {
+  const firewall = WINDOWS ? "Let the app through the Windows firewall. If you once pressed Cancel when Windows asked, it doesn't ask again. Search the Start menu for “Allow an app through Windows Firewall”, press “Change settings”, and tick both Private and Public beside dopplerprint. If it isn't listed, add dopplerprint.exe from the app's folder with “Allow another app”."
+    : "If this computer has a firewall, let dopplerprint through it.";
+  const others = ["Check that the phone is on the same Wi-Fi as this computer, not on mobile data or a guest network.", "Turn off any VPN, on this computer and on the phone."];
+  return h("details", { id: "phone-help" }, h("summary", {}, "The phone can't connect?"),
+    h("p", {}, "Try these in order, and open the link on the phone again after each:"),
+    h("ol", {}, (WINDOWS ? [firewall, ...others] : [...others, firewall]).map((t) => h("li", {}, t)),
+      h("li", {}, "Some Wi-Fi networks, such as those of colleges, hotels and offices, keep devices apart. Then turn on the phone's own hotspot, connect this computer to it, and show the code again. Flight data this computer downloads then uses your mobile data.")),
+    h("p", {}, "You can always record with the phone's own app and send the file to this computer."));
+};
 
 /** The panel on Locate. `state` is `phone` of /api/info: absent on the phone itself. */
 export function phone() {
@@ -35,6 +40,7 @@ export function phone() {
   const button = (text, on) => h("button", { type: "button", id: on ? "phone-on" : "phone-off", onclick: () => set(on) }, text);
   const off = (error) => body.replaceChildren(h("p", {}, "Your phone can record and show the answer while this computer does the search. Both have to be on the same Wi-Fi."),
     h("p", {}, "This opens DopplerPin to phones that scan the code, until you turn it off or close DopplerPin. They can see and delete your recordings, so use it only on a network you trust."),
+    ...(WINDOWS ? [h("p", { className: "note" }, "The first time, Windows asks whether dopplerprint may use the network. Press Allow. Otherwise the phone can't connect, and Windows doesn't ask again.")] : []),
     h("p", {}, button("Show the code", true)), h("p", { className: "error", role: "alert" }, error || ""));
   const on = ({ url, code, ip, addresses = [] }) => {
     const step = h("p", { id: "phone-step", className: "note", role: "status" }, STEP.waiting), aid = help(), used = addresses.find((a) => a.ip === ip);
