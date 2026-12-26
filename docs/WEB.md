@@ -97,7 +97,8 @@ Pages, tabs and the strip with the way back are in `pages.js`. The pictures on t
 ## Several recordings from one spot
 
 `rerun` accepts `also: [{id}]`, other jobs whose recordings were made at the same spot (at most 7). Each brings its own start time, curves
-and settings; the place comes from the form. The server refuses a recording without a start time, the same sound twice, a search over
+and settings; the place comes from the form. The server refuses a recording without a start time, a recording
+twice (also as another try of it; the engine refuses a second copy of the same sound too), a search over
 several days, the second engine, and a form without a place. A first upload can't have `also`.
 
 ## A phone on the same network
@@ -105,14 +106,17 @@ several days, the second engine, and a form without a place. A first upload can'
 Browsers give a page the microphone only over https, so "Record with your phone" opens a second address for it (`phone.rs`):
 
 - It is off until a page on the computer itself turns it on, and it ends with the program. The usual address stays on this computer only.
-- It listens on the computer's own network address, port 8747 or the next free one, and answers no other host name.
+- It listens on the computer's own network address, the first free port from 8747 to 8756 or else any free one, and answers no other host name.
 - With several networks it takes the Wi-Fi or cable before any VPN or virtual machine, told apart by the name and kind of the connection (if-addrs, MIT
   or BSD-3-Clause). The page offers the others too.
-- The page says how far the phone got. A connection without a request means that the network is fine and the phone stopped at the certificate's
-  warning. After 25 seconds without any, it opens the help: firewall, same Wi-Fi, VPN, hotspot. On Windows the page says beforehand that the firewall will ask.
+- The page says how far the phone got. A connection without a request usually means that the phone stopped at the certificate's warning. It could
+  also be another device, so the page only says that something arrived. Connections from this computer itself don't count. After 25 seconds without any, it opens the help: firewall, same Wi-Fi, VPN, hotspot. On Windows the page says beforehand that the firewall will ask.
 - The code holds a random 128-bit secret. Opening it once gives the phone a cookie; without that every request gets 403. Turning it
-  off and on again makes a new secret, which locks earlier phones out.
+  off and on again makes a new secret, which locks earlier phones out. A request still running when it is turned off can't start a search any more.
 - The certificate is made on the spot and never saved. No authority vouches for it, so the phone warns once each time it is new.
+- **This doesn't stop an attacker who is active on the same network.** They can pose as this computer with a certificate of their own, behind the same
+  warning, and learn the secret from a phone that goes on. "Is it really this computer?" shows the certificate's SHA-256 fingerprint to compare with
+  the one the phone shows. Otherwise use it only on a network whose users you trust.
 - A phone that is in can do what the page can: see, search and delete recordings. It can't turn the address on or off.
 
 Checked with Chromium as the phone, using its test microphone, and once on a real phone (model not known) with a Windows PC on 26 December 2026: the

@@ -2,7 +2,8 @@
 //!
 //! It is off until someone at this computer turns it on, and ends with the program. Browsers give a page the microphone
 //! only over https, so it has a certificate of its own, made on the spot and never saved. No authority vouches for it, so the
-//! phone warns once. The address carries a secret, which the phone gets from the code on this computer's screen.
+//! phone warns once. Someone else on the network could show the phone the same warning, so the page gives the certificate's
+//! fingerprint to compare. The address carries a secret, which the phone gets from the code on this computer's screen.
 
 use crate::http::{self, Ctx};
 use anyhow::{Context, Result, anyhow, ensure};
@@ -23,12 +24,25 @@ pub struct On {
     ip: IpAddr,
     server: Arc<tiny_http::Server>,
     opened: Arc<AtomicBool>,
+    live: Arc<AtomicBool>,
+    fingerprint: String,
 }
 
 /// What a request on the phone's address has to know, and whether one did.
 pub struct Key {
     pub secret: String,
     pub opened: Arc<AtomicBool>,
+    /// Until it is turned off. Requests that arrived before have to stop then too.
+    pub live: Arc<AtomicBool>,
+}
+
+/// What the page shows for the phone.
+pub struct Shown {
+    pub url: String,
+    pub ip: IpAddr,
+    /// SHA-256 of the certificate, as phones show it.
+    pub fingerprint: String,
+    pub addresses: Vec<Address>,
 }
 
 /// An address of this computer that a phone could use.
@@ -43,6 +57,7 @@ pub struct Address {
 
 impl Drop for On {
     fn drop(&mut self) {
+        self.live.store(false, Ordering::SeqCst);
         self.server.unblock();
     }
 }
@@ -60,7 +75,8 @@ impl Switch {
         *self.lock() = None;
     }
 
-    /// How far a phone got: "waiting", "reached" when something connected but didn't get the page yet, or "open". `None` when off.
+    /// How far a phone got: "waiting", "reached" when something other than this computer connected but didn't get the page yet, or "open".
+    /// `None` when off.
     pub fn step(&self) -> Option<&'static str> {
         self.lock().as_ref().map(|o| match () {
             _ if o.opened.load(Ordering::Relaxed) => "open",
@@ -70,21 +86,25 @@ impl Switch {
     }
 
     /// Turns it on at `ip`, or at the likeliest address of this computer. Already on there: nothing changes, so a phone keeps its access.
-    /// Gives the link, the address in use and all there are to choose from.
-    pub fn on(&self, ctx: &Ctx, ip: Option<IpAddr>) -> Result<(String, IpAddr, Vec<Address>)> {
-        let all = addresses();
-        let here = |ip: &IpAddr| ip.is_loopback() || all.iter().any(|a| a.ip == *ip);
+    /// When the new address can't be opened, the one before stays on.
+    pub fn on(&self, ctx: &Ctx, ip: Option<IpAddr>) -> Result<Shown> {
+        let found = if_addrs::get_if_addrs().unwrap_or_default();
+        let addresses = addresses(&found);
+        // Any address of this computer can be asked for, also one that isn't offered.
+        let here = |ip: &IpAddr| ip.is_loopback() || found.iter().any(|i| i.ip() == *ip);
         let mut now = self.lock();
         let stays = now.as_ref().filter(|o| here(&o.ip) && ip.is_none_or(|ip| ip == o.ip));
         if let Some(o) = stays {
-            return Ok((o.url.clone(), o.ip, all));
+            return Ok(Shown { url: o.url.clone(), ip: o.ip, fingerprint: o.fingerprint.clone(), addresses });
         }
-        *now = None; // so a failure below never leaves it on while the page says it is off
-        let ip = ip.or(all.first().map(|a| a.ip)).ok_or_else(|| anyhow!("This computer isn't on a network. Connect it to the same Wi-Fi as the phone."))?;
+        if now.as_ref().is_some_and(|o| !here(&o.ip)) {
+            *now = None;
+        }
+        let ip = ip.or(addresses.first().map(|a| a.ip)).ok_or_else(|| anyhow!("This computer isn't on a network. Connect it to the same Wi-Fi as the phone."))?;
         ensure!(here(&ip), "This computer doesn't have the address {ip} any more. Show the code again.");
-        let (server, addr) = listen(ip)?;
-        let key = Key { secret: secret()?, opened: Default::default() };
-        let (url, opened) = (format!("https://{addr}/open/{}", key.secret), key.opened.clone());
+        let (server, addr, fingerprint) = listen(ip)?;
+        let key = Key { secret: secret()?, opened: Default::default(), live: Arc::new(true.into()) };
+        let (url, opened, live) = (format!("https://{addr}/open/{}", key.secret), key.opened.clone(), key.live.clone());
         let server = Arc::new(server);
         let ctx = Arc::new(Ctx {
             store: ctx.store.clone(),
@@ -97,14 +117,13 @@ impl Switch {
             key: Some(key),
         });
         http::accept(server.clone(), ctx)?;
-        *now = Some(On { url: url.clone(), ip, server, opened });
-        Ok((url, ip, all))
+        *now = Some(On { url: url.clone(), ip, server, opened, live, fingerprint: fingerprint.clone() });
+        Ok(Shown { url, ip, fingerprint, addresses })
     }
 }
 
 /// This computer's addresses on its networks, the likeliest for a phone first.
-fn addresses() -> Vec<Address> {
-    let found = if_addrs::get_if_addrs().unwrap_or_default();
+fn addresses(found: &[if_addrs::Interface]) -> Vec<Address> {
     ranked(found.iter().filter(|i| i.is_oper_up()).map(|i| (i.name.clone(), i.ip(), i.is_p2p())).collect(), way_out())
 }
 
@@ -143,14 +162,15 @@ fn way_out() -> Option<IpAddr> {
     Some(s.local_addr().ok()?.ip())
 }
 
-fn listen(ip: IpAddr) -> Result<(tiny_http::Server, SocketAddr)> {
-    let ssl = certificate(ip)?;
+/// The server, its address and the fingerprint of its certificate.
+fn listen(ip: IpAddr) -> Result<(tiny_http::Server, SocketAddr, String)> {
+    let (ssl, fingerprint) = certificate(ip)?;
     let mut last = None;
     for port in (PORT..PORT + 10).chain([0]) {
         match tiny_http::Server::https((ip, port), ssl.clone()) {
             Ok(s) => {
                 let addr = s.server_addr().to_ip().context("server has no IP address")?;
-                return Ok((s, addr));
+                return Ok((s, addr, fingerprint));
             }
             Err(e) => last = Some(e),
         }
@@ -158,7 +178,7 @@ fn listen(ip: IpAddr) -> Result<(tiny_http::Server, SocketAddr)> {
     Err(anyhow!("Couldn't open an address for the phone: {}", last.map_or_else(String::new, |e| e.to_string())))
 }
 
-fn certificate(ip: IpAddr) -> Result<tiny_http::SslConfig> {
+fn certificate(ip: IpAddr) -> Result<(tiny_http::SslConfig, String)> {
     let year = 1970 + (SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() / 31_556_952) as i32;
     let mut p = rcgen::CertificateParams::new(vec![ip.to_string()])?;
     // iPhones turn down certificates that are valid for longer than 825 days.
@@ -166,7 +186,10 @@ fn certificate(ip: IpAddr) -> Result<tiny_http::SslConfig> {
     p.distinguished_name.push(rcgen::DnType::CommonName, "DopplerPin on this network");
     p.extended_key_usages.push(rcgen::ExtendedKeyUsagePurpose::ServerAuth);
     let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
-    Ok(tiny_http::SslConfig { certificate: p.self_signed(&key)?.pem().into_bytes(), private_key: key.serialize_pem().into_bytes() })
+    let cert = p.self_signed(&key)?;
+    let print = ring::digest::digest(&ring::digest::SHA256, cert.der());
+    let print = print.as_ref().iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":");
+    Ok((tiny_http::SslConfig { certificate: cert.pem().into_bytes(), private_key: key.serialize_pem().into_bytes() }, print))
 }
 
 fn secret() -> Result<String> {

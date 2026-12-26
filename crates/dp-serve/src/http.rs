@@ -2,7 +2,7 @@
 //!
 //! - `GET  /api/info` → `{max_upload_bytes, version, card, phone?}`; `card` names the NVIDIA card that can be used, or is null; `phone` is there when this page can turn on an address for a phone
 //! - `GET  /api/phone` → `{step}`: how far a phone got, "waiting", "reached" or "open"
-//! - `POST /api/phone` `{on, ip?}` → `{url, code, ip, addresses: [{ip, name, unlikely}]}`: turns that address on or off, only for a page on this computer
+//! - `POST /api/phone` `{on, ip?}` → `{url, code, ip, fingerprint, addresses: [{ip, name, unlikely}]}`: turns that address on or off, only for a page on this computer
 //! - `GET  /api/jobs` → `{jobs: [Job], total}`: the newest [`LISTED`], with only what a list shows; `?before={id}` gives
 //!   the ones older than that recording
 //! - `POST /api/jobs` raw audio body, `X-Filename`, `X-Locate: <percent-encoded JobForm JSON>` → 202 Job
@@ -148,6 +148,9 @@ fn route(ctx: &Ctx, req: &mut Request) -> Resp {
     let path = req.url().split('?').next().unwrap_or("").to_string();
     let method = req.method().clone();
     if let Some(key) = &ctx.key {
+        if closed(ctx) {
+            return shut();
+        }
         if path.strip_prefix("/open/").is_some_and(|k| phone::same(k, &key.secret)) {
             let cookie = format!("{COOKIE}={}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=2592000", key.secret);
             key.opened.store(true, Ordering::Relaxed);
@@ -355,7 +358,7 @@ fn for_phone(ctx: &Ctx, req: &mut Request) -> Resp {
         Ok(i) => i,
         Err(_) => return error(400, "That isn't a network address."),
     };
-    match switch.on(ctx, ip).and_then(|(url, ip, all)| Ok(json!({ "code": phone::code(&url)?, "url": url, "ip": ip, "addresses": all }))) {
+    match switch.on(ctx, ip).and_then(|s| Ok(json!({ "code": phone::code(&s.url)?, "url": s.url, "ip": s.ip, "fingerprint": s.fingerprint, "addresses": s.addresses }))) {
         Ok(v) => ok(v),
         Err(e) => error(409, &e.to_string()),
     }
@@ -441,7 +444,20 @@ fn ask(ctx: &Ctx, req: &mut Request, id: &str, answer: impl FnOnce(&Path, Value)
     }
 }
 
+/// Whether this is a phone's address that was turned off. A request can have arrived before.
+fn closed(ctx: &Ctx) -> bool {
+    ctx.key.as_ref().is_some_and(|k| !k.live.load(Ordering::SeqCst))
+}
+
+fn shut() -> Resp {
+    error(403, "This address was turned off on the computer. Scan the new code there.")
+}
+
 fn enqueue(ctx: &Ctx, mut job: Job) -> Resp {
+    if closed(ctx) {
+        ctx.store.discard(&job.id);
+        return shut();
+    }
     job.created = now();
     job.updated = job.created;
     if let Err(e) = ctx.store.save(&job) {

@@ -288,6 +288,7 @@ impl Server {
 
         let accepted = Arc::new(AtomicUsize::new(0));
         let inside_accepted = accepted.clone();
+        let own = local_addr.clone().to_ip().map(|a| a.ip());
         let inside_close_trigger = close_trigger.clone();
         let inside_messages = messages.clone();
         thread::spawn(move || {
@@ -297,8 +298,10 @@ impl Server {
             log::debug!("Running accept thread");
             while !inside_close_trigger.load(Relaxed) {
                 let new_client = match server.accept() {
-                    Ok((sock, _)) => {
-                        inside_accepted.fetch_add(1, Relaxed);
+                    Ok((sock, peer)) => {
+                        if peer.is_none_or(|p| p.ip().is_loopback() || Some(p.ip()) != own) {
+                            inside_accepted.fetch_add(1, Relaxed);
+                        }
                         use util::RefinedTcpStream;
                         let (read_closable, write_closable) = match ssl {
                             None => RefinedTcpStream::new(sock),
@@ -378,6 +381,7 @@ impl Server {
     }
 
     /// How many connections arrived so far, also those that ended before a request, as when a phone turns down the certificate.
+    /// Those from the server's own address, unless that is a loopback one, come from this computer and don't count.
     pub fn accepted(&self) -> usize {
         self.accepted.load(Relaxed)
     }
