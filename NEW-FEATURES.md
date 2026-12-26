@@ -388,6 +388,18 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   listening and symphonia's tags. Proof: `app::filetime::tests`, `a_look_at_a_recording_keeps_nothing`, and the web checks with those two names.
 - 2026-12-26 01:50 IST (Claude, robustness), new entry FEAT-20261226-R1: `ACCEPTED` and `DONE` in `a8ca900`. Reads more recordings: Apple Lossless, AIFF, CAF, MP2, and long WAV files
   (RF64, BW64), with symphonia's own readers. W64, WMA, AC-3 and Opus with more than two channels still aren't read, and say so. Proof: `audio/tests.rs`.
+- 2026-12-26 01:25 IST (Claude, same spot thread), new entry FEAT-20261226-S1, chosen by the owner from a list of ideas: `ACCEPTED`, `DONE` in the commits that name it.
+  Search several recordings made at one spot, at any times, as one: each keeps its own clock and flights, and their scores are added. A
+  recording that fits no better than flights from other times would is left out. This is the "same-site" idea in echolocate's `fuse-site`
+  ([note](docs/research/similar_projects_2026-11-05.md)); no code was taken, as it has to work on this engine's own scores.
+  On real clips from one site, half the answers lay within 0.22 km for pairs and 0.05 km for threes (0.35 km alone) with times known to 10 s, and 0.16 km for
+  pairs (0.91 km alone) at 60 s. With all times wrong: 0 answers of 16 at 10 s, but 4 of 13 at 60 s, 3 of which the ordinary search gives too
+  ([measurements and limits](docs/research/recordings_together_2026-12-26.md)). Proof: `one_other_recording_cannot_overrule_the_first`,
+  `recordings_of_one_spot_are_searched_as_one`, `recordings_of_one_spot_can_be_searched_together`, and the web check with this number.
+- 2026-12-26 01:45 IST (Claude, same spot thread), new entry FEAT-20261226-S2, chosen by the owner from a list of ideas: `ACCEPTED`, `DONE` in the
+  commit that names it. Record on a phone while the computer searches: a code on Locate opens the site on the phone over https. This is the
+  https route that FEAT-20261225-03 left open. Reused: tiny_http's own https with a current rustls, rcgen, qrcode. Checked with Chromium as the
+  phone, **not on a real phone**. Proof: `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on` and the web check with this number.
 - 2026-12-26 03:05 IST (Claude, thread "Find a recording's clock error"), new entry FEAT-20261226-01, from the owner's request for new features:
   `ACCEPTED` and `DONE` in the commits that name it. Notices that the start time given is wrong when only another start within 2 minutes fits, and
   otherwise says how far the spot moves if the clock was 30 s off. Outdoor sites: 7 right and 1 wrong, from 5 and 3 (used for tuning). Phone clips

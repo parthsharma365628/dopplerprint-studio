@@ -41,6 +41,17 @@ pub struct JobForm {
     /// Flight logs from `POST /api/logs`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub logs: Vec<Log>,
+    /// Other recordings from the same spot to search together with this one. Their own forms say when they were made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<Also>,
+}
+
+/// Another recording, with its name kept in case it is deleted later.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Also {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
 }
 
 /// A flight log of the user's own. Several searches can use one.
