@@ -20,6 +20,7 @@
 
 <p align="center">
   <b>Download for <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/Dopplerprint-Windows.zip">Windows</a> or <a href="https://github.com/parthsharma365628/dopplerprint-studio/releases/download/mac-app/Dopplerprint-Mac.zip">Mac</a></b>
+  &nbsp;·&nbsp; <a href="#main-features">Main features</a>
   &nbsp;·&nbsp; <a href="#try-it">Try it</a>
   &nbsp;·&nbsp; <a href="#how-often-it-is-right">How often it is right</a>
   &nbsp;·&nbsp; <a href="docs/USAGE.md">Command line guide</a>
@@ -34,6 +35,62 @@ matches the two, shows the spot on a map, and says "can't tell" when the match c
   <img src="docs/img/readme/result-3d.jpg" alt="A result in 3D: the plane's path curving around the located spot, sound spreading from the plane, and the recording's spectrogram below" width="100%">
 </p>
 <p align="center"><sub>A bundled example: a real logged flight over Marion, Ohio, with simulated engine sound. The answer is 20 m from the true spot.</sub></p>
+
+## Main features
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/img/readme/locate.jpg" alt="The Locate form with a file chosen, a note that the recording looks usable, its sound drawn below, and a circle on the map around the rough place"><br>
+      <b>Checks your recording first.</b> Before anything is downloaded, it says whether a usable plane can be heard. It also fills in the start time if the file has one.</td>
+    <td width="50%" valign="top"><img src="docs/img/readme/from-the-microphone.jpg" alt="The plane seen from the microphone's place on the ground, with where to look and its height, speed and distance"><br>
+      <b>Replays the flyover.</b> Watch the plane in step with the sound, on a map or in 3D over real terrain, from above, from behind or from the microphone.</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/img/readme/mirror-spot.jpg" alt="Two mirror-image areas on either side of a straight flight path"><br>
+      <b>Shows every place it could be.</b> One straight pass sounds the same from both sides of the plane's path, so there is a mirror spot. The heatmap and the outlined 90% region show both.</td>
+    <td valign="top"><img src="docs/img/readme/cant-tell.jpg" alt="The result Can't tell where this was recorded, with what to try next"><br>
+      <b>Says when it doesn't know.</b> Each match is searched again with flights from nine other times. If any of those fits as well, no location is given. This is the same sound with the clock half an hour out.</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/img/readme/several.jpg" alt="A table of three recordings: two located, and one with a wrong clock that says Can't tell"><br>
+      <b>Searches many recordings.</b> Drop in several files or a whole folder. They are searched one after another, and the table can be saved for a spreadsheet.</td>
+    <td valign="top"><img src="docs/img/readme/report.jpg" alt="The top of a saved report: the coordinates, confidence, start time and a map"><br>
+      <b>Saves a report.</b> One page with the map, the planes and how sure the answer is. Anyone can open or print it without the app. It never contains the recording.</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/img/readme/curves.jpg" alt="The six steps from raw sound to the pitch curve"><br>
+      <b>Lets you fix its work.</b> See how each pitch curve was found, step by step. Leave out, move or redraw one, then search again.</td>
+    <td valign="top"><img src="docs/img/readme/home.jpg" alt="The home page: locate a recording, see samples or read how to use it, beside a sample flying past in 3D"><br>
+      <b>Comes with samples and a guide.</b> Three finished results open with no recording and no download. The guide goes from recording to reading the answer.</td>
+  </tr>
+</table>
+
+<sub>All pictures show the bundled samples: a real logged flight with simulated engine sound.</sub>
+
+**When the recording is difficult**
+
+- **Combine recordings:** search up to eight recordings from one spot as one. A second plane can rule out the mirror spot
+  ([what was measured](docs/research/recordings_together_2026-12-26.md)).
+- **Hear planes through noise:** when no usable plane is heard, it listens again with the background levelled out. It warns you when noise nearly hides
+  the plane, because that can change the answer ([what was measured](docs/research/noise_2026-12-26.md)).
+- **Search an unknown date:** look through up to a month ([how](#if-you-dont-know-the-date)).
+- **Compare close matches:** when several flights fit about equally well, each gets a tab with its own values and map, marked "Possible, not
+  confirmed". At most one of them is right, and it can be none.
+- **Use your own flight log:** add a GPX, KML or CSV file for a plane the public data misses.
+
+**To check an answer**
+
+- **Check a claim:** ask whether a recording fits the place someone says it was made.
+- **Get a second opinion:** search again with a separate method, or compare with another program's answer.
+- **Try a spot:** drag a pin and compare the pitch heard there with your recording.
+
+**To record and share**
+
+- **Record here:** record with the computer's microphone, and see if a plane is about to pass.
+- **Record with your phone:** scan a code to record on a phone in the same network, while the computer does the search. Not tried on a real phone yet.
+- **Save:** export a picture, a film of the flyover, or files for other mapping programs.
+
+Every feature is described in [docs/WEB.md](docs/WEB.md).
 
 ## Try it
 
@@ -52,8 +109,6 @@ To stop, close the black window on Windows, or quit Dopplerprint from the Dock o
 
 DopplerPin used to be called Dopplerprint Studio. The downloads, the app file, its data folder and the `dopplerprint` command keep the old
 name, so nothing you already have stops working.
-
-<p align="center"><img src="docs/img/readme/locate.jpg" alt="The Locate a recording form with a file chosen, its sound drawn below, and a circle on the map around the rough place" width="85%"></p>
 
 ### On a Mac
 
@@ -89,44 +144,6 @@ Under **How sure is the date?**, choose anything from two days to a month from t
 - **Any time of day** never gives a confirmed location, only a list of possible matches.
 - **Tested so far:** one clip, over at most 3 days. A full week or month hasn't been tested, and neither has running it on a graphics card. The
   [research note](docs/research/many_days_2026-12-25.md) has the figures.
-
-## What it does
-
-**Shows how it got the answer.** Play the recording and watch the flyover in step with it, on a map or in 3D over real terrain. The
-panel says where in the sky to look, and how high, how fast and how far away the plane is.
-
-**Shows the other places it could be.** One straight pass sounds the same from both sides of the plane's path, so there is a
-mirror spot. The heatmap and the outlined 90% region show both.
-
-**Shows each plane that fits closely.** When several flights fit about equally well, each gets a tab with its own values and map, marked
-"Possible, not confirmed". At most one of them is right, and it can be none.
-
-**Says when it doesn't know.** Each match is searched again with flights from nine other times. If any of those fits as well, no location is given.
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/img/readme/mirror-spot.jpg" alt="Two mirror-image areas on either side of a straight flight path"><br><sub>One straight pass fits two spots, and both are shown</sub></td>
-    <td width="50%"><img src="docs/img/readme/cant-tell.jpg" alt="The result Can't tell where this was recorded, with what to try next"><br><sub>The same sound with the clock half an hour out: can't tell</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/img/readme/from-the-microphone.jpg" alt="The plane seen from the microphone's place on the ground"><br><sub>The plane as seen from the microphone</sub></td>
-    <td><img src="docs/img/readme/curves.jpg" alt="The six steps from raw sound to the pitch curve"><br><sub>How the pitch curve was found, step by step</sub></td>
-  </tr>
-</table>
-
-It can also:
-
-- **Fix the curves:** leave out, move or redraw a pitch curve, then search again.
-- **Try a spot:** drag a pin and compare the pitch heard there with your recording.
-- **Combine recordings:** search several recordings from one spot as one. A second plane can rule out the mirror spot ([what was measured](docs/research/recordings_together_2026-12-26.md)).
-- **Check a claim:** ask whether a recording fits the place someone says it was made.
-- **Get a second opinion:** search again with a separate method, or compare with another program's answer.
-- **Record here:** record with the computer's microphone, and see if a plane is about to pass.
-- **Record with your phone:** scan a code to record on a phone in the same network, while the computer does the search. Not tried on a real phone yet.
-- **Use your own flight log:** add a GPX, KML or CSV file for a plane the public data misses.
-- **Save:** export a picture, a film of the flyover, or files for other mapping programs.
-
-Every feature is described in [docs/WEB.md](docs/WEB.md).
 
 ## How it works
 
@@ -239,6 +256,8 @@ node tools/web_checks.js                # the site in a real browser (needs Play
 
 - One straight pass can't tell the two sides of the plane's path apart. A second aircraft or a turn settles it.
 - A match by pure chance still gets through about 1 time in 10. Trying many times or places until something fits makes that worse.
+- Noise makes answers less accurate. With wind, traffic, park sounds or voices added to the phone clips, 10 of 15 answers were within 1 km where the second
+  listen made a difference, against 29 of 34 on the clips as they are ([research note](docs/research/noise_2026-12-26.md)).
 - A sudden throttle change can put the answer over 1 km off.
 - Turning flights were measured almost only on simulated sound.
 - Aircraft that don't broadcast their position are missing from the flight logs.
