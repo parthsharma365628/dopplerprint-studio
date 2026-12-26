@@ -64,6 +64,18 @@ const setStart = async (p, iso) => { await p.fill("#day", iso.replace(/^..(..)-(
 const startOf = (p) => p.evaluate(() => document.querySelector("#start").value);
 
 const CHECKS = {
+  "FEAT-20261226-02: the first match is shown as unconfirmed while it is checked, and leaves no trace when it is turned down": async (b, base) => {
+    const events = [{ stage: "search", fraction: 0.6, message: "Searching" }, { stage: "first", fraction: 0.7, message: "First match", at: { lat: 40.4123, lon: -83.2011 } }, { stage: "decoys", fraction: 0.8, message: "Checking other times" }];
+    let now = { ...job("inconclusive"), state: "running", outcome: null, events: events.slice(0, 1) };
+    const d = structuredClone(sample("one-pass")); Object.assign(d.result, { status: "inconclusive", location: null, posterior: null, reasons: [{ code: "chance_match", message: "may be chance" }], possible: [] });
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: () => now, ...files(d) }); await p.goto(`${base}#job-${ID}`);
+    await p.waitForSelector(".steps"); assert.equal(await p.locator("#first-match").count(), 0); assert.equal(await p.locator(".pin").count(), 0);
+    now = { ...now, events };
+    await p.waitForSelector("#first-match"); assert.match(await p.textContent("#first-match"), /still checking.*40\.4123, -83\.2011.*Don't rely on it yet/s);
+    await p.waitForSelector(".pin-guess"); assert.equal(await p.locator(".pin-best").count(), 0); assert.match(await p.textContent(".pin-guess"), /still checking/);
+    now = job("inconclusive"); await p.waitForSelector("#first-match", { state: "detached" });
+    await sleep(500); assert.doesNotMatch(await p.textContent("body"), /First match, still checking/); assert.equal(await p.locator(".pin-best").count(), 0); assert.deepEqual(p.problems, []); await p.close();
+  },
   "FEAT-20261226-S2: a code opens the site on a phone, and only the computer itself offers it": async (b, base) => {
     const asked = [], code = ["101", "010", "111"], url = "https://192.168.1.5:8747/open/0123456789abcdef";
     let fail = true;

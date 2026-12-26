@@ -232,7 +232,7 @@ impl PageUi<'_> {
     fn send(&self, stage: &str, message: &str) {
         self.sent.set(Some(Instant::now()));
         let message = message.trim().trim_end_matches('.').to_string();
-        (self.page.progress)(Progress { stage: stage.into(), fraction: self.fraction.get(), message });
+        (self.page.progress)(Progress { stage: stage.into(), fraction: self.fraction.get(), message, at: None });
     }
 }
 
@@ -244,6 +244,11 @@ impl Ui for PageUi<'_> {
     fn step(&self, stage: &str, fraction: f64, msg: &str) {
         self.fraction.set(Some(fraction));
         self.send(stage, msg);
+    }
+
+    fn first_match(&self, lat: f64, lon: f64, msg: &str) {
+        let at = Some(Location { lat, lon, radius_m: None });
+        (self.page.progress)(Progress { stage: "first".into(), fraction: self.fraction.get(), message: msg.into(), at });
     }
 
     // Saved to job.json like the downloads, so only whole-percent changes and a refresh now and then go on.
@@ -282,6 +287,16 @@ impl Ui for PageUi<'_> {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn the_first_match_reaches_the_page_with_its_place() {
+        let said = RefCell::new(Vec::new());
+        let link = Link { progress: &|p: Progress| said.borrow_mut().push(p), stopped: &|| false };
+        let ui = PageUi { page: &link, allow_download: true, refused: Cell::new(false), fraction: Cell::new(Some(0.7)), pct: Cell::new(u64::MAX), sent: Cell::new(None) };
+        ui.first_match(40.4, -83.2, "First match, still checking");
+        let p = said.borrow()[0].clone();
+        assert_eq!((p.stage.as_str(), p.at.map(|a| (a.lat, a.lon))), ("first", Some((40.4, -83.2))));
+    }
 
     #[test]
     fn the_time_left_is_sent_again_within_one_percent() {

@@ -9,6 +9,26 @@ use dp_core::app::{self, LocateRequest, QuietUi, Status};
 use dp_core::eval::distance_m;
 use locate_fixture::{Fixture, Setup, local_edt};
 
+/// Keeps what is said, with the place of a first match.
+#[derive(Default)]
+struct Said(std::cell::RefCell<Vec<Line>>);
+
+/// What was said, and the place it came with.
+type Line = (String, Option<(f64, f64)>);
+
+impl app::Ui for Said {
+    fn info(&self, msg: &str) {
+        self.0.borrow_mut().push((msg.into(), None));
+    }
+    fn first_match(&self, lat: f64, lon: f64, msg: &str) {
+        self.0.borrow_mut().push((msg.into(), Some((lat, lon))));
+    }
+    fn confirm(&self, _: &str) -> bool {
+        false
+    }
+    fn progress(&self, _: &str, _: u64, _: u64) {}
+}
+
 #[test]
 fn locates_synthetic_flyover_offline() {
     let fx = Fixture::build();
@@ -23,7 +43,16 @@ fn locates_synthetic_flyover_offline() {
         offline: true,
         ..LocateRequest::default()
     };
-    let rep = app::locate(&req, &QuietUi).unwrap();
+    let ui = Said::default();
+    let rep = app::locate(&req, &ui).unwrap();
+    // The best match is told before the chance check, once, and as unconfirmed.
+    let said = ui.0.into_inner();
+    let first: Vec<usize> = (0..said.len()).filter(|&i| said[i].1.is_some()).collect();
+    let check = said.iter().position(|s| s.0.starts_with("Checking the match beats chance")).unwrap();
+    assert_eq!(first, [check - 1]);
+    let (msg, Some(at)) = &said[first[0]] else { unreachable!() };
+    assert!(msg.starts_with("First match, still checking") && msg.contains("N1134F") && msg.contains("may still turn out to be chance"), "{msg}");
+    assert!(distance_m(at.0, at.1, fx.obs.0, fx.obs.1) < 400.0);
     eprintln!("{}locate took {:.1} s", app::text::render(&rep), rep.runtime_s);
     assert_eq!(rep.status, Status::Found, "{:?}", rep.message);
     let loc = rep.location.as_ref().unwrap();

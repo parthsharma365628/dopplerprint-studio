@@ -58,6 +58,7 @@ impl LocateBackend for FakeBackend {
                 stage: (*stage).into(),
                 fraction: Some(i as f64 / STAGES.len() as f64),
                 message: (*message).into(),
+                at: None,
             });
             std::thread::sleep(self.step_delay);
         }

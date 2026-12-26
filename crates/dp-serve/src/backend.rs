@@ -100,6 +100,9 @@ pub struct Progress {
     pub fraction: Option<f64>,
     /// One human sentence shown under the progress bar.
     pub message: String,
+    /// Stage `first` only: the best match so far, which is still being checked and may be withheld in the end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<Location>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]

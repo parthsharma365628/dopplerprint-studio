@@ -410,6 +410,12 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         _ => rep.status = Status::Found,
     }
     if rep.status == Status::Found {
+        if let Some((lat, lon)) = rep.posterior.as_ref().map(|p| (p.answer.lat, p.answer.lon)).or(rep.location.as_ref().map(|l| (l.lat, l.lon))) {
+            let mut planes: Vec<String> = rep.aircraft.iter().map(|m| m.registration.clone().unwrap_or_else(|| m.icao24.clone())).collect();
+            planes.sort();
+            planes.dedup();
+            ui.first_match(lat, lon, &format!("First match, still checking: {lat:.4}, {lon:.4}, from {}. It may still turn out to be chance.", planes.join(" and ")));
+        }
         ui.step("decoys", 0.7, "Checking the match beats chance: same search against flights from other times...");
         let mut watch = Watch::new(ui, "decoys", "Checking other times", (0.7, 0.97), decoy::REGIONAL * plan.windows.len());
         // One round repeats the whole search, so that searching more start times also gives chance more tries.

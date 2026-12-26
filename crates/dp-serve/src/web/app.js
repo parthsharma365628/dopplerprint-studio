@@ -359,11 +359,14 @@ function progressPanel(job) {
   const last = job.events.at(-1), at = STAGES.findIndex(([k]) => k === job.events.findLast((e) => STAGES.some(([s]) => s === e.stage))?.stage);
   const seen = new Set(job.events.map((e) => e.stage));
   const long = job.events.findLast((e) => e.stage === "long");
+  const first = job.state === "running" && job.events.findLast((e) => e.at);
   const skipped = (k, i) => i < at && !seen.has(k);
   return [h("p", { className: "file" }, job.file_name),
     h("h1", {}, job.state === "queued" ? "Waiting its turn" : "Working on it"),
     h("p", { role: "status" }, job.state === "queued" ? (job.ahead ? `${job.ahead} other recording${job.ahead > 1 ? "s are" : " is"} first.` : "Starting now.") : sentence(last?.message || "Starting")),
     h("progress", { max: 1, "aria-label": "Progress", ...(last?.fraction != null ? { value: last.fraction } : {}) }),
+    first && h("div", { className: "note", id: "first-match" }, h("strong", {}, "First match, still checking"),
+      h("p", {}, `The best match so far is near ${first.at.lat.toFixed(4)}, ${first.at.lon.toFixed(4)}. It is on the map with a question mark. Don't rely on it yet: if flights from other times fit as well, it will be turned down.`)),
     h("ol", { className: "steps" }, STAGES.map(([k, name, text], i) => (skipped(k, i) || (k === "nationwide" && (job.form.near || job.form.claim)) ? null
       : h("li", { className: i < at ? "done" : i === at ? "now" : "" }, h("strong", {}, name), h("span", {}, text))))),
     long && h("p", {}, sentence(long.message)),
@@ -375,7 +378,7 @@ function progressPanel(job) {
 }
 
 async function openJob(id, mine) {
-  let wait = 700, drawnArea = false;
+  let wait = 700, drawnArea = false, pinned = false;
   for (;;) {
     let job;
     try { job = await api.getJob(id); }
@@ -392,6 +395,8 @@ async function openJob(id, mine) {
       const s = searched(job.form);
       if (s) { const { center: [lng, lat], km } = s; map.area(s.center, km * 1000); map.fit([[lng - km / 85, lat - km / 111], [lng + km / 85, lat + km / 111]], 50, 13); }
     }
+    const first = job.state === "running" && job.events.findLast((e) => e.at)?.at;
+    if (first && !pinned) { pinned = true; map.pin("guess", "guess", [first.lon, first.lat], { label: "First match, still checking" }); }
     panel(progressPanel(job));
     await new Promise((r) => setTimeout(r, wait)); wait = Math.min(wait * 1.2, 2500);
     if (mine !== route) return;
