@@ -275,7 +275,7 @@ export class TraceView extends EventTarget {
   explain() {
     const own = this.step === LAST && this.items.find((x) => x.key === this.picked && x.points);
     if (!this.pen) this.say(!own ? STEPS[this.step][2] : own.snap ? "Drag the points, or move them with the arrow keys. The curve goes to the strongest sound near them, so it may not move until you drag close to another line. To draw it exactly yourself, untick Snap to the nearest line."
-      : "Drag the points, or move them with the arrow keys. The curve is used just as you draw it.");
+      : "Drag the points, or move them with the arrow keys. The curve is used just as you draw it. Take care: a curve that misses the sound can give a wrong place that still counts as found. Tick Snap to the nearest line unless you are sure.");
   }
   mark() { this.steps?.querySelectorAll("button").forEach((b, i) => (i === this.step ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current"))); }
   startShow() {
