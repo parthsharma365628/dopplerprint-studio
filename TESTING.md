@@ -45,6 +45,9 @@ npm install --no-save playwright@1.63.0 && npx playwright install --with-deps ch
 node tools/web_checks.js
 ```
 
+Some checks have time limits, so run this with nothing else busy. A check that fails can be run alone: `node tools/web_checks.js "part of its name"`.
+The whole run has not been confirmed to pass on a quiet machine.
+
 ## 4. The 40 phone recordings
 
 Real recordings from [Zenodo 24075029](https://zenodo.org/records/24075029) (CC BY 4.0). Needs the internet: zenodo.org (133 MB),
@@ -59,6 +62,10 @@ Each clip is searched twice: with its true start time, and with one 100 to 200 m
 published figures: start time good to 10 s, 4 km search radius (centre up to 2 km from the true spot), real ground heights, **still air** (no wind data).
 The wrong offsets and search centres come from a fixed seed, so every run uses the same ones. Finished searches are reused on a rerun.
 
+Run time is about 1 to 2 hours, mostly downloads. That is an estimate; it has not been timed end to end.
+
+Expected, from [the line-ends note](docs/research/line_ends_2026-12-26.md) and the beta release (not re-measured when this file was written):
+
 | Start time | Clips | Within 1 km | Over 1 km off | Can't tell |
 |---|---|---|---|---|
 | Right | 40 | 29 | 4 | 7 |
@@ -66,6 +73,26 @@ The wrong offsets and search centres come from a fixed seed, so every run uses t
 
 Other numbers in `docs/research` were measured with other inputs (sea level, or real wind), so don't compare them with these.
 Many clips were also used to tune the engine, so this checks that nothing changed, not how well it does on new recordings.
+
+### Where the true answers are
+
+In the Zenodo record itself, `final_results_40_cases.csv`: `audio_file`, `audio_start_utc` (time of the first sample), `observer_lat`, `observer_lon`.
+The record's `README.txt` explains them, and each clip's folder holds its flight track.
+
+### Other recordings
+
+A clip is usable if it is a propeller aircraft or helicopter passing by, in the contiguous US, on a day adsb.lol has flight data for,
+with the UTC time of its first sample and the recorder's place known independently of this program. Formats: WAV, MP3, FLAC, OGG, M4A.
+
+To score a set the same way, put the files beside a CSV with the columns `case,audio_file,audio_start_utc,observer_lat,observer_lon`
+(times like `2026-05-17T22:20:09Z`) and run, once for each UTC date in it:
+
+```bash
+python3 tools/bench_chance.py target/release/dopplerprint <cache> 2026-05-17 <out folder> --clips my.csv --setups tight --n 1000 --online
+```
+
+`<out folder>/results.jsonl` then has one line per search: an answer is `status` "found"; it is right if `err_km` is 1 or less and `arm` is "right",
+otherwise wrong. Anything else is "can't tell". Keep recordings used to tune anything apart from new ones.
 
 ## Not covered here
 
