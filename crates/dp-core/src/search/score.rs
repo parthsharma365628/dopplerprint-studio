@@ -132,10 +132,13 @@ impl ScoringPlane {
         let n_t = s.n_t.div_ceil(rows);
         let mut data = vec![0.0; n_t * s.n_f];
         for (group, dst) in s.data.chunks(rows * s.n_f).zip(data.chunks_exact_mut(s.n_f)) {
-            for row in group.chunks_exact(s.n_f) {
+            let joined = group.chunks_exact(s.n_f);
+            // The last ones may be fewer.
+            let scale = (joined.len() as f32).sqrt();
+            for row in joined {
                 dst.iter_mut().zip(row).for_each(|(d, v)| *d += v);
             }
-            dst.iter_mut().for_each(|d| *d /= (rows as f32).sqrt());
+            dst.iter_mut().for_each(|d| *d /= scale);
         }
         let spec = LogSpectrogram { t0: s.t0 + 0.5 * (rows - 1) as f64 * s.dt, dt: s.dt * rows as f64, n_t, data, ..*s };
         Self { spec, mode: self.mode }

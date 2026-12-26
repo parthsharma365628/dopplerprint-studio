@@ -4,7 +4,7 @@ The condition for this work was that the answers stay as good as before. "Old" i
 
 ## What changed
 
-- **A rough look first** (`crates/dp-core/src/app/pipeline.rs`). Every cell is scored roughly, and only the promising ones in full: the best 200, plus every
+- **A rough look first** (`crates/dp-core/src/search/pipeline.rs`). Every cell is scored roughly, and only the promising ones in full: the best 200, plus every
   cell within 20 points of the best. The searches of the chance check need only their best score, so they keep 50. Not used for recordings
   searched together, the whole country or the second engine.
 - **Hopeless pairings are skipped** by a lower bound on what they can cost (`search/path.rs`). This can't change a result.

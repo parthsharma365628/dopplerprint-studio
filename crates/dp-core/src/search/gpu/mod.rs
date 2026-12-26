@@ -43,6 +43,24 @@ pub fn device_name() -> Result<&'static str, String> {
     device().map(|d| d.name.as_str())
 }
 
+/// The GPU's name without starting it, unless it was tried and doesn't work.
+pub fn named() -> Option<String> {
+    use cudarc::driver::result;
+    match DEVICE.get() {
+        Some(d) => d.as_ref().ok().map(|d| d.name.clone()),
+        None if !has_driver() => None,
+        None => {
+            static NAME: OnceLock<Option<String>> = OnceLock::new();
+            NAME.get_or_init(|| result::init().and_then(|()| result::device::get(0)).and_then(result::device::get_name).ok()).clone()
+        }
+    }
+}
+
+/// Whether it is worth trying: there is a driver, and the GPU hasn't failed to start.
+pub fn may_work() -> bool {
+    has_driver() && !matches!(DEVICE.get(), Some(Err(_)))
+}
+
 /// Whether an NVIDIA driver is installed. Quick; the GPU isn't started.
 pub fn has_driver() -> bool {
     // SAFETY: only looks for the library.

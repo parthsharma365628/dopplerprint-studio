@@ -261,10 +261,13 @@ pub(super) fn score_level(
     timing: &mut SearchTiming,
     seen: &mut dyn FnMut(usize) -> bool,
 ) -> Option<Vec<(Option<Candidate>, usize)>> {
-    let batch = batch_cells(inp.scorer, inp.events);
     let mut out = Vec::with_capacity(level.len());
     let mut pending: Option<Batch<'_>> = None;
-    for chunk in level.chunks(batch).map(Some).chain([None]) {
+    let mut left = level;
+    loop {
+        let (chunk, rest) = left.split_at(batch_cells(inp.scorer, inp.events).min(left.len()));
+        left = rest;
+        let chunk = Some(chunk).filter(|c| !c.is_empty());
         let ((next, plan_s), scored) = rayon::join(
             || {
                 let t = Instant::now();
@@ -286,12 +289,15 @@ pub(super) fn score_level(
             return None;
         }
         pending = next;
+        if pending.is_none() {
+            return Some(out);
+        }
     }
-    Some(out)
 }
 
 /// `score_level` after a rough look at every cell. Cells that look promising are scored in full, with the pairings that look
-/// about as good as the cell's best. The others keep their rough score, or are left out when only the best is wanted.
+/// about as good as the cell's best. The others keep their rough score, or are left out when only the best is wanted. A rough score never
+/// competes with full ones: a cell that would still be near the top once those are known is scored in full too.
 fn score_promising(
     inp: &SearchInput<'_>,
     rough: &Rough<'_>,
@@ -302,12 +308,15 @@ fn score_promising(
 ) -> Option<Vec<(Option<Candidate>, usize)>> {
     let mut looked: Vec<(Candidate, CellPlan<'_>)> = Vec::new();
     let mut out: Vec<(Option<Candidate>, usize)> = Vec::with_capacity(level.len());
-    let batch = batch_cells(rough.scorer, inp.events);
+    let mut passed: Vec<(Candidate, usize)> = Vec::new();
     let margin = if rough.best_only { 0.0 } else { ROUGH_CELL_MARGIN };
-    for (i, chunk) in level.chunks(batch).enumerate() {
-        if !seen(i * batch) {
+    let mut left = level;
+    while !left.is_empty() {
+        if !seen(level.len() - left.len()) {
             return None;
         }
+        let (chunk, rest) = left.split_at(batch_cells(rough.scorer, inp.events).min(left.len()));
+        left = rest;
         let t = Instant::now();
         let mut b = plan_batch(inp, rough.scorer, p, chunk);
         timing.plan_s += t.elapsed().as_secs_f64();
@@ -326,8 +335,8 @@ fn score_promising(
         looked.sort_by(|a, b| b.0.score.total_cmp(&a.0.score));
         let top = looked.first().map_or(0.0, |l| l.0.score);
         let n = looked.partition_point(|l| l.0.score >= top - margin).max(ROUGH_CELLS * p.keep_top).min(looked.len());
-        let rest = looked.drain(n..).map(|(c, pl)| (Some(c), pl.hyps.len()));
-        if rough.best_only { drop(rest) } else { out.extend(rest) }
+        let rest = looked.drain(n..).map(|(c, pl)| (c, pl.hyps.len()));
+        if rough.best_only { drop(rest) } else { passed.extend(rest) }
         timing.score_s += t.elapsed().as_secs_f64();
     }
     let t = Instant::now();
@@ -336,12 +345,35 @@ fn score_promising(
         if !seen(level.len()) {
             return None;
         }
-        let some: Vec<CellPlan<'_>> = plans.by_ref().take(batch).collect();
+        let some: Vec<CellPlan<'_>> = plans.by_ref().take(batch_cells(inp.scorer, inp.events)).collect();
         let jobs: Vec<Vec<Job>> = some.par_iter().map(|pl| jobs_of(inp, inp.scorer, p, pl)).collect();
         out.extend(score_planned(inp, p, Batch { plans: some, jobs: jobs.into_iter().flatten().collect() }));
     }
+    while !passed.is_empty() {
+        let near = near_the_top(out.iter().filter_map(|o| Some(o.0.as_ref()?.score)).collect(), p.keep_top);
+        let (again, rest): (Vec<_>, Vec<_>) = passed.into_iter().partition(|c| c.0.score >= near);
+        passed = rest;
+        if again.is_empty() {
+            break;
+        }
+        let cells: Vec<Cell> = again.iter().map(|c| c.0.cell).collect();
+        for some in cells.chunks(batch_cells(inp.scorer, inp.events)) {
+            if !seen(level.len()) {
+                return None;
+            }
+            out.extend(score_cells(inp, p, some));
+        }
+    }
+    out.extend(passed.into_iter().map(|(c, n)| (Some(c), n)));
     timing.score_s += t.elapsed().as_secs_f64();
     seen(level.len()).then_some(out)
+}
+
+/// The score from which a cell counts beside these full scores: among the `keep` best, or within `ROUGH_CELL_MARGIN` of the best.
+fn near_the_top(mut full: Vec<f64>, keep: usize) -> f64 {
+    full.sort_by(|a, b| b.total_cmp(a));
+    let Some(top) = full.first() else { return f64::NEG_INFINITY };
+    full.get(keep.saturating_sub(1)).map_or(f64::INFINITY, |k| *k).min(top - ROUGH_CELL_MARGIN)
 }
 
 struct Batch<'c> {
@@ -489,4 +521,18 @@ fn best_candidate(
         }
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rough_scores_near_the_top_are_scored_in_full() {
+        // Full scores fell far below the rough ones: a cell passed over at 60 would now lead.
+        assert_eq!(near_the_top(vec![40.0, 55.0, 30.0], 2), 35.0, "within the margin of the best");
+        assert_eq!(near_the_top(vec![100.0, 50.0, 10.0], 2), 50.0, "among those refined");
+        assert_eq!(near_the_top(vec![100.0], 2), 80.0);
+        assert_eq!(near_the_top(vec![], 2), f64::NEG_INFINITY, "no full score: everything counts");
+    }
 }
