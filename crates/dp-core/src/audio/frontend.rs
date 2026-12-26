@@ -21,6 +21,8 @@ pub struct FrontEnd {
     pub auto_mains: bool,
     /// Zero bins holding a persistent narrowband line (hum, motor slip, local tones); see docs/AUDIO.md.
     pub mask_lines: bool,
+    /// `WhitenParams::local_octaves`.
+    pub local_octaves: f64,
 }
 
 impl Default for FrontEnd {
@@ -35,6 +37,7 @@ impl Default for FrontEnd {
             mains_hz: None,
             auto_mains: false,
             mask_lines: true,
+            local_octaves: 0.0,
         }
     }
 }
@@ -65,6 +68,7 @@ impl FrontEnd {
     pub fn spectrogram(&self, audio: &Audio) -> LogSpectrogram {
         let w = WhitenParams {
             mains_hz: self.resolved_mains_hz(audio),
+            local_octaves: self.local_octaves,
             ..Default::default()
         };
         let a = decimate_for(audio, self.f_max);

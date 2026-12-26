@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::audio::{self, Audio, LogSpectrogram, SpecParams, log_power_spectrogram};
 use crate::events::explain::{self, Line, Trace, event_from_curve};
 use crate::events::{
-    DiscoverConfig, Dropped, Event, MAX_EVENT_D_RATIO, MIN_PASS_P, SAME_PASS_S, discover_refined, select,
+    DiscoverConfig, Dropped, Event, MAX_EVENT_D_RATIO, MIN_PASS_P, SAME_PASS_S, Listened, listen, select,
 };
 use crate::output::{png, viewer::spectrogram_json};
 
@@ -124,14 +124,22 @@ pub struct Heard {
     pub spec: LogSpectrogram,
     pub cfg: DiscoverConfig,
     pub tuning: Tuning,
+    /// The engine's own passes.
+    pub found: Vec<Event>,
+    /// They were only heard with the background levelled out (`events::listen`).
+    pub again: bool,
 }
 
 impl Heard {
     pub fn load(path: &Path, tuning: &Tuning) -> Result<Self> {
         let cfg = tuning.config()?;
         let (audio, _) = audio::decode_band(path, cfg.front.f_max)?;
-        let spec = cfg.front.spectrogram(&audio);
-        Ok(Self { audio, spec, cfg, tuning: tuning.clone() })
+        Ok(Self::new(audio, &cfg, tuning.clone()))
+    }
+
+    pub fn new(audio: Audio, cfg: &DiscoverConfig, tuning: Tuning) -> Self {
+        let Listened { spec, cfg, events, again } = listen(&audio, cfg);
+        Self { audio, spec, cfg, tuning, found: events, again }
     }
 
     /// Every step from sound to passes, as the page draws it.
@@ -145,6 +153,7 @@ impl Heard {
         json!({
             "duration_s": self.audio.duration_s(),
             "settings": self.tuning,
+            "levelled": self.again,
             "defaults": Tuning::default(),
             "ranges": RANGES.map(|(name, lo, hi, step)| json!({ "name": name, "min": lo, "max": hi, "step": step })),
             "images": {
@@ -181,15 +190,11 @@ impl Heard {
     pub fn events(&self, passes: &[PassSpec]) -> Result<Vec<Event>> {
         ensure!(!passes.is_empty(), "Choose at least one pass to search with.");
         ensure!(passes.len() <= MAX_PASSES, "Choose at most {MAX_PASSES} passes to search with.");
-        let found = if passes.iter().any(|p| matches!(p, PassSpec::Found { .. })) {
-            discover_refined(&self.audio, &self.spec, &self.cfg)
-        } else {
-            Vec::new()
-        };
         let mut out = passes
             .iter()
             .map(|p| match p {
-                PassSpec::Found { found: id } => found
+                PassSpec::Found { found: id } => self
+                    .found
                     .get(*id)
                     .cloned()
                     .ok_or_else(|| anyhow::anyhow!("Pass {} isn't in this recording with these settings.", id + 1)),

@@ -66,6 +66,7 @@ older field in the last column.
 
 `alternatives` are other spots, never the best one.
 
+`noisy` says that noise nearly hides the plane; the page then warns that it can change the answer, and so does the first check.
 `passes_from` says who chose the curves: `engine`, `tuned` (settings were changed) or `edited` (picked or drawn by hand).
 
 ## Comparing answers
@@ -205,6 +206,8 @@ It listens the way a search does and calls a file usable when at least one pass 
   and 2 got “can't tell”.
 - The joined clips are too short to hold a slow pass of a car or a train, so real traffic is untested. ESC-50's helicopters came
   out usable and are not counted as everyday sound.
+- Since 26 December the engine listens a second time when nothing usable is heard. On 48 kinds of ESC-50 sound without aircraft, sirens
+  and insects come out usable ([note](research/noise_2026-12-26.md)). The table above is from before that.
 - A 4-minute file takes about 1 second and an 81-minute one 17 seconds, on a 4-core cloud computer.
 
 ## Several recordings

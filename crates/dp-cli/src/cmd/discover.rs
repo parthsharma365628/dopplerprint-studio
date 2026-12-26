@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use dp_core::audio;
-use dp_core::events::{DiscoverConfig, discover_refined, events_to_json};
+use dp_core::events::{DiscoverConfig, Listened, events_to_json, listen};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -36,21 +36,19 @@ pub fn run(a: Args) -> anyhow::Result<()> {
 
     let (audio, info) = audio::decode_band(&a.audio, cfg.front.f_max)?;
     let t_dec = t0.elapsed().as_secs_f64();
-    let spec = cfg.front.spectrogram(&audio);
-    let t_spec = t0.elapsed().as_secs_f64();
-    let events = discover_refined(&audio, &spec, &cfg);
+    let Listened { spec, events, again, .. } = listen(&audio, &cfg);
     drop(audio);
     eprintln!(
-        "{}: {} Hz {}ch {} ({:.0} s): {} events; decode {:.1} s, spectrogram {:.1} s, discover {:.1} s",
+        "{}: {} Hz {}ch {} ({:.0} s): {} events{}; decode {:.1} s, discover {:.1} s",
         a.audio.display(),
         info.sample_rate,
         info.channels,
         info.codec,
         spec.n_t as f64 * spec.dt,
         events.len(),
+        if again { " after levelling the background" } else { "" },
         t_dec,
-        t_spec - t_dec,
-        t0.elapsed().as_secs_f64() - t_spec
+        t0.elapsed().as_secs_f64() - t_dec
     );
     for e in &events {
         let b = &e.fit.best;

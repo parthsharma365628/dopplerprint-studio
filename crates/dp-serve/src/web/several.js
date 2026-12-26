@@ -32,8 +32,8 @@ async function same(a, b) {
 }
 
 /** What the first check says, in a few words, and whether a search is worth it. */
-function short({ verdict, passes_s, why }) {
-  if (verdict === "usable") return [`Yes, at ${new Intl.ListFormat("en").format(passes_s.map(clockAt))}`, true];
+function short({ verdict, passes_s, noisy, why }) {
+  if (verdict === "usable") return [`Yes, at ${new Intl.ListFormat("en").format(passes_s.map(clockAt))}${noisy ? ". Noisy, which can change the answer" : ""}`, true];
   return [verdict === "nothing" && why ? `Probably not. ${why}` : "Probably not", false];
 }
 

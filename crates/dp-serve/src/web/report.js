@@ -1,6 +1,6 @@
 // A result as one page for someone without the app: no scripts and nothing fetched, so it opens anywhere and prints.
 import { h, save, toast } from "./dom.js";
-import { answer, chance, claimed, clockSection, facts, spots, FROM } from "./result.js";
+import { answer, chance, claimed, clockSection, facts, noise, spots, FROM } from "./result.js";
 import { searched } from "./possible.js";
 import { joint, recordings } from "./together.js";
 import { ENGINE, confidenceText, metresText, areaText, coordText, sentence } from "./explain.js";
@@ -90,6 +90,7 @@ export function page(c, { spec, pic, credit }) {
     h("p", { className: "top" }, `DopplerPin report, ${stamp(Date.now())}`), !job && h("p", { className: "note" }, "This is a sample that comes with DopplerPin, not someone's recording."),
     at ? h("h1", {}, `Recorded near ${coordText(at[1], at[0])}`) : h("h1", {}, "Can't tell where this was recorded"),
     h("p", {}, "Recording: ", h("strong", {}, title)),
+    noise(r),
     at ? [
       even && h("p", { className: "note" }, `Or near ${coordText(even.lat, even.lon)}, ${metresText(even.distance_km * 1000)} ${even.direction}. The two fit about as well as each other: ${Math.round(r.posterior.modes[0].probability * 100)}% here, ${Math.round(even.probability * 100)}% there.`),
       h("dl", {}, h("dt", {}, "Confidence"), h("dd", {}, h("strong", {}, r.confidence?.level || "not rated"), ". ", confidenceText(r.confidence)),

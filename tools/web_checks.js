@@ -685,6 +685,7 @@ const CHECKS = {
     await go(p, base, "new"); assert.ok(!(await p.isVisible("#heard")));
     assert.match(await say({ verdict: "usable", passes_s: [62.1] }), /^This recording looks usable\. .* goes by at 1:02\. With only one, .* not a promise/);
     assert.match(await say({ verdict: "usable", passes_s: [62.1, 118] }), /goes by at 1:02 and 1:58\. This is a quick check/);
+    assert.match(await say({ verdict: "usable", passes_s: [62.1, 118], noisy: true }), /1:58\. It is hard to make out over the noise\. Wind, .* can change the answer\. This is/);
     assert.match(await say({ verdict: "doubtful" }), /^This recording probably won't work\. /);
     assert.match(await say({ verdict: "nothing", why: "The recording is silent." }), /^This recording probably won't work\. The recording is silent\. You can still try\.$/);
     assert.ok(await p.isEnabled("#submit"));
@@ -1303,6 +1304,30 @@ const CHECKS = {
     assert.deepEqual(p.problems, []);
   },
 
+  async "FEAT-20261226-N1: curves heard only with the background levelled out say so"(b, base) {
+    for (const levelled of [true, false]) {
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), [`POST /api/jobs/${ID}/trace`]: { ...sample("one-pass-trace"), levelled } });
+      await p.goto(`${base}#trace-${ID}`); await p.waitForSelector(".curves li");
+      assert.equal(/Nothing usable was heard at first/.test(await p.textContent("#panel")), levelled);
+      assert.deepEqual(p.problems, []);
+    }
+  },
+
+  async "FEAT-20261226-N1: a noisy recording says that noise can change the answer"(b, base) {
+    for (const s of ["found", "inconclusive"]) for (const noisy of [true, false]) {
+      const d = sample("one-pass"), r = s === "found" ? d.result : { ...d.result, status: s, message: "It may be chance.", location: null, posterior: null };
+      const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job(s), ...files({ ...d, result: { ...r, noisy } }) });
+      await go(p, base, `job-${ID}`); await p.waitForSelector("#panel h1");
+      assert.equal(/Wind, traffic, voices and other noisy sounds can change the answer/.test(await p.textContent("#panel")), noisy, `${s} ${noisy}`);
+      if (process.env.SHOTS && noisy) await p.screenshot({ path: `${process.env.SHOTS}/noisy-${s}.png` });
+      if (noisy && s === "found") {
+        await p.click("#report"); await p.waitForSelector("#report-save:enabled", { timeout: 60000 });
+        const [f] = await Promise.all([p.waitForEvent("download"), p.click("#report-save")]); assert.match(fs.readFileSync(await f.path(), "utf8"), /noisy sounds can change the answer/, "the saved report says so too");
+      }
+      assert.deepEqual(p.problems, []);
+    }
+  },
+
   async "Curves: settings trace again, and can be undone"(b, base) {
     const trace = sample("one-pass-trace"), asked = [];
     const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), [`POST /api/jobs/${ID}/trace`]: (q) => { const { settings } = q.postDataJSON(); asked.push(settings); return settings?.min_snr > 15 ? { ...trace, settings, passes: [] } : { ...trace, settings: settings || trace.settings }; } });
@@ -1349,7 +1374,7 @@ const CHECKS = {
 
   async "FEAT-20261226-M1 several recordings are checked, searched one after another and listed"(b, base) {
     const looks = { "a.mp3": { saved: { t: 1788873810, wall: null, is_start: false }, heard: { duration_s: 600, verdict: "usable", passes_s: [62.1], why: null }, error: null },
-      "b.mp3": { saved: null, heard: { duration_s: 60, verdict: "usable", passes_s: [5, 40], why: null }, error: null }, "c.mp3": { saved: { t: 1788873600, wall: null, is_start: true }, heard: { duration_s: 60, verdict: "nothing", passes_s: [], why: "The recording is silent." }, error: null } };
+      "b.mp3": { saved: null, heard: { duration_s: 60, verdict: "usable", passes_s: [5, 40], noisy: true, why: null }, error: null }, "c.mp3": { saved: { t: 1788873600, wall: null, is_start: true }, heard: { duration_s: 60, verdict: "nothing", passes_s: [], why: "The recording is silent." }, error: null } };
     const jobs = []; let listening = 0, most = 0;
     const p = await open(b, base, {
       "POST /api/look": async (q) => { most = Math.max(most, ++listening); await sleep(60); listening--; return looks[decodeURIComponent(q.headers()["x-filename"])]; },
@@ -1360,7 +1385,7 @@ const CHECKS = {
     const line = (name) => p.locator(".several tbody tr", { hasText: name }), files = ["b.mp3", "a.mp3", "c.mp3", "notes.txt", "._a.mp3"].map((name) => ({ name, mimeType: name.endsWith("mp3") ? "audio/mpeg" : "text/plain", buffer: mp3 }));
     // More than one file in the ordinary box leads here as well.
     await go(p, base, "new"); await p.setInputFiles("#file", files); await p.waitForSelector(".several tbody tr"); assert.equal(await p.evaluate(() => location.hash), "#several");
-    await line("c.mp3").getByText("The recording is silent").waitFor();
+    await line("c.mp3").getByText("The recording is silent").waitFor(); await line("b.mp3").getByText("Noisy, which can change the answer").waitFor();
     assert.deepEqual(await p.$$eval(".several .name", (e) => e.map((x) => x.textContent)), ["a.mp3", "b.mp3", "c.mp3"]); assert.equal(most, 1, "one at a time");
     assert.match(await p.textContent("#several-say"), /^1 file left out because it isn't sound\. 2 recordings still need a start time or a place\./);
     assert.ok(await p.isDisabled("#several-go")); assert.ok(!(await line("c.mp3").locator("input[type=checkbox]").isChecked()), "a silent one isn't searched unless asked for");

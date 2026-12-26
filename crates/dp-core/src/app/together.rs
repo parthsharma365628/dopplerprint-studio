@@ -30,7 +30,7 @@ use crate::adsb::flightlog::{FlightLog, merge};
 use crate::audio::Audio;
 use crate::config::Config;
 use crate::dem::Dem;
-use crate::events::{Event, discover_refined, select};
+use crate::events::{Event, select};
 use crate::geo::albers::Cell;
 use crate::search::hypothesis::{DISCOVERED_UNEXPLAINED_COST, UNEXPLAINED_ID};
 use crate::search::pipeline::{Candidate, SearchInput};
@@ -225,7 +225,7 @@ impl<'a> Together<'a> {
             let prior = start_prior(&given, r.start_tolerance.as_deref(), duration_s).map_err(of)?;
             let found = match &r.passes {
                 Some(p) => h.events(p)?,
-                None => discover_refined(&h.audio, &h.spec, &h.cfg),
+                None => h.found.clone(),
             };
             let events = if r.passes.is_some() { found.clone() } else { select(&found, r.max_events).into_iter().map(|i| found[i].clone()).collect() };
             let mut params = first.params.clone();

@@ -339,3 +339,34 @@ fn parallel_decimation_equals_streaming() {
         assert_eq!(got, want, "n {n} q {q}");
     }
 }
+
+#[test]
+fn levelling_across_pitch_removes_noise_that_raises_only_some_pitches() {
+    // Two octaves of a six-octave band swell together every few seconds; one bin among them holds a tone for a while.
+    let (n_t, n_f, bpo, tone) = (400, 97, 16.0, 24);
+    let freqs: Vec<f64> = (0..n_f).map(|b| 20.0 * (b as f64 / bpo).exp2()).collect();
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut uniform = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f32 / (1u64 << 53) as f32
+    };
+    let power: Vec<f32> = (0..n_t * n_f)
+        .map(|i| {
+            let (t, b) = (i / n_f, i % n_f);
+            let swell = if b < 32 && (t / 12) % 2 == 1 { 2.0 } else { 0.0 };
+            let held = if b == tone && (150..250).contains(&t) { 2.0 } else { 0.0 };
+            (swell + held + uniform()).exp()
+        })
+        .collect();
+    let contrast = |local_octaves: f64| {
+        let z = whiten::whiten(&power, n_t, n_f, 0.25, &freqs, &WhitenParams { local_octaves, ..Default::default() });
+        let mean = |b: usize, t: std::ops::Range<usize>| t.clone().map(|t| z[t * n_f + b]).sum::<f32>() / t.len() as f32;
+        // The tone over what the swells alone leave in a bin beside it.
+        let swells = (0..n_t).filter(|t| (t / 12) % 2 == 1).map(|t| z[t * n_f + tone + 4].abs()).sum::<f32>() / 200.0;
+        mean(tone, 150..250) / swells
+    };
+    let (off, on) = (contrast(0.0), contrast(0.5));
+    assert!(on > 1.3 * off, "tone over swells: {off:.2} without levelling, {on:.2} with");
+}

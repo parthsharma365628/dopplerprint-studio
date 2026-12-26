@@ -388,6 +388,14 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   listening and symphonia's tags. Proof: `app::filetime::tests`, `a_look_at_a_recording_keeps_nothing`, and the web checks with those two names.
 - 2026-12-26 01:50 IST (Claude, robustness), new entry FEAT-20261226-R1: `ACCEPTED` and `DONE` in `a8ca900`. Reads more recordings: Apple Lossless, AIFF, CAF, MP2, and long WAV files
   (RF64, BW64), with symphonia's own readers. W64, WMA, AC-3 and Opus with more than two channels still aren't read, and say so. Proof: `audio/tests.rs`.
+- 2026-12-26 03:50 IST (Claude, thread "Hear planes through wind and traffic"), new entry FEAT-20261226-N1, proposed by Claude after the owner asked for new features: `ACCEPTED` and `DONE` in `3777cd0`.
+  When no usable plane is heard, the engine listens again with wind, traffic and voices levelled out across pitch. An open-source noise reducer (noisereduce, MIT) was tried
+  first and lost tones, so none is used. On 240 noisy mixes not used for tuning: 171 right tones instead of 157, 41 wrong instead of 39. On the 24 mixes it changes that
+  could be searched: 10 answers within 1 km instead of 5, 5 over 1 km instead of 1; with a wrong start time 4 answers instead of 3 (`docs/research/noise_2026-12-26.md`).
+  Proof: `a_second_listen_only_when_nothing_was_heard`, `levelling_across_pitch_removes_noise_that_raises_only_some_pitches` and the web check "FEAT-20261226-N1".
+- 2026-12-26 11:00 IST, addition to FEAT-20261226-N1, asked for by the owner: `DONE` in the commit that adds this line. The result and the first check say that wind, traffic,
+  voices and other noise can change the answer when noise nearly hides the plane. It warns on 6 of 39 phone clips as they are and 92 of 94 with noise 12 dB louder added.
+  Proof: the web check "FEAT-20261226-N1: a noisy recording says that noise can change the answer".
 - 2026-12-26 02:52 IST (Claude, thread "Locate many recordings at once"), new entry FEAT-20261226-M1, OPTIONAL: `ACCEPTED` and `DONE` in the commit that adds this line. The owner
   asked for new features overnight; the idea is Claude's. "Several recordings": add files or a folder, each is checked for a usable plane and its start time, the ticked ones are searched one
   after another, and a table shows the results and can be saved for a spreadsheet. The engine and the server are unchanged. Reading dropped folders is from file-selector (MIT).

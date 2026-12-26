@@ -34,7 +34,7 @@ use crate::adsb::TrackQuery;
 use crate::audio::{self, Audio};
 use crate::config::Config;
 use crate::dem::{Dem, geoid_undulation};
-use crate::events::{DiscoverConfig, Event, discover_refined, select};
+use crate::events::{DiscoverConfig, Event, noisy, select};
 use crate::search::global::AMBIGUITY_MARGIN;
 use crate::search::hypothesis::UNEXPLAINED_ID;
 use crate::search::pipeline::Candidate;
@@ -127,15 +127,17 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let mut plan = plan(req, &prior, rep.duration_s)?;
 
     ui.step("passes", 0.15, "Listening for aircraft passes...");
-    let spec = dcfg.front.spectrogram(&audio);
     let tuned = req.tuning.as_ref().is_some_and(|t| !t.is_default());
     rep.passes_from = if req.passes.is_some() { PassesFrom::Edited } else if tuned { PassesFrom::Tuned } else { PassesFrom::Engine };
-    let heard = Heard { audio, spec, cfg: dcfg, tuning: req.tuning.clone().unwrap_or_default() };
+    let heard = Heard::new(audio, &dcfg, req.tuning.clone().unwrap_or_default());
+    if heard.again {
+        ui.info("nothing usable was heard at first; a plane was heard after levelling out the background noise");
+    }
     let events = match &req.passes {
         Some(p) => heard.events(p)?,
-        None => discover_refined(&heard.audio, &heard.spec, &heard.cfg),
+        None => heard.found.clone(),
     };
-    let Heard { audio, spec, .. } = heard;
+    let Heard { audio, spec, again, .. } = heard;
     rep.events_found = events.len();
     if events.is_empty() {
         return stop(rep, Code::NoPasses, &no_passes(&audio));
@@ -144,6 +146,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         Some(_) => events,
         None => select(&events, req.max_events).into_iter().map(|i| events[i].clone()).collect(),
     };
+    rep.noisy = again || noisy(&events);
 
     let fo = FetchOptions { offline: req.offline, yes: req.yes, keep_raw: req.keep_raw, max_cache_gb: req.max_cache_gb };
     let reach = near.as_ref().map(|a| flights::bbox(a, TRACK_REACH_M));

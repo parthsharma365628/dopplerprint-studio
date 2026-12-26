@@ -72,6 +72,15 @@ pub const SAME_PASS_S: f64 = 10.0;
 /// nationwide form.
 pub const MAX_EVENT_D_RATIO: f64 = 1000.0;
 
+/// Below this detection z even the clearest tone barely stands out from the other sounds. It was picked on 20 phone
+/// clips with noise mixed in and checked on 20 others: docs/research/noise_2026-12-26.md.
+const CLEAR_SNR: f64 = 30.0;
+
+/// Whether wind, traffic, voices or other noise nearly hides the passes in `events`.
+pub fn noisy<'a>(events: impl IntoIterator<Item = &'a Event>) -> bool {
+    events.into_iter().map(|e| e.snr).reduce(f64::max).is_some_and(|z| z < CLEAR_SNR)
+}
+
 /// Whether an event is enough like an aircraft going by, and tells enough about its distance, to place anything.
 pub fn usable(e: &Event) -> bool {
     e.pass_p >= MIN_PASS_P && e.fit.d_range.1 <= MAX_EVENT_D_RATIO * e.fit.d_range.0.max(1e-9)
