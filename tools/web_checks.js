@@ -207,8 +207,21 @@ const CHECKS = {
     assert.match(yes.text, /Recordings searched together.*other\.wav.*Left out.*If the clock was 30 seconds off, the true spot is about 700 m/s); assert.doesNotMatch(yes.html, /href="#/);
     assert.match(yes.said, /shows where and when.*nor is the true spot you gave/s); assert.match(yes.text, /Recorded near 40\.41267, -83\.20107.*medium.*N1134F.*Could it be luck.*keep in mind/s);
     assert.equal(yes.pics, 2); assert.ok(yes.map.colours > 100 && yes.map.light > 150, `a day map with something on it: ${JSON.stringify(yes.map)}`);
-    const no = await make("inconclusive", { status: "inconclusive", location: null, rejected: { lat: 40.412657, lon: -83.201223, score: 100 }, reasons: [{ code: "chance_match", message: "it could be luck" }] });
-    assert.match(no.said, /gives no location/); assert.match(no.text, /Can't tell where.*It could be luck\./s); assert.doesNotMatch(no.html, /40\.4126|83\.2012|N1134F|Recorded near/); assert.equal(no.pics, 1); assert.equal(no.map, null);
+    const no = await make("inconclusive", { status: "inconclusive", location: null, rejected: { lat: 40.412657, lon: -83.201223, score: 100 }, reasons: [{ code: "chance_match", message: `it could be luck near ${d.result.area.label}.` }], flight_logs: ["my farm.gpx"], recordings: [part("left_out"), part("left_out")] });
+    assert.match(no.said, /gives no location and doesn't name the place you searched/); assert.doesNotMatch(no.html, /my farm|bench|other\.wav/); assert.ok(!no.html.includes(d.result.area.label), "the place searched can be where it was made"); assert.match(no.text, /it could be luck near the place searched/i); assert.match(no.text, /Can't tell where.*It could be luck/s); assert.doesNotMatch(no.html, /40\.4126|83\.2012|N1134F|Recorded near/); assert.equal(no.pics, 1); assert.equal(no.map, null);
+  },
+
+  async "BUG-20261226-29 and 30 a report's map is a day chart whatever is on show, and closing the dialog ends its work"(b, base) {
+    const p = await open(b, base); await go(p, base, "example-one-pass"); await p.waitForSelector("#report");
+    const got = await p.evaluate(async () => {
+      const { map } = globalThis.dopplerprint, was = { ...map.s }; Object.assign(map.s, { imagery: true, terrain: true, base: "imagery" });
+      const photo = map.style({}).layers.map((l) => l.type); map.s.base = "terrain"; const hills = map.style({}); Object.assign(map.s, was);
+      const none = { heat: { type: "FeatureCollection", features: [] } }, size = [300, 200], pts = [[-83.2, 40.4], [-83.1, 40.5]], stop = new AbortController(), own = Object.hasOwn(map.map, "triggerRepaint");
+      const one = map.still(pts, none, size, () => {}, stop.signal), two = map.still(pts, none, size, () => {}); stop.abort();
+      const first = await one, resting = Object.hasOwn(map.map, "triggerRepaint"), second = await two;
+      return { raster: photo.includes("raster"), hills: hills.layers.some((l) => l.type === "hillshade") || !!hills.sources.relief, first, resting, second: !!second?.url, after: Object.hasOwn(map.map, "triggerRepaint") === own, left: document.querySelectorAll("body > div[style*='-9999px']").length };
+    });
+    assert.deepEqual(got, { raster: false, hills: false, first: null, resting: true, second: true, after: true, left: 0 }); assert.deepEqual(p.problems, []);
   },
 
   async "BUG-02 the wrong-hour example says how far the search got"(b, base) {
@@ -1505,7 +1518,7 @@ const CHECKS = {
     const look = { saved: { t: 1788873600, wall: null, is_start: true }, heard: { duration_s: 60, verdict: "usable", passes_s: [5], why: null }, error: null }, jobs = []; let info = false, hold = 0;
     const p = await open(b, base, { "GET /api/info": async () => { while (!info) await sleep(50); return { version: "test", max_upload_bytes: 1e9 }; }, "POST /api/look": look, "GET /api/jobs": () => ({ jobs: [...jobs].reverse(), total: jobs.length }),
       "POST /api/jobs": (q) => { const j = job("found", { id: `0123456789ab-00000${jobs.length}`, state: "queued", outcome: null, file_name: decodeURIComponent(q.headers()["x-filename"]) }); jobs.push(j); return { status: 202, json: j }; },
-      ...Object.fromEntries([0, 1].map((i) => [`DELETE /api/jobs/0123456789ab-00000${i}`, async () => { await sleep(hold); jobs.splice(jobs.findIndex((j) => j.id.endsWith(i)), 1); return { deleted: i }; }])) });
+      ...Object.fromEntries([0, 1].map((i) => [`DELETE /api/jobs/0123456789ab-00000${i}`, async () => { jobs.splice(jobs.findIndex((j) => j.id.endsWith(i)), 1); await sleep(hold); return { deleted: i }; }])) });
     const drop = (files, extra = 0) => p.evaluate(([list, extra]) => {
       const entry = ([name, text]) => ({ isDirectory: false, file: (ok) => ok(new File([text], name, { lastModified: 1e12 })) }), batches = [[...Array.from({ length: extra }, (_, i) => entry([`n${i}.txt`, ""])), ...list.map(entry)]];
       const e = new Event("drop", { bubbles: true, cancelable: true }); e.dataTransfer = { files: [], items: [{ kind: "file", webkitGetAsEntry: () => ({ isDirectory: true, createReader: () => ({ readEntries: (ok) => ok(batches.shift() || []) }) }) }] }; document.body.dispatchEvent(e);
@@ -1515,7 +1528,8 @@ const CHECKS = {
     await p.goto(`${base}#several`); await p.waitForFunction(() => globalThis.dopplerprint); await drop([["a.wav", "one"], ["a.wav", "one"], ["a.wav", "two"]]); await sleep(300); assert.equal(await p.$(".several tbody tr"), null); info = true;
     await rows(2); await says(/1 file left out as already in the table/); await p.fill("#several-near", "40.4246, -83.2120");
     // While the rest is being taken back, nothing can be sent.
-    await p.click('#several-go:has-text("Search 2")'); await says(/0 of 2 searched, 0 located\. You can/); hold = 500; await p.click("#several-stop"); await p.waitForFunction(() => document.querySelector("#several-go").disabled);
+    await p.click('#several-go:has-text("Search 2")'); await says(/0 of 2 searched, 0 located\. You can/); hold = 2800; await p.click("#several-stop"); // long enough for the page to ask about them in between (BUG-20261226-45)
+    await p.waitForFunction(() => document.querySelector("#several-go").disabled);
     await p.waitForSelector('#several-go:enabled:has-text("Search 2")'); assert.equal(jobs.length, 0);
     // Known again after a reload, and forgotten for good once the recording was deleted elsewhere.
     await p.click("#several-go"); await says(/0 of 2 searched, 0 located\. You can/); await p.reload(); await rows(2); await drop([["a.wav", "one"]]); await says(/1 file left out as already in the table/); await rows(2);

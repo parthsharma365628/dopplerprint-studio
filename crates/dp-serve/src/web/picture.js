@@ -3,8 +3,8 @@ import { h } from "./dom.js";
 import { css } from "./timeline.js";
 
 /** The same credits the map shows, for what is on it now. */
-export const credits = ({ s, map }, paper) => ["DopplerPin", "Flights: adsb.lol (ODbL)", s.imagery && s.base === "imagery" ? "Imagery: USGS" : `${s.online ? "OpenFreeMap" : "Overture Maps"}, © OpenStreetMap contributors`,
-  ((!paper && map.getTerrain()) || (s.online && s.terrain && s.base === "terrain")) && "Terrain: Mapzen, USGS"].filter(Boolean).join(". ");
+export const credits = ({ s, map }, paper) => ["DopplerPin", "Flights: adsb.lol (ODbL)", !paper && s.imagery && s.base === "imagery" ? "Imagery: USGS" : `${s.online ? "OpenFreeMap" : "Overture Maps"}, © OpenStreetMap contributors`,
+  !paper && (map.getTerrain() || (s.online && s.terrain && s.base === "terrain")) && "Terrain: Mapzen, USGS"].filter(Boolean).join(". ");
 
 /** Draws the current frame. Call it from the map's "render" event, while the frame is still in the canvas. */
 export function compose(out, map, { title, line, note }) {

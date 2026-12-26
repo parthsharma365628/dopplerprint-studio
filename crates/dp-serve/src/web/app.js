@@ -233,7 +233,7 @@ function report(c) {
   if (at) for (const f of c.flights) for (let t = 0; t <= c.result.duration_s; t += 5) { const p = f.at(c.start + t); if (p) pts.push([p[0], p[1]]); }
   if (at) for (const f of regions()) pts.push(...(f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates).flat(2));
   const data = { heat: { type: "FeatureCollection", features: heatCells({ features: feats }, 25, -1) }, region: { type: "FeatureCollection", features: regions() }, tracks: map.data.tracks, area: map.data.area };
-  offer(c, { spec: c.sound, map: at && ((size, draw) => map.still(pts, data, size, draw)), credit: credits(map, true) });
+  offer(c, { spec: c.sound, map: at && ((size, draw, stop) => map.still(pts, data, size, draw, stop)), credit: credits(map, true) });
 }
 
 const panel = (...kids) => { $("panel").replaceChildren(...kids.flat(Infinity).filter(Boolean)); $("panel").scrollTop = 0; };

@@ -171,7 +171,7 @@ export class ChartMap extends EventTarget {
 
   /** The style of the map on show, or of a flat daytime picture of it (`paper`). */
   style(paper) {
-    const s = paper ? { ...this.s, three: false, heat: true, region: true, tracks: true, picking: false, showCoverage: false } : this.s, photo = s.imagery && s.base === "imagery", c = this.night && !paper ? NIGHT : DAY, over = photo ? NIGHT : c; // photos are dark, so draw on them as at night
+    const s = paper ? { ...this.s, base: "chart", terrain: false, three: false, heat: true, region: true, tracks: true, picking: false, showCoverage: false } : this.s, photo = s.imagery && s.base === "imagery", c = this.night && !paper ? NIGHT : DAY, over = photo ? NIGHT : c; // photos are dark, so draw on them as at night
     const sources = {}, credit = '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>';
     let layers;
     if (photo) {
@@ -189,24 +189,26 @@ export class ChartMap extends EventTarget {
     if (!paper) this.scene?.set({ on: s.three, tracks: s.tracks, stretch: s.stretch, colors: { blue: over.blue, magenta: over.magenta, grey: over.grey, halo: over.halo, ink: over.text } });
     const three = s.three ? { sky: { "sky-color": c.sky, "horizon-color": c.haze, "fog-color": c.haze, "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.85, "atmosphere-blend": 0 } } : {};
     if (s.terrain) sources.relief = RELIEF;
-    const land = this.map?.getTerrain();
+    const land = !paper && this.map?.getTerrain();
     if (land) three.terrain = land;
     return { version: 8, sources, ...three, layers: [...layers, ...overlays(over, s)] };
   }
 
   /** A picture of a result for paper: flat, in daytime colours, framed on `points`, whatever the map on show looks like now.
    *  `data` is {heat, region, tracks, area}. `draw(g, place)` adds pins, with `place` turning [lng, lat] into pixels.
-   *  Gives {url, missing}, `missing` when the background hadn't all come in time, or null when no picture could be made. */
-  async still(points, data, [width, height], draw) {
+   *  Gives {url, missing}, `missing` when the background hadn't all come in time, or null when no picture could be made or `stop` was aborted. */
+  async still(points, data, [width, height], draw, stop) {
+    const given = new Promise((r) => stop?.addEventListener("abort", () => r(null)));
     const el = document.createElement("div"); let map;
     el.style.cssText = `position:fixed;left:-9999px;top:0;width:${width}px;height:${height}px`;
     document.body.append(el);
-    this.map.triggerRepaint = () => {}; // the map on show rests meanwhile: without a graphics card the two together take half a minute
+    this.stills = (this.stills || 0) + 1; this.map.triggerRepaint = () => {}; // the map on show rests meanwhile: without a graphics card the two together take half a minute
     try {
       const b = new gl.LngLatBounds(); points.forEach((p) => b.extend(p));
       map = new gl.Map({ container: el, style: this.style(data), bounds: b, fitBoundsOptions: { padding: 60, maxZoom: 14 }, interactive: false, attributionControl: false, pixelRatio: 0.5, fadeDuration: 0 });
       let failed = false; map.on("error", (e) => { failed = true; console.warn("report map:", e.error?.message); });
-      const came = await Promise.race([once(map, "idle").then(() => true), wait(12000)]);
+      const came = await Promise.race([once(map, "idle").then(() => true), wait(12000), given]);
+      if (stop?.aborted) return null;
       map.setPixelRatio(2); // the frames until everything had come were only to get it here, so they were small and quick
       const shot = once(map, "render").then(() => {
         const src = map.getCanvas(), out = document.createElement("canvas"), g = out.getContext("2d");
@@ -215,9 +217,9 @@ export class ChartMap extends EventTarget {
         return { url: out.toDataURL("image/jpeg", 0.88), missing: !came || failed };
       });
       map.triggerRepaint();
-      return await Promise.race([shot, wait(4000).then(() => null)]);
+      return await Promise.race([shot, wait(4000).then(() => null), given]);
     } catch (e) { console.warn("report map:", e.message); return null; }
-    finally { delete this.map.triggerRepaint; this.map.triggerRepaint(); map?.remove(); el.remove(); }
+    finally { map?.remove(); el.remove(); if (!--this.stills) { delete this.map.triggerRepaint; this.map.triggerRepaint(); } }
   }
 
   set(patch) { Object.assign(this.s, patch); this.restyle(); }

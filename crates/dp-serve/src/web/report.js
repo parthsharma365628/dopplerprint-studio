@@ -82,6 +82,9 @@ function planes(r) {
     : [`Pass ${a.event}`, "Matches no logged flight, not used as evidence", clock(a.t_audio_s), ""])))));
 }
 
+/** Engine text without the place that was searched, for a report that gives none. */
+const unnamed = (text, r) => (r.area?.label ? text.replaceAll(r.area.label, "the place searched") : text);
+
 /** The page as text. `c` is the result on show; `pic` is {url, missing} or null. Only status "found" gives a place. */
 export function page(c, { spec, pic, credit }) {
   const { result: r, job, title } = c, at = answer(r), dur = r.duration_s || spec?.t1 || 0, events = c.events || [], second = at && r.posterior?.modes?.[1], even = second?.probability >= 0.3 && second, off = r.clock?.offset_from_given_s;
@@ -100,15 +103,15 @@ export function page(c, { spec, pic, credit }) {
       pic ? h("figure", {}, h("img", { src: pic.url, alt: "Map of the spot, the region around it and the flights", width: MAP[0], height: MAP[1] }),
         h("figcaption", {}, `The darker the shading, the better a spot fits.${all != null ? " The dashed red line is the region." : ""} Blue lines are the matched flights, grey ones other flights, and the dashed blue line is the area searched.${pic.missing ? " Part of the background map couldn't be loaded." : ""} ${credit}.`))
         : h("p", { className: "hint" }, "The map couldn't be drawn on the computer that made this report."),
-    ] : [reasons.filter((x) => x.message).map((x) => h("p", {}, sentence(x.message))), r.possible?.length > 0 && h("p", {}, `${r.possible.length === 1 ? "One flight could" : `${r.possible.length} flights could`} fit, but none is confirmed.`), h("p", {}, "The evidence isn't strong enough, so no location is given. This says nothing for or against any place.")],
-    claimed(r, {}), recordings(r, job),
+    ] : [reasons.filter((x) => x.message).map((x) => h("p", {}, sentence(unnamed(x.message, r)))), r.possible?.length > 0 && h("p", {}, `${r.possible.length === 1 ? "One flight could" : `${r.possible.length} flights could`} fit, but none is confirmed.`), h("p", {}, "The evidence isn't strong enough, so no location is given. This says nothing for or against any place.")],
+    claimed(r, {}), recordings(r, job, !at),
     planes(at ? r : {}),
     dur > 0 && (spec || events.some((e) => e.curve)) && h("section", { id: "sound" }, h("h2", {}, "The sound"),
       h("p", {}, "An engine sounds higher while it comes closer and lower once it has passed. How far and how fast the pitch falls depends on where you stand."),
       h("figure", {}, sound(spec, events, dur, !!at), h("figcaption", {}, `Darker is louder.${events.some((e) => e.curve) ? " Dots are the pitch traced from the sound." : ""}${at ? ` The red line is the pitch of the matched flight, fitted at the spot found.${events.some((e) => e.matched && e.curve?.follows_flight) ? " The fit lets the engine's own note drift a little." : ""}` : ""}`))),
     at && [spots(r, {}), !r.days && clockSection(r.clock_check, off), h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)), limits(r, job)],
     searched(r.days),
-    h("section", {}, h("h2", {}, "How it was searched"), facts(r)),
+    h("section", {}, h("h2", {}, "How it was searched"), facts(r, !at)),
     h("footer", {}, h("p", {}, "Made with DopplerPin, which finds where a recording was made by matching the falling pitch of passing aircraft with public flight logs. Dates are day/month/year. Flight data: ", h("a", { href: "https://adsb.lol" }, "adsb.lol"), " (ODbL).")));
   // Nothing on paper can be pressed: bars stay as pictures, the rest goes.
   for (const b of body.querySelectorAll("button")) if (b.classList.contains("bar")) b.replaceWith(h("div", { className: b.className }, ...b.childNodes)); else b.remove();
@@ -123,19 +126,20 @@ export function page(c, { spec, pic, credit }) {
 
 /** Says what a report gives away, makes it, and hands it over. */
 export function offer(c, { spec, map, credit }) {
-  const found = !!answer(c.result), stem = c.title.replace(/\.[^.]+$/, "") || "recording"; let html = null, url = null;
+  const found = !!answer(c.result), stem = c.title.replace(/\.[^.]+$/, "") || "recording"; const left = new AbortController(); let html = null, url = null;
   const say = h("p", { role: "status" }, "Making the report…"), ready = (e) => { e.disabled = true; return e; };
   const keep = ready(h("button", { type: "button", id: "report-save", className: "primary", onclick: () => { save(`${stem}-report.html`, html, "text/html"); toast("Report saved"); } }, "Save it"));
   const look = ready(h("button", { type: "button", id: "report-open", onclick: () => { url ??= URL.createObjectURL(new Blob([html], { type: "text/html" })); window.open(url, "_blank", "noopener"); } }, "Open it to print"));
-  const d = h("dialog", { id: "report-offer", onclose: () => { d.remove(); if (url) setTimeout(() => URL.revokeObjectURL(url), 60000); } }, h("h2", {}, "Save a report"),
+  const d = h("dialog", { id: "report-offer", onclose: () => { left.abort(); d.remove(); if (url) setTimeout(() => URL.revokeObjectURL(url), 60000); } }, h("h2", {}, "Save a report"),
     h("p", {}, "One page that opens in any browser, without DopplerPin or the internet. To get a PDF, open it and print to a file."),
-    c.job && h("p", { className: "note" }, found ? "Before you share it: it shows where and when this was recorded, to anyone who gets it." : "Before you share it: it gives no location, but it does name the time and area that were searched."),
+    c.job && h("p", { className: "note" }, found ? "Before you share it: it shows where and when this was recorded, to anyone who gets it." : `Before you share it: it gives no location and doesn't name the place you searched${c.result.claim ? ", apart from the claimed one" : ""}. It can show when the recording was made, and the file's name.`),
     c.job && h("p", { className: "hint" }, `The recording itself isn't in it${c.truth ? ", nor is the true spot you gave" : ""}.`),
     say, h("p", { className: "row" }, keep, look, h("button", { type: "button", onclick: () => d.close() }, "Close")));
   document.body.append(d); d.showModal();
   (async () => {
-    const picture = map ? map(MAP, pins(c.result)) : null;
-    html = page(c, { spec: await spec, pic: await picture, credit });
+    const picture = map ? map(MAP, pins(c.result), left.signal) : null, pic = await picture;
+    if (left.signal.aborted) return;
+    html = page(c, { spec: await spec, pic, credit });
     say.textContent = "Ready."; keep.disabled = look.disabled = false; keep.focus();
   })().catch((e) => { console.warn("report:", e); say.textContent = `The report couldn't be made: ${e.message}`; });
 }
