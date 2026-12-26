@@ -19,7 +19,7 @@ export function answer(r) {
 /** The best spot of a result that isn't an answer. Older engines leave it in `location`. */
 export const guess = (r) => (r && r.status !== "found" ? r.rejected || r.location || null : null);
 
-function chance(r) {
+export function chance(r) {
   const d = r.decoy, scores = (d?.scores || []).filter((x) => x != null), check = (r.checks || []).find((c) => c.name === "chance");
   if (!d) return h("p", {}, "No flight data from other times was on this computer, so luck couldn't be ruled out by comparison.");
   const n = d.compared ?? d.scores.length, best = r.location?.score ?? r.rejected?.score ?? null;
@@ -55,7 +55,7 @@ function aircraft(r, on) {
 const areas = (modes, first, on) => h("div", { className: "bars" }, modes.map((m, i) => h("button", { type: "button", className: `bar ${i ? "decoy" : "real"}`, onclick: () => on.go([m.lon, m.lat]) },
   h("span", {}, i ? `${metresText(m.distance_km * 1000)} ${m.direction}${m.mirror ? ", mirror" : ""}` : first), h("i", {}, h("b", { style: { width: `${m.probability * 100}%` } })), h("em", {}, `${Math.round(m.probability * 100)}%`))));
 
-function spots(r, on) {
+export function spots(r, on) {
   const modes = r.posterior?.modes || [];
   if (modes.length < 2 || modes[0].probability > 0.97) return null;
   return h("section", {}, h("h2", {}, "Possible areas"),
@@ -96,7 +96,7 @@ function kml(name, r) {
 
 /** What the engine says about the claimed place. Only a trusted answer can speak for or against one. */
 const CLAIM = { consistent: "The claimed place fits", does_not_fit: "The claimed place doesn't fit", cant_tell: "Can't tell if the claimed place is right" };
-function claimed(r, on) {
+export function claimed(r, on) {
   const c = r?.claim;
   if (!c) return null;
   const fit = r.status === "found" && CLAIM[c.fit] ? c.fit : "cant_tell";
@@ -105,16 +105,17 @@ function claimed(r, on) {
       h("button", { type: "button", className: "plain", onclick: () => on.go([c.place.lon, c.place.lat]) }, "Show it on the map")));
 }
 
-function details(r) {
+/** How the search was made, as a list. */
+export function facts(r) {
   const row = (k, v) => v && [h("dt", {}, k), h("dd", {}, v)];
   if (r.events_found == null) return null;
-  return h("details", {}, h("summary", {}, "Search details"), h("dl", {},
+  return h("dl", {},
     row("Recording started", dayFirst(r.clock?.start_utc)), row("Searched around", r.area && `${r.area.label}, ${metresText(r.area.radius_km * 1000)} radius`),
     row("Passes heard", `${r.events_found}, ${r.events_used} used`), row("Flights compared", String(r.tracks_considered)), row("Spots tested", r.cells_scored?.toLocaleString()),
     row("Engine", r.engine && (r.engine === "geodoppler" ? "Geodoppler method" : "Standard")),
     row("Flight data", r.flights && `${r.flights.provider}, ${r.flights.mixed ? "every flight on some days, only flights near the place on others" : r.flights.source === "area" ? "only flights near the place" : "every flight that day"}${r.flights.no_track ? `. ${r.flights.no_track} aircraft that may have been near have no track in it, so they can't be found` : ""}`),
     row("Your flight logs", r.flight_logs?.length ? r.flight_logs.join(", ") : null),
-    row("Ground height", sentence(r.terrain)), row("Air", sentence(r.air)), row("Scored on", r.device && (/^cuda/.test(r.device) ? r.device.replace(/^cuda/, "NVIDIA graphics card") : "Processor")), row("Time taken", r.runtime_s ? secondsText(r.runtime_s) : null)));
+    row("Ground height", sentence(r.terrain)), row("Air", sentence(r.air)), row("Scored on", r.device && (/^cuda/.test(r.device) ? r.device.replace(/^cuda/, "NVIDIA graphics card") : "Processor")), row("Time taken", r.runtime_s ? secondsText(r.runtime_s) : null));
 }
 
 /** The other searches made of the same recording, newest first. `apart(a, b)` is the distance in metres between two [lng, lat]. */
@@ -138,13 +139,13 @@ export function others(job, jobs, apart) {
 
 const METHOD = { standard: "standard", geodoppler: "geodoppler" };
 
-const FROM = {
+export const FROM = {
   tuned: "These curves were found with settings you changed.",
   edited: "These curves were picked or drawn by hand, so the answer is only as good as they are.",
 };
 
 /** What the sound says about the start time given. `c` is missing in older results and from the other engine. */
-function clockSection(c, off) {
+export function clockSection(c, off) {
   const than = (s) => (Math.abs(s) < 1 ? "the time given" : `${secondsText(s)} ${s < 0 ? "earlier" : "later"}`);
   const best = off != null && Math.abs(off) > 1 ? `The recording fits best if it started ${than(off)} than the time given. ` : "";
   if (!c) return best && h("section", {}, h("h2", {}, "Clock"), h("p", {}, best));
@@ -156,7 +157,7 @@ function clockSection(c, off) {
     !c.pinned && c.moves_m != null && h("p", {}, `So this answer rests on the time. If the clock was 30 seconds off, the true spot is about ${metresText(c.moves_m)} from here.`));
 }
 
-const noise = (r) => r?.noisy && h("p", { className: "note", id: "noisy" }, h("strong", {}, "This recording is noisy."), ` The plane was heard, but ${NOISY[0].toLowerCase()}${NOISY.slice(1)}`);
+export const noise = (r) => r?.noisy && h("p", { className: "note", id: "noisy" }, h("strong", {}, "This recording is noisy."), ` The plane was heard, but ${NOISY[0].toLowerCase()}${NOISY.slice(1)}`);
 
 /** `chosen` is a possible match on show, `{rank, report}`, when the search has any. */
 export function resultPanel(cur, on, chosen) {
@@ -209,15 +210,18 @@ export function resultPanel(cur, on, chosen) {
     job && (job.form?.near || job.form?.claim) && on.engine && [h("p", {}, "This program has two engines that match sound to flights in different ways. If both pick the same spot, that is better evidence than one alone."),
       h("p", {}, h("button", { type: "button", id: "swap", onclick: () => on.engine(next) }, `Search again with the ${METHOD[next]} engine`))],
     on.compare?.()));
-  if (r) out.push(details(r));
+  const how = r && facts(r); if (how) out.push(h("details", {}, h("summary", {}, "Search details"), how));
   if (job && r?.events_found != null && job.outcome?.status !== "error") out.push(sharing(r));
+  const paper = r && r.events_found != null && job?.outcome?.status !== "error" && on.report && h("button", { type: "button", id: "report", onclick: () => on.report(cur) }, "Save a report");
+  const about = paper && h("p", {}, "A report is one page that anyone can open or print, without DopplerPin.");
+  if (!job && paper) out.push(h("section", {}, h("h2", {}, "Save or share"), about, h("p", {}, paper)));
   if (job) {
     const f = job.files || {}, stem = job.file_name.replace(/\.[^.]+$/, "") || "result";
     const dl = (k, ext, text) => f[k] && h("a", { href: f[k], download: `${stem}.${ext}` }, text);
-    out.push(h("section", {}, h("h2", {}, "Save or share"), h("p", { className: "links" },
+    out.push(h("section", {}, h("h2", {}, "Save or share"), paper && [about, h("p", {}, paper)], h("p", { className: "links" },
       dl("json", "json", "Full result (JSON)"), dl("geojson", "geojson", "Map layers (GeoJSON)"), dl("gpkg", "gpkg", "QGIS (GeoPackage)"),
       at && h("button", { type: "button", className: "plain", onclick: () => save(`${stem}.kml`, kml(job.file_name, r), "application/vnd.google-earth.kml+xml") }, "Google Earth (KML)"),
-      f.html && link(f.html, "Standalone report"), h("a", { href: job.audio_url, download: job.file_name }, "Original recording"))),
+      f.html && link(f.html, "Interactive map page"), h("a", { href: job.audio_url, download: job.file_name }, "Original recording"))),
     h("p", { className: "row" }, h("button", { type: "button", className: at ? "" : "primary", onclick: on.again }, "Change details and run again"), h("button", { type: "button", className: "danger", onclick: on.remove }, "Delete")));
   }
   return out;

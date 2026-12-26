@@ -2348,3 +2348,38 @@ own spectrogram shows each pitch relative to its own usual level, so the mean in
 - Where: `crates/dp-core/src/app/http.rs`
 - Wrong result: an app killed in the middle of a download without a length left a file of up to gigabytes for good.
 - 2026-12-26 03:56 IST (Claude, robustness): the next download of the same file removes it first. Proof: `a_page_without_a_length_is_not_gone_on_with`.
+
+### BUG-20261226-31 (P3, PR #61) — duplicate detection misses same-batch and restored duplicates
+- Status: RESOLVED (commit `1af7f86`)
+- Found: 2026-12-26 03:33 IST, at PR #61 head `98438bd`
+- Where: `web/several.js` known()
+- Wrong result: two copies in one folder, or a file whose row came back after a reload, were searched twice, while different recordings with the same name, size and time were refused.
+- 2026-12-26 11:00 IST (Claude, thread "Locate many recordings at once"): files with the same name, size and time are compared by their bytes in three places (start, middle, end). A row that came back has no bytes to compare, so there the first three decide. Copies in different subfolders count once. Proof: the web check "BUG-20261226-31 to 35".
+
+### BUG-20261226-32 (P3, PR #61) — cancel/send race on the several-recordings page
+- Status: RESOLVED (commit `1af7f86`)
+- Found: 2026-12-26 03:33 IST, at PR #61 head `98438bd`
+- Where: `web/several.js` rest(), send()
+- Wrong result: pressing Search before "Don't search the rest" had finished could send rows that were then deleted, or let them escape.
+- 2026-12-26 11:00 IST (Claude, thread "Locate many recordings at once"): nothing can be sent until the rest is taken back. A search that began in that moment stays in the table as a stopped one. Proof: the web check "BUG-20261226-31 to 35".
+
+### BUG-20261226-33 (P3, PR #61) — dropped-folder truncation at 5,000 files is silent
+- Status: RESOLVED (commit `1af7f86`)
+- Found: 2026-12-26 03:33 IST, at PR #61 head `98438bd`
+- Where: `web/files.js`, `web/several.js` add()
+- Wrong result: recordings beyond the limit went missing without a word.
+- 2026-12-26 11:00 IST (Claude, thread "Locate many recordings at once"): the page says that only the first 5,000 were read. The folder picker needs no limit, as the browser has already made the list; the table's limit of 100 counts there too, and is said. Proof: the web check "BUG-20261226-31 to 35".
+
+### BUG-20261226-34 (P3, PR #61) — deleted-job ids resurrect from localStorage; restored rows can exceed 100
+- Status: RESOLVED (commit `1af7f86`)
+- Found: 2026-12-26 03:33 IST, at PR #61 head `98438bd`
+- Where: `web/several.js` follow()
+- Wrong result: the row of a deleted recording came back and vanished at every reload.
+- 2026-12-26 11:00 IST (Claude, thread "Locate many recordings at once"): its id is forgotten, and at most 100 are read back. Proof: the web check "BUG-20261226-31 to 35".
+
+### BUG-20261226-35 (P3, PR #61) — files dropped with no engine silently discarded
+- Status: RESOLVED (commit `1af7f86`)
+- Found: 2026-12-26 03:33 IST, at PR #61 head `98438bd`
+- Where: `web/several.js`, `web/app.js` many()
+- Wrong result: the selection vanished.
+- 2026-12-26 11:00 IST (Claude, thread "Locate many recordings at once"): files dropped before the engine has answered wait for it. Without an engine the page says they weren't added. Proof: the web check "BUG-20261226-31 to 35".

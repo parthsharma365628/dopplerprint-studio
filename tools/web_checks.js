@@ -142,6 +142,30 @@ const CHECKS = {
     assert.match(quiet, /No aircraft was heard.*can be missed/); assert.doesNotMatch(quiet, /without its sound/);
   },
 
+  async "Report: one page with nothing to fetch or run, that shows the place only for an answer"(b, base) {
+    const d = sample("one-pass"), name = "<img src=x onerror=alert(1)>.wav", make = async (status, r) => {
+      const j = { ...job(status), file_name: name, form: { ...job(status).form, also: [{ id: "0123456789ab-cdef02", name: "other.wav" }] } }, p = await open(b, base, { [`GET /api/jobs/${ID}`]: j, ...files({ ...d, result: { ...d.result, ...r } }) }, { colorScheme: "dark" });
+      await p.addInitScript((id) => localStorage.setItem("dopplerprint-spots", JSON.stringify({ [id]: [-83.22222, 40.41111] })), ID);
+      await go(p, base, `job-${ID}`); await p.click("#report"); const said = await p.textContent("#report-offer");
+      await p.waitForSelector("#report-save:enabled", { timeout: 60000 });
+      const [tab] = await Promise.all([p.context().waitForEvent("page"), p.click("#report-open")]); await tab.waitForSelector("footer"); assert.match(await tab.title(), /recording/); await tab.close();
+      const [f] = await Promise.all([p.waitForEvent("download"), p.click("#report-save")]), html = fs.readFileSync(await f.path(), "utf8"); assert.deepEqual(p.problems, []); await p.close();
+      // As the person who gets it: any request at all is a fault.
+      const q = await b.newPage(), asked = []; await q.route(/^(?!data:)/, (x) => { asked.push(x.request().url()); return x.abort(); }); await q.setContent(html);
+      const seen = { said, html, text: await q.textContent("body"), pics: await q.$$eval("img, image", (e) => e.length), live: await q.$$eval("script, button, iframe, [onerror]", (e) => e.length) };
+      const map = await q.$eval("body > figure img", async (i) => { await i.decode(); const cv = document.createElement("canvas"), g = cv.getContext("2d"); cv.width = 100; cv.height = 56; g.drawImage(i, 0, 0, 100, 56); const px = g.getImageData(0, 0, 100, 56).data; return { light: px.reduce((a, v) => a + v, 0) / px.length, colours: new Set(new Uint32Array(px.buffer)).size }; }).catch(() => null);
+      await q.close(); assert.deepEqual(asked, []); assert.equal(seen.live, 0); assert.ok(seen.text.includes(name)); assert.doesNotMatch(html, /40\.41111|83\.22222/, "the true spot stays in the browser");
+      return { ...seen, map };
+    };
+    const part = (role) => ({ role, start: { nominal: 1788873812 }, clock: { start_utc: "2026-09-08 13:23:20 UTC" }, aircraft: [] });
+    const yes = await make("found", { clock_check: { corrected: false, pinned: false, earliest_s: -30, latest_s: 20, given_tolerance_s: 60, searched_s: 120, moves_m: 700 }, recordings: [part("backs"), part("left_out")] });
+    assert.match(yes.text, /Recordings searched together.*other\.wav.*Left out.*If the clock was 30 seconds off, the true spot is about 700 m/s); assert.doesNotMatch(yes.html, /href="#/);
+    assert.match(yes.said, /shows where and when.*nor is the true spot you gave/s); assert.match(yes.text, /Recorded near 40\.41267, -83\.20107.*medium.*N1134F.*Could it be luck.*keep in mind/s);
+    assert.equal(yes.pics, 2); assert.ok(yes.map.colours > 100 && yes.map.light > 150, `a day map with something on it: ${JSON.stringify(yes.map)}`);
+    const no = await make("inconclusive", { status: "inconclusive", location: null, rejected: { lat: 40.412657, lon: -83.201223, score: 100 }, reasons: [{ code: "chance_match", message: "it could be luck" }] });
+    assert.match(no.said, /gives no location/); assert.match(no.text, /Can't tell where.*It could be luck\./s); assert.doesNotMatch(no.html, /40\.4126|83\.2012|N1134F|Recorded near/); assert.equal(no.pics, 1); assert.equal(no.map, null);
+  },
+
   async "BUG-02 the wrong-hour example says how far the search got"(b, base) {
     const p = await open(b, base);
     await go(p, base, "example-wrong-hour");
@@ -1296,6 +1320,10 @@ const CHECKS = {
       await go(p, base, `job-${ID}`); await p.waitForSelector("#panel h1");
       assert.equal(/Wind, traffic, voices and other noisy sounds can change the answer/.test(await p.textContent("#panel")), noisy, `${s} ${noisy}`);
       if (process.env.SHOTS && noisy) await p.screenshot({ path: `${process.env.SHOTS}/noisy-${s}.png` });
+      if (noisy && s === "found") {
+        await p.click("#report"); await p.waitForSelector("#report-save:enabled", { timeout: 60000 });
+        const [f] = await Promise.all([p.waitForEvent("download"), p.click("#report-save")]); assert.match(fs.readFileSync(await f.path(), "utf8"), /noisy sounds can change the answer/, "the saved report says so too");
+      }
       assert.deepEqual(p.problems, []);
     }
   },
@@ -1342,6 +1370,87 @@ const CHECKS = {
     assert.ok(await p.isChecked("#keep-curves"));
     await p.click("#submit"); await p.waitForFunction(() => location.hash.startsWith("#job"));
     assert.deepEqual(sent.passes, passes);
+  },
+
+  async "FEAT-20261226-M1 several recordings are checked, searched one after another and listed"(b, base) {
+    const looks = { "a.mp3": { saved: { t: 1788873810, wall: null, is_start: false }, heard: { duration_s: 600, verdict: "usable", passes_s: [62.1], why: null }, error: null },
+      "b.mp3": { saved: null, heard: { duration_s: 60, verdict: "usable", passes_s: [5, 40], noisy: true, why: null }, error: null }, "c.mp3": { saved: { t: 1788873600, wall: null, is_start: true }, heard: { duration_s: 60, verdict: "nothing", passes_s: [], why: "The recording is silent." }, error: null } };
+    const jobs = []; let listening = 0, most = 0;
+    const p = await open(b, base, {
+      "POST /api/look": async (q) => { most = Math.max(most, ++listening); await sleep(60); listening--; return looks[decodeURIComponent(q.headers()["x-filename"])]; },
+      "POST /api/jobs": (q) => { const name = decodeURIComponent(q.headers()["x-filename"]), j = job("found", { id: `0123456789ab-00000${jobs.length}`, state: jobs.length ? "queued" : "running", outcome: null, file_name: name, form: JSON.parse(decodeURIComponent(q.headers()["x-locate"])) }); jobs.push(j); return { status: 202, json: j }; },
+      "GET /api/jobs": () => ({ jobs: [...jobs].reverse(), total: jobs.length }),
+      ...Object.fromEntries([0, 1].map((i) => [`GET /api/jobs/0123456789ab-00000${i}`, () => ({ ...jobs[i], events: [{ stage: "search", message: "testing spots" }] })])),
+    });
+    const line = (name) => p.locator(".several tbody tr", { hasText: name }), files = ["b.mp3", "a.mp3", "c.mp3", "notes.txt", "._a.mp3"].map((name) => ({ name, mimeType: name.endsWith("mp3") ? "audio/mpeg" : "text/plain", buffer: mp3 }));
+    // More than one file in the ordinary box leads here as well.
+    await go(p, base, "new"); await p.setInputFiles("#file", files); await p.waitForSelector(".several tbody tr"); assert.equal(await p.evaluate(() => location.hash), "#several");
+    await line("c.mp3").getByText("The recording is silent").waitFor(); await line("b.mp3").getByText("Noisy, which can change the answer").waitFor();
+    assert.deepEqual(await p.$$eval(".several .name", (e) => e.map((x) => x.textContent)), ["a.mp3", "b.mp3", "c.mp3"]); assert.equal(most, 1, "one at a time");
+    assert.match(await p.textContent("#several-say"), /^1 file left out because it isn't sound\. 2 recordings still need a start time or a place\./);
+    assert.ok(await p.isDisabled("#several-go")); assert.ok(!(await line("c.mp3").locator("input[type=checkbox]").isChecked()), "a silent one isn't searched unless asked for");
+    // Ten minutes long, start or stop unknown: the middle, with room for both. In another zone the same moment.
+    assert.match(await line("a.mp3").textContent(), /Yes, at 1:02.*From the metadata, give or take 7 minutes/); assert.equal(await line("a.mp3").locator("input[id^=clock]").inputValue(), "09:18:30");
+    await p.selectOption("#several-tz", "UTC"); assert.equal(await line("a.mp3").locator("input[id^=clock]").inputValue(), "13:18:30");
+    await p.fill("#several-near", "40.4246, -83.2120"); assert.equal(await p.textContent("#several-go"), "Search 1 recording");
+    assert.match(await line("b.mp3").textContent(), /Not in the file\. Fill in when it started/);
+    await line("b.mp3").locator("input[id^=day]").fill("08/09/26"); await line("b.mp3").locator("input[id^=clock]").fill("13:00"); await line("b.mp3").locator("input[aria-label^=Place]").fill("51.5, -0.1"); await line("b.mp3").getByText("Outside the 48").waitFor();
+    await line("b.mp3").locator("input[aria-label^=Place]").fill("Livermore, CA"); assert.equal(await p.textContent("#several-go"), "Search 2 recordings");
+    await p.click("#several-go"); await line("a.mp3").getByText("Testing spots.").waitFor();
+    assert.deepEqual(jobs.map((j) => [j.file_name, j.form.start, j.form.tolerance_s, j.form.near]), [["a.mp3", "2026-09-08T13:18:30+00:00", 420, "40.4246, -83.2120"], ["b.mp3", "2026-09-08T13:00:00+00:00", 120, "Livermore, CA"]]);
+    // One is found, the other isn't. Only the found one gets coordinates, on the page and in the file.
+    Object.assign(jobs[0], { state: "done", outcome: { status: "found", message: "", needs: [], summary: { best: { lat: 40.42461, lon: -83.21204 }, confidence: "high", aircraft: [{ label: "=N1", t_audio_s: 62 }] } } });
+    Object.assign(jobs[1], { state: "done", outcome: { status: "inconclusive", message: "It may be chance.", needs: [], summary: { best: { lat: 1.5, lon: 2.5 }, aircraft: [] } } });
+    await line("b.mp3").getByText("Can't tell").waitFor(); assert.match(await line("a.mp3").textContent(), /Located, high confidence40\.42461, -83\.21204Heard =N1/); assert.doesNotMatch(await line("b.mp3").textContent(), /1\.5/);
+    assert.match(await p.textContent("#several-say"), /2 of 2 searched, 1 located\./);
+    const [got] = await Promise.all([p.waitForEvent("download"), p.click("#several-csv")]), csv = fs.readFileSync(await got.path(), "utf8").split("\r\n");
+    assert.equal(csv[1], `"a.mp3","Located","40.42461","-83.21204","high","'=N1","2026-09-08T13:18:30+00:00","40.4246, -83.2120",""`); assert.match(csv[2], /^"b\.mp3","Can't tell","","","","",/);
+    // The table comes back after the page was closed.
+    await p.reload(); await line("a.mp3").getByText("Located").waitFor(); assert.equal(await line("b.mp3").locator("a").first().getAttribute("href"), "#job-0123456789ab-000001"); assert.equal(await p.$$eval(".several tbody tr", (e) => e.length), 2);
+    await p.click("#several-clear"); assert.equal(await p.$$eval(".several tbody tr", (e) => e.length), 0); assert.deepEqual(p.problems, []);
+  },
+
+  async "FEAT-20261226-M1 the rest can be called off, a full disk stops the sending, and a folder can be dropped"(b, base) {
+    const look = { saved: { t: 1788873600, wall: null, is_start: true }, heard: { duration_s: 60, verdict: "usable", passes_s: [5], why: null }, error: null }, jobs = [], gone = []; let full = false, n = 0;
+    const p = await open(b, base, { "POST /api/look": look, "GET /api/jobs": () => ({ jobs: [...jobs].reverse(), total: jobs.length }), "GET /api/jobs/0123456789ab-000000": () => jobs.find((j) => j.id.endsWith("0")),
+      "POST /api/jobs": (q) => { if (full) return { status: 507, json: { error: "The disk is full." } }; const j = job("found", { id: `0123456789ab-00000${n++}`, state: jobs.length ? "queued" : "running", outcome: null, file_name: decodeURIComponent(q.headers()["x-filename"]) }); jobs.push(j); return { status: 202, json: j }; },
+      ...Object.fromEntries([1, 2, 3].map((i) => [`DELETE /api/jobs/0123456789ab-00000${i}`, () => { gone.push(i); jobs.splice(jobs.findIndex((j) => j.id.endsWith(i)), 1); return { deleted: i }; }])) });
+    await go(p, base, "several"); await p.fill("#several-near", "40.4246, -83.2120");
+    await p.setInputFiles("#several-files", ["a.mp3", "b.mp3", "c.mp3"].map((name) => ({ name, mimeType: "audio/mpeg", buffer: mp3 }))); await p.click('#several-go:has-text("Search 3")');
+    await p.waitForFunction(() => /0 of 3 searched, 0 located\. You can close/.test(document.querySelector("#several-say").textContent));
+    await p.click("#several-stop"); await p.waitForSelector('#several-go:has-text("Search 2 recordings")'); assert.deepEqual(gone, [2, 1]); assert.equal(jobs.length, 1, "the one under way goes on");
+    full = true; await p.click("#several-go"); await p.waitForFunction(() => /The disk is full\. The rest weren't sent/.test(document.querySelector("#several-say").textContent)); assert.equal(await p.textContent("#several-go"), "Search 2 recordings");
+    // A folder in a folder, its files given in two batches as browsers do.
+    await p.evaluate(() => {
+      const file = (name) => ({ isDirectory: false, file: (ok) => ok(new File(["x"], name)) }), dir = (...batches) => ({ isDirectory: true, createReader: () => ({ readEntries: (ok) => ok(batches.shift() || []) }) });
+      const e = new Event("drop", { bubbles: true, cancelable: true }); e.dataTransfer = { files: [], items: [{ kind: "file", webkitGetAsEntry: () => dir([file("d10.wav")], [dir([file("d9.wav"), { isDirectory: false, file: (ok, no) => no(new Error()) }]), file(".DS_Store"), file("x.pdf")]) }] }; document.body.dispatchEvent(e);
+    });
+    await p.waitForFunction(() => document.querySelectorAll(".several tbody tr").length === 5); assert.deepEqual((await p.$$eval(".several .name", (e) => e.map((x) => x.textContent))).slice(3), ["d9.wav", "d10.wav"]); assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261226-31 to 35 on the page for several recordings"(b, base) {
+    const look = { saved: { t: 1788873600, wall: null, is_start: true }, heard: { duration_s: 60, verdict: "usable", passes_s: [5], why: null }, error: null }, jobs = []; let info = false, hold = 0;
+    const p = await open(b, base, { "GET /api/info": async () => { while (!info) await sleep(50); return { version: "test", max_upload_bytes: 1e9 }; }, "POST /api/look": look, "GET /api/jobs": () => ({ jobs: [...jobs].reverse(), total: jobs.length }),
+      "POST /api/jobs": (q) => { const j = job("found", { id: `0123456789ab-00000${jobs.length}`, state: "queued", outcome: null, file_name: decodeURIComponent(q.headers()["x-filename"]) }); jobs.push(j); return { status: 202, json: j }; },
+      ...Object.fromEntries([0, 1].map((i) => [`DELETE /api/jobs/0123456789ab-00000${i}`, async () => { await sleep(hold); jobs.splice(jobs.findIndex((j) => j.id.endsWith(i)), 1); return { deleted: i }; }])) });
+    const drop = (files, extra = 0) => p.evaluate(([list, extra]) => {
+      const entry = ([name, text]) => ({ isDirectory: false, file: (ok) => ok(new File([text], name, { lastModified: 1e12 })) }), batches = [[...Array.from({ length: extra }, (_, i) => entry([`n${i}.txt`, ""])), ...list.map(entry)]];
+      const e = new Event("drop", { bubbles: true, cancelable: true }); e.dataTransfer = { files: [], items: [{ kind: "file", webkitGetAsEntry: () => ({ isDirectory: true, createReader: () => ({ readEntries: (ok) => ok(batches.shift() || []) }) }) }] }; document.body.dispatchEvent(e);
+    }, [files, extra]);
+    const rows = (n) => p.waitForFunction((n) => document.querySelectorAll(".several tbody tr").length === n, n), says = (re) => p.waitForFunction((t) => new RegExp(t).test(document.querySelector("#several-say").textContent), re.source);
+    // Dropped before the engine has answered: they wait for it. A copy counts once; other sound under the same name, size and time doesn't.
+    await p.goto(`${base}#several`); await p.waitForFunction(() => globalThis.dopplerprint); await drop([["a.wav", "one"], ["a.wav", "one"], ["a.wav", "two"]]); await sleep(300); assert.equal(await p.$(".several tbody tr"), null); info = true;
+    await rows(2); await says(/1 file left out as already in the table/); await p.fill("#several-near", "40.4246, -83.2120");
+    // While the rest is being taken back, nothing can be sent.
+    await p.click('#several-go:has-text("Search 2")'); await says(/0 of 2 searched, 0 located\. You can/); hold = 500; await p.click("#several-stop"); await p.waitForFunction(() => document.querySelector("#several-go").disabled);
+    await p.waitForSelector('#several-go:enabled:has-text("Search 2")'); assert.equal(jobs.length, 0);
+    // Known again after a reload, and forgotten for good once the recording was deleted elsewhere.
+    await p.click("#several-go"); await says(/0 of 2 searched, 0 located\. You can/); await p.reload(); await rows(2); await drop([["a.wav", "one"]]); await says(/1 file left out as already in the table/); await rows(2);
+    jobs.length = 0; await rows(0); assert.equal(await p.evaluate(() => localStorage.getItem("dopplerprint-several")), "[]");
+    // A folder with too many files says so.
+    await drop([["late.wav", "x"]], 5000); await says(/more than 5,000 files and only the first of them were read/); assert.deepEqual(p.problems, []);
+    // Without an engine the page says that nothing was added.
+    const q = await open(b, base, { "GET /api/info": { status: 404, json: {} } }); await go(q, base, "new"); await q.setInputFiles("#file", ["a.mp3", "b.mp3"].map((name) => ({ name, mimeType: "audio/mpeg", buffer: mp3 }))); await q.waitForSelector("text=The files you chose weren't added"); await q.close();
   },
 };
 

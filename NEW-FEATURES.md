@@ -396,6 +396,10 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
 - 2026-12-26 11:00 IST, addition to FEAT-20261226-N1, asked for by the owner: `DONE` in the commit that adds this line. The result and the first check say that wind, traffic,
   voices and other noise can change the answer when noise nearly hides the plane. It warns on 6 of 39 phone clips as they are and 92 of 94 with noise 12 dB louder added.
   Proof: the web check "FEAT-20261226-N1: a noisy recording says that noise can change the answer".
+- 2026-12-26 02:52 IST (Claude, thread "Locate many recordings at once"), new entry FEAT-20261226-M1, OPTIONAL: `ACCEPTED` and `DONE` in the commit that adds this line. The owner
+  asked for new features overnight; the idea is Claude's. "Several recordings": add files or a folder, each is checked for a usable plane and its start time, the ticked ones are searched one
+  after another, and a table shows the results and can be saved for a spreadsheet. The engine and the server are unchanged. Reading dropped folders is from file-selector (MIT).
+  Not measured: how many wrong answers a long list gives. Proof: the two web checks "FEAT-20261226-M1".
 - 2026-12-26 01:25 IST (Claude, same spot thread), new entry FEAT-20261226-S1, chosen by the owner from a list of ideas: `ACCEPTED`, `DONE` in the commits that name it.
   Search several recordings made at one spot, at any times, as one: each keeps its own clock and flights, and their scores are added. A
   recording that fits no better than flights from other times would is left out. This is the "same-site" idea in echolocate's `fuse-site`
@@ -414,3 +418,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   with the clock 15 to 80 s off: 3 right and 18 wrong, from 1 and 18, so **most clock errors can't be recovered**. Right times: unchanged. Wrong
   hours: 2 false answers in 40, from 3. No open source version was found. Proof: `app::clock::tests`, `a_wrong_clock_is_found_from_a_turning_flight`, the web check
   "FEAT-20261226-01" and `docs/research/clock_error_2026-12-26.md`.
+- 2026-12-26 03:10 IST (Claude, report thread), new entry FEAT-20261226-S3, part of the owner's request for new features: `ACCEPTED` and `DONE` in the commit that adds
+  this line. "Save a report" on a result makes one HTML page that opens and prints without the app. Reuse considered: jsPDF and html2canvas (both MIT) would add
+  hundreds of kilobytes and turn text into pictures, and every browser already prints a page to PDF, so no outside code was added. The old link
+  "Standalone report" is now called "Interactive map page", because it needs the internet for its map. Proof: the web check "Report: one page". Printed only by Chromium.

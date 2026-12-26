@@ -34,9 +34,10 @@ export class LocateForm extends EventTarget {
     this.el = h("form", { noValidate: true, onsubmit: (e) => { e.preventDefault(); this.submit(); } },
       h("h1", {}, "Locate a recording"),
       h("p", {}, "You need a clip with a propeller plane or helicopter passing by, and a rough idea of when and where it was made. Coverage is the 48 connected US states for now."),
+      h("p", { id: "to-several" }, h("a", { href: "#several" }, "Have several recordings? Search them one after another")),
       h("fieldset", { id: "f-file" }, h("legend", {}, "Your recording"),
         h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A")),
-        h("input", { id: "file", type: "file", className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.mp4,.mov,.webm,.caf,.aif,.aiff", onchange: (e) => this.choose(e.target.files[0]) }),
+        h("input", { id: "file", type: "file", multiple: true, className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.mp4,.mov,.webm,.caf,.aif,.aiff", onchange: (e) => { const f = [...e.target.files]; if (f.length > 1) { e.target.value = ""; this.dispatchEvent(new CustomEvent("several", { detail: f })); } else this.choose(f[0]); } }),
         this.look.heard,
         recorder((r) => this.recorded(r)), this.phone.el,
         // Looking goes on while another page is open, when the form isn't in the document.

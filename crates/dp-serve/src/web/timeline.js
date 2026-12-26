@@ -6,11 +6,11 @@ export const LEFT = 58, BOTTOM = 22;
 export const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
-/** A spectrogram in the page's colours, kept until the theme changes. */
-export function tint(spec) {
-  const key = css("--spec-lo") + css("--spec-hi");
+/** A spectrogram in the page's colours or the two given, kept until they change. */
+export function tint(spec, lo = css("--spec-lo"), hi = css("--spec-hi")) {
+  const key = lo + hi;
   if (spec.tint?.key === key) return spec.tint.img;
-  const { gray, w, h } = spec, a = rgb(css("--spec-lo")), b = rgb(css("--spec-hi"));
+  const { gray, w, h } = spec, a = rgb(lo), b = rgb(hi);
   const img = new OffscreenCanvas(w, h), g = img.getContext("2d"), d = g.createImageData(w, h);
   for (let i = 0; i < gray.length; i++) {
     const k = Math.max(0, gray[i] / 255 - 0.12) / 0.88;
@@ -20,6 +20,12 @@ export function tint(spec) {
   g.putImageData(d, 0, 0);
   spec.tint = { key, img };
   return img;
+}
+
+/** The pitches to show: all of them, or with `zoom` those around the traced curves. */
+export function band(spec, events, zoom) {
+  const lo = Math.max(spec?.lo ?? 40, 40), hi = spec?.hi ?? 1000, f = zoom ? events.flatMap((e) => (e.curve?.ridge || []).map((p) => p[1])) : [];
+  return f.length ? [Math.max(lo, Math.min(...f) * 0.86), Math.min(hi, Math.max(...f) * 1.16)] : [lo, hi];
 }
 
 export class Timeline extends EventTarget {
@@ -44,12 +50,7 @@ export class Timeline extends EventTarget {
     this.at(0);
   }
 
-  range() {
-    const s = this.spec, lo = Math.max(s?.lo ?? 40, 40), hi = s?.hi ?? 1000;
-    if (!this.zoom || !this.events.length) return [lo, hi];
-    const f = this.events.flatMap((e) => (e.curve?.ridge || []).map((p) => p[1]));
-    return f.length ? [Math.max(lo, Math.min(...f) * 0.86), Math.min(hi, Math.max(...f) * 1.16)] : [lo, hi];
-  }
+  range() { return band(this.spec, this.events, this.zoom); }
 
   /** Moves one edge of the chosen part, keeping at least 10 s. */
   move(i, t) {
