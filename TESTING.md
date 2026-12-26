@@ -7,7 +7,8 @@ For a person or an agent with a fresh x86_64 Linux machine (tested on Ubuntu 24.
 ```bash
 sudo apt-get update && sudo apt-get install -y build-essential git curl unzip python3 python3-venv
 curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal && . "$HOME/.cargo/env"   # Rust 1.90 or newer
-git clone https://github.com/parthsharma365628/dopplerprint-studio && cd dopplerprint-studio
+# the branch is needed until this is merged into main
+git clone -b claude/project-thread-uixp2g https://github.com/parthsharma365628/dopplerprint-studio && cd dopplerprint-studio
 ```
 
 Node 20 or newer is needed for the web checks. Disk: about 3 GB for the build, 2 GB more for the phone tests.
