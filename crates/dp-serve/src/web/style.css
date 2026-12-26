@@ -167,6 +167,11 @@ body.wide main { grid-template-columns: 0 minmax(0, 1fr); } body.wide #side { vi
 .p-ring { fill: none; stroke: var(--magenta); stroke-width: 3; } .p-dot { fill: var(--magenta); stroke: var(--halo); stroke-width: 2; } .p-tick { stroke: var(--magenta); stroke-width: 3; }
 .p-alt { fill: var(--halo); stroke: var(--magenta); stroke-width: 3; }
 .p-job { fill: var(--magenta); stroke: var(--halo); stroke-width: 2.5; } .pin-job { --s: 24px; cursor: pointer; } .pin-job span { display: none; } .pin-job:is(:hover, .on, :focus-visible) { --s: 32px; z-index: 5; } .pin-job:is(:hover, .on, :focus-visible) span { display: block; }
+.p-mic { fill: var(--ink); stroke: var(--halo); stroke-width: 2.5; } .pin-mic { --s: 24px; z-index: 4; }
+#plane-how li > strong { display: block; } #plane-how .plain { padding-left: 20px; }
+.plane-mic audio { width: 100%; height: 40px; } .plane-mic > :is(button, p) { align-self: start; }
+.plane-drawing { width: 100%; background: var(--wash); border-radius: 4px; } .plane-drawing text { fill: var(--ink); font: 500 13px Barlow, sans-serif; } .plane-drawing .way { stroke: var(--blue); stroke-width: 2.5; } .plane-drawing .tip { fill: var(--blue); }
+.plane-drawing .mic { fill: var(--c); } .plane-drawing .heard { fill: none; stroke: var(--c); stroke-width: 2.5; } .plane-drawing .m0 { --c: var(--magenta); } .plane-drawing .m1 { --c: var(--ink); } .plane-drawing .m2 { --c: var(--muted); }
 .p-other { fill: var(--halo); stroke: var(--ink); stroke-width: 3; } .pin-other { --s: 22px; z-index: 4; }
 .p-guess { fill: var(--halo); stroke: var(--muted); stroke-width: 2; stroke-dasharray: 4 3; } .pin-guess text { fill: var(--muted); font: 600 16px Barlow, sans-serif; }
 .p-truth { fill: var(--ink); stroke: var(--halo); stroke-width: 2; }
@@ -257,7 +262,7 @@ body.listening .pin-best { display: none; }
   html, body { height: auto; } body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   main { display: flex; flex-direction: column; } #side { display: contents; }
   header { padding: 0 6px 0 16px; min-height: 52px; } nav { position: fixed; inset: auto 0 0; z-index: 15; gap: 0; background: var(--panel); color: var(--muted); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-  nav a { flex: 1 1 0; display: grid; justify-items: center; align-content: center; gap: 1px; min-height: 61px; padding: 4px 1px; border-radius: 0; font-size: 12.5px; } nav svg { display: block; width: 24px; } nav a[aria-current] { color: var(--blue); font-weight: 600; box-shadow: inset 0 3px var(--blue); }
+  nav a { flex: 1 1 auto; display: grid; justify-items: center; align-content: center; gap: 1px; min-height: 61px; padding: 4px 1px; border-radius: 0; font-size: 12.5px; } nav svg { display: block; width: 24px; } nav a[aria-current] { color: var(--blue); font-weight: 600; box-shadow: inset 0 3px var(--blue); }
   #strip { position: sticky; top: 0; z-index: 12; padding: 0 16px; background: var(--panel); flex-wrap: wrap; gap: 0 14px; } #strip.sample strong { order: -1; flex: 1 0 100%; padding-top: 8px; } #toast { bottom: 76px; }
   #stage { height: 56vh; min-height: 340px; flex: none; order: 1; } #dock { order: 2; } #panel { order: 3; overflow: visible; border-top: 1px solid var(--line); padding: 20px 16px 40px; }
   #wide { display: none; }
@@ -266,7 +271,7 @@ body.listening .pin-best { display: none; }
   #hud { top: auto; right: 8px; bottom: 44px; width: auto; padding: 6px; } #hud svg { width: 104px; } #hud > div { display: none; }
   #card { top: 110px; z-index: 4; max-height: calc(100% - 118px); padding: 10px 12px; } #tools button { padding-inline: 11px; } #legend { display: none; }
   .transport { padding: 6px 12px 8px; } #live { flex: 1 0 100%; text-align: left; min-height: 21px; font-size: 14px; } .spectrum { height: 130px; }
-  body:is([data-view=new], [data-view=again], [data-view=recordings], [data-view=home]) #panel { order: 0; border: 0; }
+  body:is([data-view=new], [data-view=again], [data-view=recordings], [data-view=home]) #panel, body:has(#plane) #panel { order: 0; border: 0; }
   #dock-tabs { margin-left: auto; } #zoom { display: none; }
   .toy text { font-size: 24px; }
   .toy { grid-template-columns: 1fr; padding: 14px; } .sheet { padding: 18px 16px 48px; } .sheet h1 { font-size: 36px; } .wide { grid-template-columns: 1fr; gap: 2px; } .wide dd { margin-bottom: 10px; }

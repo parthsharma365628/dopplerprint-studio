@@ -2,11 +2,14 @@
 //
 //   cargo run --release -p dp-cli --example web_samples -- /tmp/samples /tmp/dp-cache
 //   dopplerprint serve --port 8077 --cache /tmp/dp-cache --jobs /tmp/dp-jobs --allow-download false
-//   node tools/web_e2e.js http://localhost:8077/ /tmp/samples/one-pass/recording.wav [<screenshot dir>]     (needs playwright)
+//   node tools/web_e2e.js http://localhost:8077/ /tmp/samples/one-pass/recording.wav [<screenshot dir>] [<plane dir>]     (needs playwright)
+//
+// The plane dir holds three recordings of one plane: cargo run --release -p dp-core --example plane_from_mics_audio -- 1 1 clap 3 /tmp/plane
+// writes /tmp/plane/1. Without it, "Find a plane" is left out.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 
-const [, , U, WAV, SHOTS] = process.argv;
+const [, , U, WAV, SHOTS, PLANE] = process.argv;
 
 /** Types a start time the way a person would: the date day first, then the time. */
 const setStart = async (p, iso) => { await p.fill("#day", iso.replace(/^..(..)-(..)-(..).*/, "$3/$2/$1")); await p.fill("#clock", iso.slice(11)); };
@@ -120,8 +123,17 @@ const startOf = (p) => p.evaluate(() => document.querySelector("#start").value);
   await p.goto(`${U}#new`);
   await p.click("#phone summary"); await p.click("#phone-on"); await p.waitForSelector("#phone svg path"); await p.waitForResponse(/api\/phone$/); await p.click("#phone-off"); await p.waitForSelector("#phone-on");
 
+  // The path of a plane from three simulated recordings, made by the example plane_from_mics_audio.
+  if (PLANE) {
+    const { form, example } = JSON.parse(require("node:fs").readFileSync(`${PLANE}/plane.json`));
+    await p.goto(`${U}#plane`); await p.waitForSelector("#plane-go:enabled");
+    for (const [i, m] of form.entries()) { await p.setInputFiles(`#plane-file-${i + 1}`, `${PLANE}/${m.name}`); await p.fill(`#plane-place-${i + 1}`, `${m.lat}, ${m.lon}`); await p.fill(`#plane-when-${i + 1}`, String(m.at_s)); }
+    await p.click("#plane-go"); await p.waitForSelector('h1:has-text("A plane flying")', { timeout: 90000 }); await p.waitForTimeout(2500); await shot("e-plane");
+    assert.ok(Math.abs(parseFloat(await p.textContent("#plane-values dd")) - 3.6 * example.speed_mps) < 8, await p.textContent("#plane-values"));
+  }
+
   const want = ["DELETE /api/jobs/{id}", "GET /api/info", "GET /api/jobs", "GET /api/jobs/{id}", "GET /api/jobs/{id}/audio", "GET /api/phone", "POST /api/estimate",
-    ...["geojson", "gpkg", "html", "json", "spectrogram"].map((k) => `GET /api/jobs/{id}/files/${k}`), "POST /api/jobs", "POST /api/jobs/{id}/fit", "POST /api/jobs/{id}/rerun", "POST /api/jobs/{id}/trace", "POST /api/logs", "POST /api/look", "POST /api/phone", "POST /api/overhead"];
+    ...["geojson", "gpkg", "html", "json", "spectrogram"].map((k) => `GET /api/jobs/{id}/files/${k}`), "POST /api/jobs", "POST /api/jobs/{id}/fit", "POST /api/jobs/{id}/rerun", "POST /api/jobs/{id}/trace", "POST /api/logs", "POST /api/look", "POST /api/phone", "POST /api/overhead", ...(PLANE ? ["POST /api/plane"] : [])];
   assert.deepEqual([...hits].sort(), want.sort());
   assert.deepEqual(errors, []);
   console.log(`ok: ${want.length} endpoints used, answer ${at}`);

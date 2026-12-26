@@ -52,6 +52,8 @@ export const guidePage = () =>
       h("dt", {}, "Can't tell"), h("dd", {}, "Nothing fitted well enough, so no place is named. The page says why and what to try next."),
       h("dt", {}, "Possible planes"), h("dd", {}, "Several flights fit about equally well. Each gets a tab with its own map. At most one of them is right.")),
     h("p", {}, "Press play to hear the recording while the plane flies past on the map. Switch to 3D to see its height, or use “Try a spot” to see what a microphone elsewhere would have heard."),
+    h("h2", {}, "The other way round: find a plane"),
+    h("p", {}, "If two or three people record the same plane from known places, the sound alone gives its path, speed and height, with no flight log. It has only been tested on simulated planes so far. ", h("a", { href: "#plane" }, "Find a plane"), " explains how to record for it."),
     h("h2", {}, "Why it works"),
     h("p", {}, "As a propeller plane goes by, its engine note drops. Speed sets how far it drops. Distance sets how quickly. Try both."),
     toy(),

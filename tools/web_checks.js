@@ -64,6 +64,30 @@ const setStart = async (p, iso) => { await p.fill("#day", iso.replace(/^..(..)-(
 const startOf = (p) => p.evaluate(() => document.querySelector("#start").value);
 
 const CHECKS = {
+  "FEAT-20261225-07: Find a plane says it is untested, asks for what is missing, sends the recordings as one body, and shows a path only when there is one": async (b, base) => {
+    const example = sample("plane"), [f] = example.result.flights; let sent = null, reply = { status: "unknown", message: "No plane flying straight past fits.", flights: [] };
+    const p = await open(b, base, { "POST /api/plane": (q) => { sent = { form: JSON.parse(decodeURIComponent(q.headers()["x-plane"])), size: q.postDataBuffer().length }; return reply; } });
+    await go(p, base, "plane"); await p.waitForSelector("#plane");
+    assert.equal(await p.textContent("nav a[aria-current]"), "Find a plane"); assert.match(await p.textContent("#plane-untested"), /Not thoroughly tested yet.*only been tried on simulated planes/s); assert.equal(await p.locator("#plane-how svg").count(), 1);
+    const says = async (re) => { await p.click("#plane-go"); assert.match(await p.textContent("#plane-error"), re); };
+    await says(/at least two recordings/);
+    for (const n of [1, 2]) await p.setInputFiles(`#plane-file-${n}`, { name: `mic ${n}.mp3`, mimeType: "audio/mpeg", buffer: mp3 });
+    await says(/where recording 1 was made/); await p.fill("#plane-place-1", "40.4223, -83.2158");
+    await p.click("#plane-map-2"); await p.waitForTimeout(1200); await p.click("#map canvas", { position: { x: 400, y: 260 } }); assert.match(await p.inputValue("#plane-place-2"), /^4\d\.\d{5}, -8\d\.\d{5}$/); assert.equal(await p.locator(".pin-mic").count(), 2);
+    await says(/when the clap is heard in recording 1/); await p.fill("#plane-when-1", "0:03.9"); await p.fill("#plane-when-2", "1:02,5");
+    // Two can't be lined up by start times, and what was typed for the clap is still there afterwards.
+    await p.check("#plane-times"); await says(/need three recordings/); assert.equal(await p.inputValue("#plane-when-1"), ""); await p.check("#plane-clap"); assert.equal(await p.inputValue("#plane-when-2"), "1:02,5");
+    await p.click("#plane-go"); await p.waitForSelector("text=Can't tell where the plane was"); assert.equal(await p.locator("#plane-values").count(), 0); assert.equal(sent.size, 2 * mp3.length);
+    assert.deepEqual(sent.form.recordings.map((m) => [m.name, m.at_s, m.bytes]), [["mic 1.mp3", 3.9, mp3.length], ["mic 2.mp3", 62.5, mp3.length]]); assert.equal(sent.form.clocks, "clap");
+    // Two that fit: neither is the answer, each can be looked at, and a height nobody could tell is not shown.
+    reply = { ...example.result, status: "several", message: "Two fit.", recordings: example.result.recordings.slice(0, 2), flights: [f, { ...f, heading_deg: 80, height_m: null, height_pm: null }] };
+    await p.click("text=Change the recordings"); await p.click("#plane-go"); await p.waitForSelector('h1:has-text("2 flights fit, and it can\'t tell which")'); assert.match(await p.textContent("#plane-untested"), /Not thoroughly/);
+    await p.click("#plane-flight-1"); await p.waitForFunction(() => document.querySelector("#plane-flight-1").getAttribute("aria-pressed") === "true"); assert.match(await p.textContent("#plane-values"), /Can't tell\. It passed too far/);
+    await p.waitForFunction(() => /height unknown/.test(document.querySelector("#callout").textContent)); assert.ok(await p.isHidden("#hud")); assert.ok(await p.isDisabled('[data-view="3d"]')); assert.equal(await p.locator(".pin-best").count(), 0);
+    await p.goto(`${base}#plane-example`); await p.waitForSelector('h1:has-text("A plane flying")'); assert.match(await p.textContent("#strip"), /Sample, not your recording/); assert.match(await p.textContent("#panel"), /The true answer/); assert.deepEqual(p.problems, []);
+    // Without an engine only the example works.
+    const q = await open(b, base, { "GET /api/info": { status: 404, json: {} } }); await go(q, base, "plane"); await q.waitForSelector("text=can't work out a path"); assert.ok(await q.isDisabled("#plane-go")); await q.close(); await p.close();
+  },
   "FEAT-20261226-02: the first match is shown as unconfirmed while it is checked, and leaves no trace when it is turned down": async (b, base) => {
     const events = [{ stage: "search", fraction: 0.6, message: "Searching" }, { stage: "first", fraction: 0.7, message: "First match", at: { lat: 40.4123, lon: -83.2011 } }, { stage: "decoys", fraction: 0.8, message: "Checking other times" }];
     let now = { ...job("inconclusive"), state: "running", outcome: null, events: events.slice(0, 1) };

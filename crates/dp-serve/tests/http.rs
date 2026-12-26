@@ -477,6 +477,30 @@ fn a_look_at_a_recording_keeps_nothing() {
 }
 
 #[test]
+fn recordings_of_one_plane_arrive_apart_and_are_not_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let other = [WAV, &[7; 100]].concat();
+    let form = |clocks: &str, sizes: &[usize]| {
+        let all: Vec<_> = sizes.iter().map(|n| json!({ "name": "../a.wav", "lat": 40.0, "lon": -83.0, "at_s": 1.0, "bytes": n })).collect();
+        json!({ "clocks": clocks, "recordings": all }).to_string().replace('"', "%22")
+    };
+    let ask = |form: &str, body: &[u8]| request(&h, "POST", "/api/plane", &[("X-Plane", form)], body);
+    let both = [WAV, &other].concat();
+    let r = ask(&form("clap", &[WAV.len(), other.len()]), &both);
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(r.json()["sizes"], json!([WAV.len(), other.len()]));
+    assert_eq!(ask(&form("times", &[WAV.len(), other.len()]), &both).status, 422);
+    assert_eq!(ask(&form("clap", &[WAV.len()]), WAV).status, 400);
+    assert_eq!(ask(&form("clap", &[WAV.len(), other.len() + 1]), &both).status, 400);
+    assert_eq!(ask(&form("clap", &[WAV.len() + 50, other.len() - 50]), &both).status, 415, "cut in the wrong place, the second is no sound");
+    assert_eq!(ask(&form("clap", &[WAV.len(), 2 << 20]), &both).status, 413);
+    assert_eq!(request(&h, "POST", "/api/plane", &[], &both).status, 400, "a page elsewhere could send that");
+    assert_eq!(std::fs::read_dir(tmp.path().join("looks")).unwrap().count(), 0);
+    h.stop();
+}
+
+#[test]
 fn a_phone_gets_in_over_https_with_the_code_only_while_it_is_on() {
     let tmp = tempfile::tempdir().unwrap();
     let h = serve(tmp.path());

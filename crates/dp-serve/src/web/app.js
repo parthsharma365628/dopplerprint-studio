@@ -19,6 +19,7 @@ import { still as picture, film, canFilm, credits } from "./picture.js";
 import { comparison } from "./compare.js";
 import { cut } from "./trim.js";
 import { Several } from "./several.js";
+import { PlaneForm, planePanel } from "./plane.js";
 import { dropped } from "./files.js";
 import { spots } from "./record.js";
 import { later, dayFirst } from "./when.js";
@@ -34,7 +35,7 @@ const timeline = new Timeline($("spectrum"), $("scrub"));
 const profile = new Profile($("profile"));
 const hud = new Hud($("hud"));
 const player = new Player();
-const form = new LocateForm(), several = new Several();
+const form = new LocateForm(), several = new Several(), plane = new PlaneForm();
 globalThis.dopplerprint = { map, player, form }; // for the browser checks
 const tracer = new TraceView($("trace"));
 let engine = null;      // /api/info, or null when the page has no engine behind it
@@ -84,9 +85,9 @@ function flyNow() {
   const t = cur.start + player.t, flight = flightAt(player.t);
   const s = map.fly(flight, t, at, cur.ground);
   $("live").textContent = !s ? "" : `Plane ${metresText(s.range)} away${s.delay === null ? "" : `, heard ${s.delay.toFixed(1)} s late`}${s.shift ? `, pitch ${Math.abs((s.shift - 1) * 100).toFixed(0)}% ${s.shift >= 1 ? "high" : "low"}` : ""}.`;
-  hud.show(s);
+  hud.show(cur.flat ? null : s); // a height nobody could tell isn't shown
   const reg = flight && cur.result.aircraft?.find((a) => a.icao24 && a.icao24 === flight.p.icao24)?.registration;
-  $("callout").textContent = s ? `${reg || flight.p.icao24?.toUpperCase() || "Plane"}, ${heightText(s.height)} ${s.sea ? "above the sea" : "up"}` : "";
+  $("callout").textContent = s && cur.flat ? "Plane, height unknown" : s ? `${reg || flight.p.icao24?.toUpperCase() || "Plane"}, ${heightText(s.height)} ${s.sea ? "above the sea" : "up"}` : "";
 }
 map.addEventListener("land", () => {
   if (!cur?.mic) return;
@@ -208,8 +209,9 @@ function frame() {
   if (map.camera !== "circle") map.view("free");
   if (cur.mic) {
     pts.push(cur.mic, ...(cur.result.posterior?.modes || []).filter((m) => m.probability > 0.03).map((m) => [m.lon, m.lat]));
+    if (cur.plane) pts.push(...cur.plane);
     if (cur.truth) pts.push([cur.truth.lon, cur.truth.lat]);
-    for (const f of cur.flights) for (let t = 0; t <= cur.result.duration_s; t += 5) { const p = f.at(cur.start + t); if (p) pts.push([p[0], p[1]]); }
+    for (const f of cur.flights) for (let t = 0; t <= cur.result.duration_s; t += 5) { const p = f.at(cur.start + t); if (p && (!cur.plane || Math.abs(t - cur.events[0].t_cpa_s) <= 25)) pts.push([p[0], p[1]]); }
   } else if (a) {
     const d = a.radius_km / 111;
     pts.push([a.lon - d * 1.3, a.lat - d], [a.lon + d * 1.3, a.lat + d]);
@@ -520,6 +522,56 @@ async function recordings(mine) {
   draw();
 }
 
+// ---- a plane from several microphones ----
+/** The microphones filled in so far, each on a pin that can be dragged. */
+function micPins() {
+  for (const m of plane.mics) {
+    const pin = map.pins.get(`mic${m.i}`);
+    if (pin && m.at) pin.setLngLat(m.at); else map.pin(`mic${m.i}`, "mic", m.at, { label: `Mic ${m.i + 1}`, drag: (p) => plane.put(p, m) });
+  }
+}
+const frameMics = () => { const at = plane.mics.filter((m) => m.at).map((m) => m.at); if (at.length) map.fit(at, phone.matches ? 60 : 160, 14); };
+plane.addEventListener("places", () => { if (plane.el.isConnected) micPins(); });
+for (const m of plane.mics) m.place.addEventListener("change", frameMics);
+plane.addEventListener("pickplace", () => { map.set({ picking: true }); toast(`Click where recording ${plane.picking.i + 1} was made`); if (phone.matches) $("stage").scrollIntoView(); });
+plane.addEventListener("found", () => { if (plane.el.isConnected) location.hash = "plane-result"; else toast("The plane's path is ready under Find a plane"); });
+
+async function planes(id, mine) {
+  const answer = id === "example" ? { ...await api.loadSample("plane"), blob: await api.audioBlob("samples/plane.mp3").catch(() => null), title: "Simulated example" } : id && plane.answer;
+  if (mine !== route) return;
+  if (id && !answer) { location.hash = "plane"; return; }
+  empty(); timeline.load({}); player.load(null, 0); map.set({ showCoverage: false, picking: false });
+  if (!answer) {
+    panel(plane.el, plane.answer && h("p", {}, h("a", { href: "#plane-result" }, "See the last result again"))); plane.mounted(engine); micPins(); frameMics();
+    $("live").textContent = "The first recording appears here with the result.";
+    return;
+  }
+  await showPlane(answer, 0, mine);
+}
+/** Draws one flight and plays it with the first recording. With several that fit, the others are drawn like flights that weren't matched. */
+async function showPlane(answer, which, mine) {
+  const { result: r, blob, title } = answer, START = 1e6; // only differences of time count here
+  repaint = () => panel(planePanel(answer, which, async (i) => { player.pause(); const done = showPlane(answer, i, mine); $(`plane-flight-${i}`)?.focus(); await done; }));
+  if (!r.flights.length) { repaint(); return; }
+  previews++; map.clear(); test = null; measured = []; pass = -1; closeTool();
+  const at = r.recordings.map((m) => [m.lon, m.lat]), f = r.flights[which], line = (x) => ({ type: "LineString", coordinates: x.track });
+  const flights = r.flights.map((x, i) => new Flight({ properties: { id: i, times: x.times.map((t) => START + t), engine: "piston" }, geometry: line(x) }));
+  cur = { plane: at, flat: f.height_m === null, title, result: { duration_s: r.duration_s }, mic: at[0], start: START, ground: 0, flights: [flights[which]],
+    events: [{ matched: true, flight_id: which, t_cpa_s: r.recordings[0].closest_s, curve: { harmonic: r.curve.harmonic, fit: r.curve.fit, ridge: r.curve.fit } }] };
+  const me = cur;
+  map.set({ showCoverage: false, picking: false });
+  map.put("tracks", r.flights.map((x, i) => ({ type: "Feature", properties: { hit: i === which, id: i }, geometry: line(x) })));
+  map.put("region", [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [f.region] } }]);
+  map.paths(at[0], 0, flights.map((flight, i) => ({ flight, hit: i === which })), [START, START + r.duration_s]);
+  at.forEach((p, i) => map.pin(`mic${i}`, "mic", p, { label: `Mic ${i + 1}` }));
+  viewable(!cur.flat); frame(); repaint();
+  timeline.load({ events: cur.events, duration: r.duration_s }); player.load(blob, r.duration_s); player.tone = toneOf(cur.events); player.emit("state");
+  chart(); dock(); player.seek(Math.max(0, f.times[0] + 0.5)); // the path is only known from where it was first heard
+  let spec = null; try { spec = blob && blob.size <= DECODE_MAX ? await fromFile(blob) : null; } catch (e) { console.warn("spectrogram:", e); }
+  if (mine !== route || cur !== me) return;
+  timeline.spec = spec; timeline.draw();
+}
+
 // ---- tools ----
 function closeTool() {
   tool = null; $("card").hidden = true; test = null; map.unpin("test"); timeline.extra = null; map.measure([]);
@@ -544,7 +596,7 @@ const TOOLS = {
       cur?.geojson && n > 1 && h("label", {}, "Evidence from", h("select", { id: "pass", onchange: (e) => { pass = +e.target.value; heat(); } }, new Option("all passes together", -1), cur.events.map((e, i) => (e.matched ? new Option(`pass ${i + 1} only`, i, false, i === pass) : null)).filter(Boolean))));
   },
   try() {
-    if (!cur?.flights.length) { card(h("h2", {}, "Try a spot"), h("p", {}, "Open a located recording first. Then you can drag a pin and see what a microphone there would have heard.")); return; }
+    if (!cur?.flights.length || cur.plane) { card(h("h2", {}, "Try a spot"), h("p", {}, "Open a located recording first. Then you can drag a pin and see what a microphone there would have heard.")); return; }
     const out = h("p", { className: "readout", role: "status" });
     const move = (p) => {
       test = p;
@@ -566,12 +618,12 @@ const TOOLS = {
     move(start);
   },
   measure() {
-    measured = cur?.mic ? [cur.mic] : [];
+    measured = cur?.mic && !cur.plane ? [cur.mic] : [];
     const out = h("p", { className: "readout", role: "status" }, measured.length ? "Click a point to measure from the answer." : "Click two points.");
     this.click = (p) => {
       measured = measured.length ? [measured[0], p] : [p];
       const d = map.measure(measured);
-      out.textContent = d === null ? "Now click the second point." : `${metresText(d)}${cur?.mic && measured[0] === cur.mic ? ` from the ${cur.possible ? "possible spot" : "answer"}` : ""}.`;
+      out.textContent = d === null ? "Now click the second point." : `${metresText(d)}${cur?.mic && !cur.plane && measured[0] === cur.mic ? ` from the ${cur.possible ? "possible spot" : "answer"}` : ""}.`;
     };
     map.measure(measured);
     card(h("h2", {}, "Measure"), h("p", {}, "Know where it was really recorded? Click there to see how far off the answer is."), out,
@@ -601,7 +653,7 @@ async function stopFilm() {
 player.addEventListener("state", () => { if (!filming) return; if (player.playing) filming.resume(); else if (player.t >= player.dur) stopFilm(); else filming.pause(); });
 /** What a saved picture says under the map. */
 const words = () => ({
-  title: cur?.possible ? `Possible, not confirmed: ${coordText(cur.mic[1], cur.mic[0])}` : cur?.mic ? `Recorded near ${coordText(cur.mic[1], cur.mic[0])}` : cur?.result ? "Can't tell where this was recorded" : "DopplerPin",
+  title: cur?.plane ? "A plane's path from the sound at known places. Tested on simulated planes only" : cur?.possible ? `Possible, not confirmed: ${coordText(cur.mic[1], cur.mic[0])}` : cur?.mic ? `Recorded near ${coordText(cur.mic[1], cur.mic[0])}` : cur?.result ? "Can't tell where this was recorded" : "DopplerPin",
   line: [cur?.id && "Sample, not a recording of yours", cur?.title, cur?.result?.confidence && `confidence ${cur.result.confidence.level}`, dayFirst(cur?.result?.clock?.start_utc)].filter(Boolean).join(", "), note: $("callout").textContent,
 });
 $("wide").onclick = () => {
@@ -619,6 +671,7 @@ $("tools").addEventListener("click", (e) => {
   tool = t; b.setAttribute("aria-pressed", true); TOOLS[t]();
 });
 map.addEventListener("pick", ({ detail: p }) => {
+  if (map.s.picking && plane.el.isConnected) { map.set({ picking: false }); plane.put(p); if (phone.matches) plane.picking.place.scrollIntoView({ block: "center" }); return; }
   if (map.s.picking && form.el.isConnected) { map.set({ picking: false }); form.setCenter(p); return; }
   if (tool && TOOLS.click && tool !== "layers") TOOLS.click(p);
 });
@@ -669,6 +722,7 @@ addEventListener("drop", (e) => {
   e.preventDefault(); document.body.classList.remove("over");
   const f = e.dataTransfer.files[0], { folder, files } = dropped(e.dataTransfer);
   if (!f && !folder) return;
+  if (plane.el.isConnected) { files.then(({ files: all }) => plane.add(all)); return; }
   if (folder || e.dataTransfer.files.length > 1 || several.el.isConnected) { files.then(many); return; }
   if (!form.el.isConnected) { form.reuse = null; location.hash = "new"; setTimeout(() => form.choose(f), 50); } else form.choose(f);
 });
@@ -709,6 +763,7 @@ async function go() {
   }
   try {
     if (view === "new") newForm(mine);
+    else if (view === "plane") await planes(id, mine);
     else if (view === "recordings") await recordings(mine);
     else if (view === "example") await example(id, mine);
     else if (view === "tour") await tour(+id, mine);
