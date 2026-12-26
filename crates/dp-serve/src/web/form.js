@@ -39,7 +39,7 @@ export class LocateForm extends EventTarget {
       h("fieldset", { id: "f-file" }, h("legend", {}, "Your recording"),
         h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A, or a video from a phone")),
         h("input", { id: "file", type: "file", multiple: true, className: "sr", accept: "audio/*,video/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.mp4,.mov,.m4v,.3gp,.webm,.mkv,.caf,.aif,.aiff", onchange: (e) => { const f = [...e.target.files]; if (f.length > 1) { e.target.value = ""; this.dispatchEvent(new CustomEvent("several", { detail: f })); } else this.choose(f[0]); } }),
-        this.look.heard,
+        h("div", { id: "with-picture", className: "note", role: "alert", hidden: true }), this.look.heard,
         recorder((r) => this.recorded(r)), this.phone.el,
         // Looking goes on while another page is open, when the form isn't in the document.
         coming(() => this.el.querySelector("#near").value.trim() || null, () => this.making(this.fresh)),
@@ -151,17 +151,22 @@ export class LocateForm extends EventTarget {
   }
 
   choose(f) {
-    this.error(""); this.taking = null;
+    this.error(""); this.taking = null; this.ask(null);
     if (!f) return;
     if (isVideo(f) && !f.sound) {
       // Until its sound is out, the last recording must not be searched under this one's name.
       this.file = null; this.reuse = null; this.look.clear(); this.show(f.name, "Taking the sound out of the video…"); const mine = this.taking = {};
-      const take = (s) => {
+      const here = (then) => {
         if (this.taking !== mine) return;
-        if (!this.el.isConnected) { addEventListener("hashchange", () => setTimeout(() => take(s)), { once: true }); return; } // another page is open
-        s.sound = true; this.choose(s); if (this.file === s && s !== f) this.show(s.name, `${size(s.size)} of sound from a video of ${size(f.size)}. The picture isn't sent or kept`);
+        if (!this.el.isConnected) { addEventListener("hashchange", () => setTimeout(() => here(then)), { once: true }); return; } // another page is open
+        then();
       };
-      soundOnly(f).then(take);
+      const take = (s) => { s.sound = true; this.choose(s); };
+      soundOnly(f).then((s) => here(() => { take(s); if (this.file === s && s !== f) this.show(s.name, `${size(s.size)} of sound from a video of ${size(f.size)}. The picture isn't sent or kept`); }), (e) => here(() => {
+        console.warn("video:", e.message);
+        if (e.silent) { this.show(f.name, "Not used"); this.error("This video has no sound, so there is nothing to search."); return; }
+        this.show(f.name, "Not used yet"); this.ask(() => { take(f); if (this.file === f) this.show(f.name, `${size(f.size)}, a whole video with its picture`); });
+      }));
       return;
     }
     if (f.size > this.maxUpload) { this.error(`That file is ${size(f.size)} and the limit is ${size(this.maxUpload)}. A file this big can't be cut here. Cut out the part with aircraft in an audio editor, then choose that.`); return; }
@@ -170,6 +175,12 @@ export class LocateForm extends EventTarget {
     this.saved(0);
     this.dispatchEvent(new CustomEvent("file", { detail: f }));
     this.look.check(f, () => this.file === f, () => this.whole);
+  }
+  /** A video whose picture can't be left out is used only when the person says so. `use` is called then; null takes the question away. */
+  ask(use) {
+    const el = $("with-picture"); el.hidden = !use;
+    el.replaceChildren(...(use ? [h("p", {}, h("strong", {}, "The sound couldn't be taken out of this video. "), "To use it, the whole video has to be kept with your recordings on the computer that runs DopplerPin: its picture too, and the place, if the video has that in it. Or save only its sound with another app and choose that."),
+      h("p", {}, h("button", { type: "button", id: "use-whole", onclick: use }, "Use the whole video"))] : []));
   }
   /** A recording made here: its start is known to about a second. */
   recorded({ file, start }) {
@@ -221,7 +232,7 @@ export class LocateForm extends EventTarget {
 
   /** Back to an empty file box once its recording has been handed over. The form must be on the page. */
   forget() {
-    this.taking = null; this.look.clear(); this.company([]); this.reuse = null; this.making(true); this.logs = []; this.badLog = ""; this.listLogs(); this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
+    this.taking = null; this.ask(null); this.look.clear(); this.company([]); this.reuse = null; this.making(true); this.logs = []; this.badLog = ""; this.listLogs(); this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
     $("file-name").textContent = "Drop a file here, or choose one"; $("file-note").textContent = "WAV, MP3, FLAC, OGG or M4A, or a video from a phone";
   }
 
@@ -241,7 +252,7 @@ export class LocateForm extends EventTarget {
 
   fill(job) {
     const f = job.form;
-    this.taking = null; this.look.clear(); this.company(f.also || []); this.file = null; this.reuse = job.id; this.making(false); this.offer(false); $("saved-time").hidden = true;
+    this.taking = null; this.ask(null); this.look.clear(); this.company(f.also || []); this.file = null; this.reuse = job.id; this.making(false); this.offer(false); $("saved-time").hidden = true;
     this.show(job.file_name, "Already uploaded");
     this.keep(f.settings || f.passes ? { settings: f.settings, passes: f.passes } : null);
     $("start").value = ""; $("tz").value = this.zone;

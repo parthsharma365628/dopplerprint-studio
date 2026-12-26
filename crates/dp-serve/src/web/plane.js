@@ -3,6 +3,7 @@
 import { h } from "./dom.js";
 import { findPlane } from "./api.js";
 import { placed } from "./place.js";
+import { isVideo, soundOnly } from "./video.js";
 import { straightPass } from "./flight.js";
 import { clockAt } from "./look.js";
 import { coordText, compass, heightText, metresText, speedText } from "./explain.js";
@@ -76,9 +77,9 @@ export class PlaneForm extends EventTarget {
 
   mic(i) {
     const n = i + 1, m = { i, file: null, at: null }, id = (x) => `plane-${x}-${n}`;
-    m.pick = h("input", { type: "file", id: id("file"), className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.mp4,.mov,.webm,.caf,.aif,.aiff,.rf64", onchange: (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) this.take(m, f); } });
+    m.pick = h("input", { type: "file", id: id("file"), className: "sr", accept: "audio/*,video/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.mp4,.mov,.webm,.caf,.aif,.aiff,.rf64", onchange: (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) this.choose(m, f); } });
     m.name = h("strong", {}, "Choose a recording"); m.audio = h("audio", { controls: true, preload: "metadata", hidden: true, "aria-label": `Recording ${n}` });
-    m.clear = h("button", { type: "button", className: "plain", hidden: true, onclick: () => this.take(m, null) }, "Take it out");
+    m.clear = h("button", { type: "button", className: "plain", hidden: true, onclick: () => this.choose(m, null) }, "Take it out");
     m.place = h("input", { id: id("place"), autocomplete: "off", inputMode: "text", placeholder: "40.42460, -83.21200", oninput: () => this.moved(m) });
     m.when = h("input", { id: id("when"), autocomplete: "off", oninput: () => this.say.replaceChildren() }); m.label = h("span", {});
     m.here = h("button", { type: "button", id: id("here"), onclick: () => { m.when.value = clockText(m.audio.currentTime); this.say.replaceChildren(); } }, "The clap is where the player is");
@@ -95,20 +96,31 @@ export class PlaneForm extends EventTarget {
     this.say.replaceChildren();
     if (!this.kept) { this.kept = true; for (const m of this.mics) m.when.addEventListener("input", () => { m[this.clocks === "clap" ? "clap" : "time"] = m.when.value; }); }
   }
+  /** Puts a file, or none, in a row. Of a video only the sound is taken, and without that it isn't used. */
+  async choose(m, file) {
+    const mine = m.taking = {};
+    if (!file || !isVideo(file)) { this.take(m, file); return; }
+    this.take(m, null); m.name.textContent = "Taking the sound out of the video…"; m.busy = true;
+    let sound = null, why = "";
+    try { sound = await soundOnly(file); } catch (e) { console.warn("video:", e.message); why = e.silent ? `${file.name} has no sound.` : `The sound couldn't be taken out of ${file.name}. Save only its sound with another app, and choose that.`; }
+    if (m.taking === mine) { this.take(m, sound); this.say.textContent = why; }
+  }
   take(m, file) {
+    m.busy = false;
     if (m.audio.src) URL.revokeObjectURL(m.audio.src);
     m.file = file; m.name.textContent = file ? file.name : "Choose a recording"; m.clear.hidden = m.audio.hidden = !file; m.here.hidden = !file || this.clocks !== "clap";
     if (file) m.audio.src = URL.createObjectURL(file); else m.audio.removeAttribute("src");
     this.say.replaceChildren();
   }
   /** Files dropped on the page fill the empty rows. */
-  add(files) { for (const f of files) { const m = this.mics.find((x) => !x.file); if (!m) break; this.take(m, f); } }
+  add(files) { for (const f of files) { const m = this.mics.find((x) => !x.file && !x.busy); if (!m) break; this.choose(m, f); } }
   moved(m) { m.at = placed(m.place.value)?.at || null; this.say.replaceChildren(); this.dispatchEvent(new Event("places")); }
   put(at, m = this.picking) { if (!m) return; m.place.value = coordText(at[1], at[0]); this.moved(m); }
 
   /** What is sent, or the first thing that is missing as {wrong, el}. */
   values() {
     const clap = this.clocks === "clap", used = this.mics.filter((m) => m.file);
+    if (this.mics.some((m) => m.busy)) return { wrong: "The sound is still being taken out of a video. Try again in a moment.", el: this.go };
     if (used.length < 2) return { wrong: "Add at least two recordings.", el: this.mics.find((m) => !m.file).pick };
     if (!clap && used.length < 3) return { wrong: "Start times need three recordings. With two, a small clock error looks like another flight. Add a third, or line them up by a clap.", el: this.mics.find((m) => !m.file).pick };
     const recordings = [];

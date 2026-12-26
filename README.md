@@ -41,7 +41,7 @@ matches the two, shows the spot on a map, and says "can't tell" when the match c
 <table>
   <tr>
     <td width="50%" valign="top"><img src="docs/img/readme/locate.jpg" alt="The Locate form with a file chosen, a note that the recording looks usable, its sound drawn below, and a circle on the map around the rough place"><br>
-      <b>Checks your recording first.</b> Before anything is downloaded, it says whether a usable plane can be heard. It also fills in the start time if the file has one. Voice memos and phone videos work, and only a video's sound is used.</td>
+      <b>Checks your recording first.</b> Before anything is downloaded, it says whether a usable plane can be heard. It also fills in the start time if the file has one. Voice memos and phone videos work. Only a video's sound is used, and if that can't be taken out, it asks before using the whole video.</td>
     <td width="50%" valign="top"><img src="docs/img/readme/from-the-microphone.jpg" alt="The plane seen from the microphone's place on the ground, with where to look and its height, speed and distance"><br>
       <b>Replays the flyover.</b> Watch the plane in step with the sound, on a map or in 3D over real terrain, from above, from behind or from the microphone.</td>
   </tr>
@@ -267,7 +267,8 @@ node tools/web_checks.js                # the site in a real browser (needs Play
   listen made a difference, against 29 of 34 on the clips as they are ([research note](docs/research/noise_2026-12-26.md)).
 - A sudden throttle change can put the answer over 1 km off.
 - A curve you redraw with **Snap to the nearest line** unticked can give a wrong place that shows as found.
-- The start time is read from videos made by iPhones and Android phones only, and no video from a real phone has been tried.
+- The start time is read from videos made by iPhones and Android phones only, and no video from a real phone has been tried. An
+  Android video saved again by an editing app can carry the time of that instead, which DopplerPin can't notice.
 - Turning flights were measured almost only on simulated sound.
 - Aircraft that don't broadcast their position are missing from the flight logs.
 

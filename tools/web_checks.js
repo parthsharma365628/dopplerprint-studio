@@ -819,20 +819,58 @@ const CHECKS = {
     const choose = async (name, buffer, mimeType = "video/quicktime") => { const n = sent.length; await p.setInputFiles("#file", { name, mimeType, buffer }); await p.waitForFunction(() => document.querySelector("#heard strong")); assert.equal(sent.length, n + 1); return sent.at(-1); };
     await go(p, base, "new"); const got = await choose("IMG_0042.MOV", video);
     assert.ok(got.length < video.length * 0.6, `${got.length} of ${video.length} bytes`); assert.match(await p.textContent("#file-note"), /of sound from a video of .* The picture isn't sent or kept/); assert.equal(await p.textContent("#file-name"), "IMG_0042.MOV");
-    assert.ok(got.includes("2026-05-14T10:02:00-0700") && got.includes("vide") && got.includes("skip"), "the notes stay, and that it was a video");
+    assert.ok(got.includes("2026-05-14T10:02:00-0700") && got.includes("vide") && got.includes("skip"), "the date stays, and that it was a video");
     const same = await p.evaluate(async ([x, y]) => {
       const read = async (s) => (await new OfflineAudioContext(1, 1, 48000).decodeAudioData(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer)).getChannelData(0), [a, c] = [await read(x), await read(y)];
       return [a.length, c.length, a.every((v, i) => v === c[i]), Math.max(...a.slice(0, 48000))];
     }, [video.toString("base64"), got.toString("base64")]);
     assert.ok(same[0] > 180000 && same[0] === same[1] && same[2] && same[3] > 0.05, `the same sound: ${same}`);
-    // What can't be taken apart safely is sent as it is: a file cut short, one whose index lies, and sound alone.
-    const cut = video.subarray(0, video.length - 2000), lies = Buffer.from(video), at = lies.indexOf("stco", lies.indexOf("soun")); lies.writeUInt32BE(0x7fffffff, at + 4 + 4);
-    for (const [name, file] of [["cut.mov", cut], ["lies.mov", lies]]) { await p.evaluate(() => document.querySelector("#heard").replaceChildren()); assert.ok((await choose(name, file)).equals(file), name); }
     // Another file chosen while the sound is being taken out wins.
     await p.setInputFiles("#file", { name: "late.mov", mimeType: "video/quicktime", buffer: video }); await p.setInputFiles("#file", { name: "walk.mp3", mimeType: "audio/mpeg", buffer: mp3 }); await sleep(500); assert.equal(await p.textContent("#file-name"), "walk.mp3");
     // Several at once are treated the same.
     const before = sent.length; await go(p, base, "several"); await p.setInputFiles("#several-files", { name: "a.mov", mimeType: "video/quicktime", buffer: video }); await p.waitForFunction(() => /Too short/.test(document.querySelector(".several-table").textContent)); assert.ok(sent.at(-1).equals(got) && sent.length === before + 1);
     assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261226-55, 56 and 59: a video's picture, place and thumbnail go nowhere unless the person says so"(b, base) {
+    const data = path.join(WEB, "../../../dp-core/src/audio/testdata"), video = fs.readFileSync(path.join(data, "tone250-video.mov")), sent = [];
+    const box = (kind, ...parts) => { const body = Buffer.concat(parts.map((x) => Buffer.from(x))), head = Buffer.alloc(8); head.writeUInt32BE(body.length + 8); if (typeof kind === "number") head.writeUInt32BE(kind, 4); else head.write(kind, 4, "latin1"); return Buffer.concat([head, body]); };
+    // The index is the last box of this file, so more can be put at its end.
+    const moov = video.lastIndexOf("moov") - 4, more = (...x) => { const out = Buffer.concat([video, ...x]); out.writeUInt32BE(out.length - moov, moov); return out; };
+    const edit = (f) => { const v = Buffer.from(video), soun = v.indexOf("soun"); f(v, soun); return v; };
+    const list = (...rows) => box("meta", box("hdlr", Buffer.alloc(24)), box("keys", [0, 0, 0, 0, 0, 0, 0, rows.length], ...rows.map(([k]) => box("mdta", k))), box("ilst", ...rows.map(([, v], i) => box(i + 1, box("data", [0, 0, 0, 1, 0, 0, 0, 0], v)))));
+    const told = more(box("udta", box("\u00a9xyz", "+40.7128-074.0060/")), list(["com.apple.quicktime.location.ISO6709", "+40.7128-074.0060+010/"], ["com.apple.quicktime.model", "iPhone 99"], ["com.android.version", "16"]), box("udta", box("meta", Buffer.alloc(4), box("hdlr", Buffer.alloc(24)), box("ilst", box("covr", "THUMBNAIL")))));
+    const p = await open(b, base, { "POST /api/look": (q) => { sent.push(q.postDataBuffer()); return { saved: null, heard: { duration_s: 4, verdict: "nothing", passes_s: [], why: "Too short." }, error: null }; } });
+    const put = (name, buffer, mimeType = "video/quicktime") => p.setInputFiles("#file", { name, mimeType, buffer });
+    const heard = (n) => { const t0 = Date.now(); return (async () => { while (sent.length < n) { assert.ok(Date.now() - t0 < 10000, "nothing was sent"); await sleep(20); } })(); };
+    await go(p, base, "new"); await put("home.mov", told); await heard(1);
+    const got = sent[0]; assert.doesNotMatch(got.toString("latin1"), /40\.7128|iPhone 99|ISO6709|THUMBNAIL|covr|xyz/); assert.match(got.toString("latin1"), /2026-05-14T10:02:00-0700.*com\.android\.version|com\.android\.version.*2026-05-14T10:02:00-0700/s, "what tells the start time stays");
+    assert.ok(await p.evaluate(async (s) => (await new OfflineAudioContext(1, 1, 48000).decodeAudioData(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer)).length > 180000, got.toString("base64")), "and it plays");
+    // Each of these can't be taken apart, or says something about itself that can't be true.
+    const table = (v, from, name) => v.indexOf(name, from) + 4, stuck = {
+      "pieces.mp4": more(box("mvex", box("trex", Buffer.alloc(24)))), "codec.mp4": edit((v, s) => v.write("ec-3", v.indexOf("mp4a", s), "latin1")), "cut.mov": video.subarray(0, video.length - 2000),
+      "past the end.mov": edit((v, s) => v.writeUInt32BE(0x7fffffff, table(v, s, "stco") + 8)), "long list.mov": edit((v, s) => { const at = table(v, s, "stsz") + 8; v.writeUInt32BE(v.readUInt32BE(at) + 1, at); const c = table(v, s, "stsc") + 4, last = c + 12 * v.readUInt32BE(c) - 4; v.writeUInt32BE(v.readUInt32BE(last) + 1, last); }),
+      "in the picture.mov": edit((v, s) => v.writeUInt32BE(v.readUInt32BE(table(v, 0, "stco") + 8), table(v, s, "stco") + 8)), "screen.webm": Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x80, 0x83, 0x81, 1, 0x83, 0x81, 2]), Buffer.from("PICTURE")]), "old.mkv": Buffer.from("PICTURE"),
+    };
+    for (const [name, file] of Object.entries(stuck)) {
+      const n = sent.length; await put(name, file, name.endsWith("webm") ? "video/webm" : name.endsWith("mkv") ? "" : "video/mp4"); await p.waitForSelector("#with-picture:not([hidden])"); assert.match(await p.textContent("#with-picture"), /couldn't be taken out.*its picture too, and the place/s);
+      assert.equal(await p.textContent("#file-name"), name); assert.match(await p.textContent("#file-note"), /Not used yet/); await p.click("#submit"); assert.match(await p.textContent("#form-error"), /Choose a recording first/, name); assert.equal(sent.length, n, name);
+          }
+    await p.click("#use-whole"); await heard(2); assert.ok(sent[1].equals(stuck["old.mkv"]), "only when the person says so"); assert.ok(await p.isHidden("#with-picture")); assert.match(await p.textContent("#file-note"), /with its picture/);
+    await put("codec.mp4", stuck["codec.mp4"]); await p.waitForSelector("#with-picture:not([hidden])"); await put("walk.mp3", mp3, "audio/mpeg"); await heard(3); assert.ok(await p.isHidden("#with-picture"), "the question goes with its file");
+    const silent = edit((v, s) => v.write("text", s, "latin1")); await put("silent.mov", silent); await p.waitForFunction(() => /no sound/.test(document.querySelector("#form-error").textContent)); assert.ok(await p.isHidden("#with-picture")); assert.equal(sent.length, 3);
+    // Sound alone in a file that could hold a video goes as it is.
+    const sound = fs.readFileSync(path.join(data, "tone250.webm")); await put("memo.webm", sound, "video/webm"); await heard(4); assert.ok(sent[3].equals(sound));
+    const opus = fs.readFileSync(path.join(data, "tone250-opus.mp4")); await put("memo.mp4", opus, "video/mp4"); await heard(5); assert.ok(sent[4].equals(opus));
+    // Several at once: left out and named. For a plane: not taken.
+    await go(p, base, "several"); await p.setInputFiles("#several-files", [["codec.mp4", stuck["codec.mp4"]], ["silent.mov", silent], ["home.mov", told]].map(([name, buffer]) => ({ name, mimeType: "video/mp4", buffer }))); await heard(6);
+    assert.ok(sent[5].equals(got)); assert.match(await p.textContent("#page"), /no sound: silent\.mov\..*couldn't be taken out of the video: codec\.mp4\./s); assert.equal(await p.locator(".several-table tbody tr").count(), 1);
+    let body = null; await p.route("**/api/plane", (r) => { body = r.request().postDataBuffer(); return r.fulfill({ json: { status: "unknown", message: "No.", flights: [] } }); });
+    await go(p, base, "plane"); await put2(1, "codec.mp4", stuck["codec.mp4"]); await p.waitForFunction(() => /couldn't be taken out of codec\.mp4/.test(document.querySelector("#plane-error").textContent));
+    for (const n of [1, 2]) { await put2(n, "home.mov", told); await p.fill(`#plane-place-${n}`, n === 1 ? "40.4223, -83.2158" : "40.4323, -83.2158"); await p.fill(`#plane-when-${n}`, "0:01"); }
+    await p.waitForFunction(() => document.querySelectorAll(".plane-mic audio:not([hidden])").length === 2); await p.click("#plane-go"); await p.waitForSelector("text=Can't tell where the plane was"); assert.ok(body.equals(Buffer.concat([got, got])));
+    assert.deepEqual(p.problems, []);
+    function put2(n, name, buffer) { return p.setInputFiles(`#plane-file-${n}`, { name, mimeType: "video/mp4", buffer }); }
   },
 
   async "FEAT-20261225-15 a file just chosen is checked for a usable plane, and can be sent whatever the check says"(b, base) {

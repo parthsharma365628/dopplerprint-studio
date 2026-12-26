@@ -12,5 +12,7 @@ Recordings, results and flight logs are kept in the "data" folder here.
 To update, replace the other files and keep "data".
 
 Had the older "Dopplerprint" download? Unzip this one beside that folder and
-your "data" folder is moved over the first time you start. If it isn't, move
-the old "data" folder into this folder yourself before starting.
+your "data" folder is moved over the first time you start. If it finds an
+older copy a little further away, it asks before it moves anything. If your
+data doesn't come along, move the old "data" folder into this folder yourself
+before starting.

@@ -5,10 +5,32 @@ $ErrorActionPreference = "Stop"
 $url = "http://127.0.0.1:8737"
 $bat = Join-Path (Resolve-Path $App) "Start DopplerPin.bat"
 
-function Start-App([string] $log, [string] $answer = "n") {
+function Start-App([string] $log, [string[]] $answer = "n", [string] $file = $bat) {
     Set-Content "$log.in" $answer  # one per start: the running copy keeps its own open
-    Start-Process $bat -PassThru -RedirectStandardInput "$log.in" -RedirectStandardOutput $log
+    Start-Process $file -PassThru -RedirectStandardInput "$log.in" -RedirectStandardOutput $log
 }
+
+# An older copy that isn't beside this one (BUG-20261226-81): its data moves only after a Y.
+$far = [IO.Path]::GetFullPath((Join-Path $App "..\..\Dopplerprint\data"))
+New-Item -ItemType Directory -Force $far | Out-Null
+Set-Content (Join-Path $far "its-own.txt") "kept"
+foreach ($answer in "n", "y") {
+    $copy = "$env:RUNNER_TEMP\asks $answer"
+    Copy-Item -Recurse $App $copy
+    $log = "$env:RUNNER_TEMP\asks-$answer.log"
+    Start-App $log @($answer, "n") "$copy\Start DopplerPin.bat" | Out-Null
+    $up = $false
+    foreach ($i in 1..30) { try { Invoke-RestMethod "$url/api/info" | Out-Null; $up = $true; break } catch { Start-Sleep 1 } }
+    Get-Content $log
+    if (-not $up) { throw "the app did not start after the answer $answer" }
+    if (-not (Select-String -Path $log -SimpleMatch "Move them here?" -Quiet)) { throw "it did not ask before moving another copy's data" }
+    if (-not (Select-String -Path $log -SimpleMatch "Downloads allowed: false" -Quiet)) { throw "the next question got the wrong answer" }
+    if ((Test-Path "$copy\data\its-own.txt") -ne ($answer -eq "y")) { throw "the answer $answer was not honoured in the new folder" }
+    if ((Test-Path "$far\its-own.txt") -ne ($answer -eq "n")) { throw "the answer $answer was not honoured in the old folder" }
+    Get-Process DopplerPin | Stop-Process
+    Start-Sleep 2
+}
+Remove-Item -Recurse -Force (Split-Path $far)
 
 # A folder from before the rename, beside this one: its data must come along.
 $old = Join-Path $App "..\Dopplerprint\data"
