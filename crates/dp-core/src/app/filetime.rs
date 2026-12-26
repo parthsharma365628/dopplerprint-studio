@@ -34,8 +34,9 @@ pub fn recording_time(path: &Path) -> FileTime {
     if let Some(t) = video.apple_date.as_deref().and_then(|d| parse_instant(d).ok()).filter(|t| plausible(*t)) {
         return FileTime::Found(t, "QuickTime creationdate".into());
     }
-    // It should be UTC, but many cameras write what their clock shows, hours off. Phones are known to follow the rule.
-    if (!video.picture || video.phone)
+    // It should be UTC, but many cameras write what their clock shows, hours off. Android follows the rule. An iPhone does too, but it
+    // always writes its own date as well: without that one, an editor has been at the video, and this is when it was exported.
+    if (!video.picture || video.android)
         && let Some(t) = mp4_creation_time(path)
     {
         return FileTime::Found(t, "MP4 creation_time".into());
@@ -149,8 +150,8 @@ fn tags(path: &Path) -> Vec<Written> {
 #[derive(Default)]
 struct Video {
     picture: bool,
-    /// Made by a phone, going by the notes that iPhones and Android add.
-    phone: bool,
+    /// Written by Android, going by the notes it adds.
+    android: bool,
     /// The iPhone's own date, with its UTC offset.
     apple_date: Option<String>,
 }
@@ -197,7 +198,7 @@ impl Video {
         while let Some(size) = rest.first_chunk::<4>().map(|b| u32::from_be_bytes(*b) as usize).filter(|s| (8..=rest.len()).contains(s)) {
             n += 1;
             let name = &rest[8..size];
-            self.phone |= name.starts_with(b"com.apple.quicktime.") || name.starts_with(b"com.android.");
+            self.android |= name.starts_with(b"com.android.");
             if name == b"com.apple.quicktime.creationdate" {
                 date = Some(n);
             }
@@ -336,7 +337,9 @@ mod tests {
             assert_eq!(time(track(name, b"vide"), notes(head, &[("com.android.version", "16")])), made("MP4 creation_time"));
             // A camera or an editor: it may be off by the hours of the time zone, so nothing is made up.
             assert_eq!(time(track(name, b"vide"), vec![]), FileTime::Unknown);
-            assert_eq!(time(track(name, b"vide"), notes(head, &[("com.apple.quicktime.creationdate", "yesterday")])), made("MP4 creation_time"));
+            assert_eq!(time(track(name, b"vide"), notes(head, &[("com.apple.quicktime.creationdate", "yesterday")])), FileTime::Unknown);
+            // BUG-20261226-57: an iPhone video that was edited keeps the maker's name, and its other time is that of the export.
+            assert_eq!(time(track(name, b"vide"), notes(head, &[("com.apple.quicktime.make", "Apple"), ("com.apple.quicktime.software", "26.1")])), FileTime::Unknown);
         }
         assert_eq!(time(track(b"trak", b"vide"), bx(b"udta", &notes(&[0; 4], &iphone))), made("QuickTime creationdate"));
         // Without a picture nothing changes.
