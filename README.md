@@ -41,7 +41,7 @@ matches the two, shows the spot on a map, and says "can't tell" when the match c
 <table>
   <tr>
     <td width="50%" valign="top"><img src="docs/img/readme/locate.jpg" alt="The Locate form with a file chosen, a note that the recording looks usable, its sound drawn below, and a circle on the map around the rough place"><br>
-      <b>Checks your recording first.</b> Before anything is downloaded, it says whether a usable plane can be heard. It also fills in the start time if the file has one.</td>
+      <b>Checks your recording first.</b> Before anything is downloaded, it says whether a usable plane can be heard. It also fills in the start time if the file has one. Voice memos and phone videos work, and only a video's sound is used.</td>
     <td width="50%" valign="top"><img src="docs/img/readme/from-the-microphone.jpg" alt="The plane seen from the microphone's place on the ground, with where to look and its height, speed and distance"><br>
       <b>Replays the flyover.</b> Watch the plane in step with the sound, on a map or in 3D over real terrain, from above, from behind or from the microphone.</td>
   </tr>
@@ -59,7 +59,7 @@ matches the two, shows the spot on a map, and says "can't tell" when the match c
   </tr>
   <tr>
     <td valign="top"><img src="docs/img/readme/curves.jpg" alt="The six steps from raw sound to the pitch curve"><br>
-      <b>Lets you fix its work.</b> See how each pitch curve was found, step by step. Leave out, move or redraw one, then search again.</td>
+      <b>Lets you fix its work.</b> See how each pitch curve was found, step by step. A curve ends where the plane fades. Leave out, move or redraw one, then search again.</td>
     <td valign="top"><img src="docs/img/readme/home.jpg" alt="The home page: locate a recording, see samples or read how to use it, beside a sample flying past in 3D"><br>
       <b>Comes with samples and a guide.</b> Three finished results open with no recording and no download. The guide goes from recording to reading the answer.</td>
   </tr>
@@ -88,7 +88,13 @@ matches the two, shows the spot on a map, and says "can't tell" when the match c
 
 - **Record here:** record with the computer's microphone, and see if a plane is about to pass.
 - **Record with your phone:** scan a code to record on a phone in the same network, while the computer does the search.
-- **Save:** export a picture, a film of the flyover, or files for other mapping programs.
+- **Save:** one picture of a result to share, a film of the flyover, or files for other mapping programs.
+
+**Find a plane (experimental)**
+
+The **Find a plane** tab works the other way round: from two or three recordings of one flyover, made at known places, it works out where the plane flew,
+without any flight data. **It is not thoroughly tested**: it has only been tried on simulated planes, never on real recordings. Two recordings always
+leave a mirror-image path ([what was measured](docs/research/plane_from_microphones_2026-12-25.md)).
 
 Every feature is described in [docs/WEB.md](docs/WEB.md).
 
@@ -163,15 +169,15 @@ The physics is in [docs/PHYSICS.md](docs/PHYSICS.md) and the design in [docs/ARC
 
 ## How often it is right
 
-Measured on the 40 phone clips of [Zenodo record 24075029](https://zenodo.org/records/24075029), on 25 December 2026. The start time was known to
-10 seconds and the place to 2 km, which is better than most people will have.
+Measured on the 40 phone clips of [Zenodo record 24075029](https://zenodo.org/records/24075029), on 26 December 2026, without wind data. The start time
+was known to 10 seconds and the place to 2 km, which is better than most people will have.
 
 | | Within 1 km | Over 1 km off | Can't tell |
 |---|---|---|---|
-| Right start time, 40 clips | **29** | 5 | 6 |
+| Right start time, 40 clips | **29** | 4 | 7 |
 
-- The median error of the 34 answers was 0.25 km, and all of them named the right aircraft.
-- With a start time that was wrong on purpose, 3 of the 40 clips still got an answer. Every one of those is a mistake.
+- With a start time that was wrong on purpose, 2 of the 40 clips still got an answer. Every one of those is a mistake
+  ([where a curve ends](docs/research/line_ends_2026-12-26.md) has these figures).
 - Some of these clips were also used to tune the engine, so expect worse on new recordings.
 
 **On new recordings:** ten outdoor clips from NASA's Eclipse Soundscapes project, each from a different place and none used for tuning. All
@@ -180,7 +186,7 @@ were cut around a moment when a propeller plane is known to have passed close by
 | | Within 1 km | Over 1 km off | Can't tell |
 |---|---|---|---|
 | Time to 10 seconds, place to 2 km | **5** | 3 | 2 |
-| Time to 2 minutes, place to 5 km | **6** | 0 | 4 |
+| Time to 2 minutes, place to 5 km | **5** | 1 | 4 |
 
 - The three wrong answers are at sites where the recorder's clock seems to have been 25 to 78 seconds off. Unless you are sure of the clock, give a
   2-minute window. The search now notices a wrong clock when only another start fits, which puts two of the three right
@@ -259,6 +265,8 @@ node tools/web_checks.js                # the site in a real browser (needs Play
 - Noise makes answers less accurate. With wind, traffic, park sounds or voices added to the phone clips, 10 of 15 answers were within 1 km where the second
   listen made a difference, against 29 of 34 on the clips as they are ([research note](docs/research/noise_2026-12-26.md)).
 - A sudden throttle change can put the answer over 1 km off.
+- A curve you redraw with **Snap to the nearest line** unticked can give a wrong place that shows as found.
+- The start time is read from videos made by iPhones and Android phones only, and no video from a real phone has been tried.
 - Turning flights were measured almost only on simulated sound.
 - Aircraft that don't broadcast their position are missing from the flight logs.
 
