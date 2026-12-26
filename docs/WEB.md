@@ -27,10 +27,12 @@
 | Try a spot | Drag a pin to see the pitch a microphone there would have heard |
 | Measure | Distance from the answer to a known spot |
 | My recordings | Search and filter; every located recording is a dot on the map |
-| Record here | On Locate: records with the computer's microphone, with echo and noise clean-up off, and fills in the start time from the clock, give or take 10 seconds. Browsers allow this only on https or on the computer that runs the site, so a phone on the home network has to use its own recorder. If you ask for it, the page remembers where you were in this browser, never sends it, and shows it beside the answer |
+| Record here | On Locate: records with the computer's microphone, with echo and noise clean-up off, and fills in the start time from the clock, give or take 10 seconds. Browsers allow this only on https or on the computer that runs the site, so a phone goes through "Record with your phone". If you ask for it, the page remembers where you were in this browser, never sends it, and shows it beside the answer |
+| Record with your phone | On Locate: shows a code that opens the site on a phone in the same network, where "Record here" works. The computer does the search. Off until asked for ([how it is kept safe](#a-phone-on-the-same-network)) |
 | Use only part of it | On Locate: drag the two edges on the picture of the sound. The browser cuts the recording and moves the start time along, then uploads only that part. See "Cutting a recording" below |
 | Engine only | Plays just the engine's traced note and its overtones, with other sounds filtered out |
 | Other searches | On a result: every search of the same recording, with a warning when their answers are over 1 km apart |
+| Other recordings from this spot? | On a result: choose other recordings made at exactly the same spot, and search them all as one ([how](USAGE.md#also)). The new result lists what each one added, and which were left out. "Change details and run again" keeps them together unless unticked |
 | Before you share | On a result: whether the recording gives its place away, and what to do about it if it should stay private |
 | Save | The view as a picture, or the flyover as a film with its sound, both with the map credits |
 | Settings | Metric or US units, day or night colours, keyboard shortcuts. Kept in the browser |
@@ -56,7 +58,8 @@ older field in the last column.
 | `device`, `timing` | `cpu` or `cuda (<name>)`, and `{plan_s, score_s}` | Unknown |
 | `flight_logs` | Names of aircraft added with `--flight-log` or "Your own flight log"; absent without any | None |
 | `claim` | `{fit: "consistent", "does_not_fit" or "cant_tell", place, bbox, distance_km, message}`, whether the recording fits "Check where someone says it was made" ([what it means](USAGE.md#claim)). `place` is a circle; `bbox` (west, south, east, north) is there only when a box was claimed, and then it is what counts. The page shows anything but `cant_tell` only with status `found` | No place was claimed |
-| `clock_check` | `{corrected, pinned, earliest_s, latest_s, given_tolerance_s, searched_s, moves_m}`, what the sound says about the start time ([what it means](USAGE.md#clock)). Only shown for a `found` result; it means nothing otherwise | The fitted start alone |
+| `recordings` | `[{role: "backs", "left_out", "no_passes" or "no_flights", duration_s, passes, start, gain, decoy, clock, aircraft}]` of a search of several recordings from one spot, the uploaded one first and the others in the order of the form's `also`. `gain` is what it adds to the score, and `decoy` its own chance check. `aircraft` at the top level are those of the first recording. When that one doesn't count, there is no answer for it and `reasons` has `not_with_others` | One recording |
+| `clock_check` | `{corrected, pinned, earliest_s, latest_s, given_tolerance_s, searched_s, moves_m}`, what the sound says about the start time ([what it means](USAGE.md#clock)). Only shown for a `found` result; it means nothing otherwise. Not made when several recordings are searched together | The fitted start alone |
 | `engine` | `standard` or `geodoppler`, the search that ran. Scores of the two can't be compared, and `geodoppler` has no `posterior` | `standard` |
 
 `alternatives` are other spots, never the best one.
@@ -89,6 +92,25 @@ WebGL 2 the site stays on the flat map.
 New search options belong under "More options" (`#more`) in `form.js`, in the section they fit or a new one with a plain name.
 Pages, tabs and the strip with the way back are in `pages.js`. The pictures on the Samples page are in `web/samples`; take them again if the map changes a lot.
 
+## Several recordings from one spot
+
+`rerun` accepts `also: [{id}]`, other jobs whose recordings were made at the same spot (at most 7). Each brings its own start time, curves
+and settings; the place comes from the form. The server refuses a recording without a start time, the same sound twice, a search over
+several days, the second engine, and a form without a place. A first upload can't have `also`.
+
+## A phone on the same network
+
+Browsers give a page the microphone only over https, so "Record with your phone" opens a second address for it (`phone.rs`):
+
+- It is off until a page on the computer itself turns it on, and it ends with the program. The usual address stays on this computer only.
+- It listens on the computer's own network address, port 8747 or the next free one, and answers no other host name.
+- The code holds a random 128-bit secret. Opening it once gives the phone a cookie; without that every request gets 403. Turning it
+  off and on again makes a new secret, which locks earlier phones out.
+- The certificate is made on the spot and never saved. No authority vouches for it, so the phone warns once each time it is new.
+- A phone that is in can do what the page can: see, search and delete recordings. It can't turn the address on or off.
+
+Checked with Chromium as the phone, using its test microphone. **Not tried on a real phone yet**, neither Android nor iPhone.
+
 ## Correcting curves
 
 `rerun` accepts two extra form fields. `settings` is the whole settings object from `trace`. `passes` is a list of
@@ -104,7 +126,8 @@ chance check, so the site shows the count beside the result and in the editor.
 
 | Endpoint | Returns | Used by |
 |---|---|---|
-| `GET /api/info` | Version and upload limit | Header, form |
+| `GET /api/info` | Version, upload limit, and `phone: {on}` when this page can turn on an address for a phone | Header, form |
+| `POST /api/phone` | `{on, ip?}` turns that address on or off and gives `{url, code}`, the code as rows of 0 and 1. Refused on the phone's own address | Record with your phone |
 | `GET /api/jobs` | The newest 200 recordings, without their files or progress, and how many there are in all. `?before={id}` gives the next 200 older than that one | My recordings |
 | `POST /api/jobs` | A new job. Body is the audio; `X-Filename` and `X-Locate` carry the form | Locate |
 | `GET /api/jobs/{id}` | State, progress and outcome | Progress and result |
@@ -193,5 +216,5 @@ Overture Maps, © OpenStreetMap contributors (ODbL). `samples/states.json` is fr
 
 The Opus decoder is opus-decoder 0.1.1 (MIT or Apache-2.0, used under Apache-2.0), kept in `vendor/opus-decoder` with its licence and a faster
 Fourier transform ([AUDIO.md](AUDIO.md)).
-The web server is tiny_http 0.12 (MIT or Apache-2.0), kept in `vendor/tiny_http` with its licences and one fix
-(BUG-20261225-W3).
+The web server is tiny_http 0.12 (MIT or Apache-2.0), kept in `vendor/tiny_http` with its licences, one fix
+(BUG-20261225-W3) and a current rustls for https. The phone's certificate comes from rcgen and its code from qrcode (both MIT or Apache-2.0).

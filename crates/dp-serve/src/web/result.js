@@ -4,6 +4,7 @@ import { dayFirst } from "./when.js";
 import { clock } from "./timeline.js";
 import { truthText } from "./record.js";
 import { tabsOf, tabBar, values, searched } from "./possible.js";
+import { joint, recordings } from "./together.js";
 import { STATUS, TIPS, NOISY, failedTip, ENGINE, confidenceText, metresText, areaText, coordText, sentence, secondsText } from "./explain.js";
 
 const osm = (lat, lon) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=15/${lat}/${lon}`;
@@ -58,7 +59,7 @@ function spots(r, on) {
   const modes = r.posterior?.modes || [];
   if (modes.length < 2 || modes[0].probability > 0.97) return null;
   return h("section", {}, h("h2", {}, "Possible areas"),
-    r.posterior.side_resolved === false && h("p", {}, "Only one straight pass was matched. A plane sounds the same from equal distances on either side of its path, so there is a mirror spot. A second aircraft, or a turn, would settle it."),
+    r.posterior.side_resolved === false && h("p", {}, joint(r) ? "The planes in these recordings flew along much the same line, so there is still a mirror spot on its other side. A recording of a plane crossing that line would settle it." : "Only one straight pass was matched. A plane sounds the same from equal distances on either side of its path, so there is a mirror spot. A second aircraft, or a turn, would settle it."),
     areas(modes, "Best spot", on));
 }
 
@@ -177,7 +178,7 @@ export function resultPanel(cur, on, chosen) {
       h("section", {}, h("h2", {}, `Confidence: ${r.confidence?.level || "not rated"}`), h("p", {}, confidenceText(r.confidence)),
         all != null && h("p", {}, `The outlined region should hold the true spot 9 times in 10. It covers ${areaText(all)}${area && area < all * 0.95 ? ` in total, ${areaText(area)} of it around the best spot` : ""}.`),
         cur.distance && h("p", { className: "truth" }, truthText(truth, cur.distance(at), true))),
-      spots(r, on), aircraft(r, on),
+      recordings(r, job), spots(r, on), aircraft(r, on),
       h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)),
       r.days && h("section", {}, h("h2", {}, "When"), h("p", {}, `It fits best if the recording started ${dayFirst(r.clock?.start_utc)}.`)), searched(r.days),
       !r.days && clockSection(r.clock_check, off));
@@ -190,7 +191,7 @@ export function resultPanel(cur, on, chosen) {
       !failed && noise(r),
       !failed && claimed(r, on),
       !failed && match && [h("section", {}, h("h2", {}, tabs.length > 1 ? "Planes that could fit" : "A plane that could fit"), bar), shown],
-      !failed && searched(r?.days),
+      !failed && recordings(r, job), !failed && searched(r?.days),
       h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, (failed ? [failedTip(reasons[0].message)] : [...new Set(codes(r).map((c) => TIPS[c === "unchecked" && r.days?.checkable === false ? "any_time" : c]).filter(Boolean))]).map((t) => h("li", {}, t)))));
     if (r && !failed && !match) out.push(considered(r, on));
     else if (match && r.decoy) out.push(h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)));

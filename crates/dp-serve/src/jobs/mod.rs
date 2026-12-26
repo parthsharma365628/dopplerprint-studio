@@ -1,7 +1,7 @@
 mod store;
 mod worker;
 
-pub use store::{Job, JobForm, State, Store, now};
+pub use store::{Also, Job, JobForm, State, Store, now};
 pub use worker::{request, spawn_worker};
 
 use std::collections::VecDeque;

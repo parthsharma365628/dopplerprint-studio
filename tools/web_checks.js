@@ -64,6 +64,40 @@ const setStart = async (p, iso) => { await p.fill("#day", iso.replace(/^..(..)-(
 const startOf = (p) => p.evaluate(() => document.querySelector("#start").value);
 
 const CHECKS = {
+  "FEAT-20261226-S2: a code opens the site on a phone, and only the computer itself offers it": async (b, base) => {
+    const asked = [], code = ["101", "010", "111"], url = "https://192.168.1.5:8747/open/0123456789abcdef";
+    let fail = true;
+    const answer = (q) => { const { on } = JSON.parse(q.postData()); asked.push(on); return on && fail ? { status: 409, json: { error: "This computer isn't on a network." } } : on ? { url, code } : { url: null }; };
+    const info = (phone) => ({ "GET /api/info": { version: "test", max_upload_bytes: 1e9, ...(phone && { phone }) }, "POST /api/phone": answer });
+    let p = await open(b, base, info({ on: false })); await go(p, base, "new");
+    await p.click("#phone summary"); await p.click("#phone-on"); await p.waitForSelector("text=This computer isn't on a network.");
+    fail = false; await p.click("#phone-on"); await p.waitForSelector("#phone svg");
+    assert.equal((await p.getAttribute("#phone path", "d")).match(/M/g).length, 6); assert.match(await p.textContent("#phone"), /192\.168\.1\.5:8747/); assert.doesNotMatch(await p.textContent("#phone"), /0123456789abcdef/);
+    await p.click("#phone-off"); await p.waitForSelector("#phone-on"); assert.deepEqual(asked, [true, true, false]); await p.close();
+    p = await open(b, base, info(null)); await go(p, base, "new"); await p.waitForSelector("#rec"); assert.ok(await p.isHidden("#phone")); assert.equal(asked.length, 3); await p.close();
+  },
+  "FEAT-20261226-S1: recordings of one spot are searched as one": async (b, base) => {
+    const d = structuredClone(sample("one-pass")), other = { ...job("inconclusive"), id: "0123456789ab-cdef02", file_name: "bench <b>.wav", attempt: 1 }; let sent;
+    const mine = job("found", { attempt: 1 }), far = { ...job("found"), id: "0123456789ab-cdef03", file_name: "far.wav", form: { start: "2026-09-08T09:23:30-04:00", near: "Boston" } }, noTime = { ...job("needs_input"), id: "0123456789ab-cdef04", file_name: "undated.wav", form: {} };
+    const api = { ...files(d), [`GET /api/jobs/${ID}`]: mine, "GET /api/jobs": { jobs: [noTime, far, other, mine], total: 4 }, [`POST /api/jobs/${ID}/rerun`]: (q) => { sent = JSON.parse(q.postData()); return { status: 400, json: { error: "Stop here" } }; } };
+    let p = await open(b, base, api); await go(p, base, `job-${ID}`);
+    await p.click("#partners summary"); assert.ok(await p.isDisabled("#join"));
+    assert.deepEqual((await p.locator("#partners label").allTextContents()).map((t) => t.split(",")[0]), ["bench <b>.wav", "far.wav"], "same place first, undated left out");
+    await p.check("#partners input >> nth=0"); assert.equal(await p.textContent("#join"), "Search these 2 as one"); await p.click("#join");
+    await p.waitForFunction(() => !document.querySelector("#join").disabled);
+    assert.deepEqual([sent.also, sent.near, sent.engine], [[{ id: other.id, name: other.file_name }], mine.form.near, null]); assert.deepEqual(p.problems, []); await p.close();
+    // The result: who counted, who didn't, and nothing that looks like an answer without one.
+    const part = (role, extra = {}) => ({ audio: "/secret/audio.wav", role, duration_s: 60, passes: 1, start: { lo: 0, hi: 0, nominal: 1788873325, source: "" }, gain: 20, decoy: null, clock: null, aircraft: [], ...extra });
+    d.result.recordings = [part("backs", { clock: { start_utc: "2026-09-08 13:15:25 UTC" }, aircraft: d.result.aircraft }), part("backs"), part("left_out")];
+    const joined = { ...mine, form: { ...mine.form, also: [{ id: other.id, name: other.file_name }, { id: far.id, name: "far.wav" }] } };
+    p = await open(b, base, { ...api, [`GET /api/jobs/${ID}`]: joined }); await go(p, base, `job-${ID}`);
+    const text = await p.textContent("#together"); assert.match(text, /2 of 3 recordings fit one spot/); assert.match(text, /bench <b>\.wav/); assert.match(text, /08\/09\/26/); assert.doesNotMatch(text, /secret/); assert.match(text, /far\.wav.*Left out/s);
+    assert.equal(await p.locator("#together .tag.found").count(), 2);
+    await go(p, base, `again-${ID}`); await p.waitForSelector("#also-row:not([hidden])"); assert.match(await p.textContent("#also-names"), /bench <b>\.wav, far\.wav/); await p.close();
+    d.result.status = "inconclusive"; d.result.rejected = { ...d.result.location }; d.result.location = null; d.result.reasons = [{ code: "not_with_others", message: "It doesn't fit." }];
+    p = await open(b, base, { ...api, ...files(d), [`GET /api/jobs/${ID}`]: { ...joined, outcome: { status: "inconclusive", message: "", needs: [], summary: {} } } }); await go(p, base, `job-${ID}`);
+    assert.equal(await p.locator("#together .tag.found").count(), 0); assert.match(await p.textContent("#panel"), /search from there without this one/); assert.deepEqual(p.problems, []); await p.close();
+  },
   async "BUG-01 Locate opens again after a job was submitted"(b, base) {
     const p = await open(b, base, { "POST /api/jobs": { status: 202, json: job("inconclusive", { files: {} }) }, [`GET /api/jobs/${ID}`]: job("inconclusive", { files: {} }) });
     await go(p, base, "new");
@@ -807,7 +841,7 @@ const CHECKS = {
     assert.match(await p.textContent(".truth"), /You were .* from here/); assert.equal(await p.$$eval(".pin-truth", (x) => x.length), 1);
     assert.deepEqual(p.problems, []);
     const q = await open(b, base); await q.addInitScript(() => Object.defineProperty(globalThis, "isSecureContext", { value: false }));
-    await go(q, base, "new"); assert.ok(await q.isDisabled("#rec")); assert.match(await q.textContent("#rec-note"), /its own app/);
+    await go(q, base, "new"); assert.ok(await q.isDisabled("#rec")); assert.match(await q.textContent("#rec-note"), /another app/);
   },
 
   async "BUG-20261225-43 a map that never rested still finds the ground later"(b, base) {

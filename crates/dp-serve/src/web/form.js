@@ -5,6 +5,7 @@ import { startField } from "./start.js";
 import { covered } from "./map.js";
 import { metresText } from "./explain.js";
 import { placed } from "./place.js";
+import { phone } from "./phone.js";
 import { recorder } from "./record.js";
 import { sendLog } from "./api.js";
 import { coming } from "./coming.js";
@@ -28,6 +29,7 @@ export class LocateForm extends EventTarget {
     const opt = (rows, sel) => rows.map(([v, t]) => new Option(t, v, v === sel, v === sel));
     const change = () => { this.hints(); this.area(); };
     this.scope = new Scope(() => this.values(), change);
+    this.phone = phone();
     this.look = new Look(() => this.el, () => { this.saved(this.length); if (this.el.isConnected) this.hints(); });
     this.el = h("form", { noValidate: true, onsubmit: (e) => { e.preventDefault(); this.submit(); } },
       h("h1", {}, "Locate a recording"),
@@ -36,13 +38,14 @@ export class LocateForm extends EventTarget {
         h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A")),
         h("input", { id: "file", type: "file", className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.mp4,.mov,.webm,.caf,.aif,.aiff", onchange: (e) => this.choose(e.target.files[0]) }),
         this.look.heard,
-        recorder((r) => this.recorded(r)),
+        recorder((r) => this.recorded(r)), this.phone.el,
         // Looking goes on while another page is open, when the form isn't in the document.
         coming(() => this.el.querySelector("#near").value.trim() || null, () => this.making(this.fresh)),
         h("label", { className: "check", id: "spot-row", hidden: true }, h("input", { type: "checkbox", id: "spot-on", onchange: (e) => this.remember(e.target.checked) }), h("span", {}, "Remember where I am, to check the answer", h("small", { id: "spot-note" }, "Kept in this browser only. The search doesn't get it."))),
         h("div", { id: "part-row", hidden: true }, h("label", { className: "check" }, h("input", { type: "checkbox", id: "part-on", onchange: (e) => this.part(e.target.checked ? "ask" : null) }), h("span", {}, "Use only part of it", h("small", { id: "part-note" }, "To leave out long stretches with no plane, or with other loud sounds."))),
           h("p", { className: "row", id: "part-set", hidden: true }, ["Start", "End"].map((t, i) => h("button", { type: "button", onclick: () => this.dispatchEvent(new CustomEvent("partedge", { detail: i })) }, `${t} at the playhead`)))),
-        h("label", { className: "check", id: "keep-row", hidden: true }, h("input", { type: "checkbox", id: "keep-curves", checked: true }), h("span", {}, "Keep my curves and settings", h("small", {}, "Untick to let the engine find the curves again.")))),
+        h("label", { className: "check", id: "keep-row", hidden: true }, h("input", { type: "checkbox", id: "keep-curves", checked: true }), h("span", {}, "Keep my curves and settings", h("small", {}, "Untick to let the engine find the curves again."))),
+        h("label", { className: "check", id: "also-row", hidden: true }, h("input", { type: "checkbox", id: "keep-also", checked: true }), h("span", {}, "Search it together with the other recordings again", h("small", { id: "also-names" })))),
       h("fieldset", { id: "f-start" }, h("legend", {}, "When did it start?"),
         startField(change),
         this.look.time,
@@ -89,7 +92,7 @@ export class LocateForm extends EventTarget {
 
   values() {
     const num = (v) => (v === "" ? null : Number(v)), tol = num($("tol").value), near = $("near").value.trim() || null, claim = $("claim").value.trim() || null;
-    return { start: (tol !== ANY_TIME && this.look.iso()) || this.scope.start(tol === ANY_TIME ? $("start").day : $("start").value, $("tz").value, tol), tolerance_s: tol, ...this.scope.fields(), near, ...(claim ? { claim } : {}), radius_km: num($("radius").value), flights: ((near || claim) && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}) };
+    return { start: (tol !== ANY_TIME && this.look.iso()) || this.scope.start(tol === ANY_TIME ? $("start").day : $("start").value, $("tz").value, tol), tolerance_s: tol, ...this.scope.fields(), near, ...(claim ? { claim } : {}), radius_km: num($("radius").value), flights: ((near || claim) && $("flights").value) || null, engine: $("method").value || null, ...(this.logs.length ? { logs: this.logs.map(({ id, name }) => ({ id, name })) } : {}), ...(this.carry && $("keep-curves").checked ? this.carry : {}), ...(this.also?.length && $("keep-also").checked ? { also: this.also } : {}) };
   }
   center() { return placed($("near").value)?.at || null; }
   setCenter([lng, lat]) { $("near").value = `${lat.toFixed(4)}, ${lng.toFixed(4)}`; this.hints(); this.area(); }
@@ -205,7 +208,7 @@ export class LocateForm extends EventTarget {
 
   /** Back to an empty file box once its recording has been handed over. The form must be on the page. */
   forget() {
-    this.look.clear(); this.reuse = null; this.making(true); this.logs = []; this.badLog = ""; this.listLogs(); this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
+    this.look.clear(); this.company([]); this.reuse = null; this.making(true); this.logs = []; this.badLog = ""; this.listLogs(); this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
     $("file-name").textContent = "Drop a file here, or choose one"; $("file-note").textContent = "WAV, MP3, FLAC, OGG or M4A";
   }
 
@@ -220,9 +223,12 @@ export class LocateForm extends EventTarget {
   /** Hand-made curves belong to one recording and go along when it is searched again. */
   keep(carry) { this.carry = carry; $("keep-row").hidden = !carry; $("keep-curves").checked = true; }
 
+  /** The other recordings this one was searched together with. */
+  company(also) { this.also = also; $("also-row").hidden = !also.length; $("keep-also").checked = true; $("also-names").textContent = also.map((a) => a.name).join(", "); }
+
   fill(job) {
     const f = job.form;
-    this.look.clear(); this.file = null; this.reuse = job.id; this.making(false); this.offer(false); $("saved-time").hidden = true;
+    this.look.clear(); this.company(f.also || []); this.file = null; this.reuse = job.id; this.making(false); this.offer(false); $("saved-time").hidden = true;
     this.show(job.file_name, "Already uploaded");
     this.keep(f.settings || f.passes ? { settings: f.settings, passes: f.passes } : null);
     $("start").value = ""; $("tz").value = this.zone;
@@ -241,7 +247,7 @@ export class LocateForm extends EventTarget {
     this.hints(); this.area();
   }
   /** Sets the engine and shows where that is chosen. */
-  use(name) { $("method").value = name === "standard" ? "" : name; $("f-engine").open = true; this.hints(); $("submit").focus(); }
+  use(name) { $("method").value = name === "standard" ? "" : name; if (name !== "standard") $("keep-also").checked = false; $("f-engine").open = true; this.hints(); $("submit").focus(); }
   need(fields) {
     if (fields.includes("claim")) $("f-claim").open = true;
     for (const k of ["start", "near", "claim"]) $(`f-${k}`).classList.toggle("need", fields.includes(k));

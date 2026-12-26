@@ -28,6 +28,7 @@ export const TIPS = {
   single_pass: "Add a rough place, or use a longer recording with a second aircraft in it.",
   chance_match: "Narrow “give or take” or the search radius if you can. Fewer flights to choose from means fewer lucky matches.",
   other_time: "A plane at another of the times searched fits as well. If you can narrow down the date, the time of day or the place, search again with that.",
+  not_with_others: "Check this recording's start time and time zone. If they are right, open one of the other recordings and search from there without this one.",
   unchecked: "There wasn't enough flight data from other times to rule out luck. Running again after a full day is downloaded may fix it.",
   any_time: "Give the time of day within an hour if you can. Then the search can compare with other times and may settle on one plane.",
 };

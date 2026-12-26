@@ -23,6 +23,7 @@ pub mod score;
 pub mod silence;
 pub mod surface;
 mod sweep;
+pub mod together;
 pub mod wander;
 
 pub use backend::{Backend, Scorer, device};
