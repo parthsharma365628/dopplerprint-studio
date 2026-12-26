@@ -8,7 +8,7 @@ import { fromEngine, fromFile } from "./spectrum.js";
 import { LocateForm, searched } from "./form.js";
 import { resultPanel, others, answer, guess } from "./result.js";
 import { guidePage } from "./how.js";
-import { SAMPLES, TOUR, TAB, NAMES, welcome, samplesPage, madeOf, strip } from "./pages.js";
+import { SAMPLES, ON_PURPOSE, TOUR, TAB, NAMES, welcome, samplesPage, madeOf, strip } from "./pages.js";
 import { TraceView } from "./trace.js";
 import { Hud } from "./hud.js";
 import { Profile } from "./profile.js";
@@ -139,6 +139,8 @@ async function show(data) {
   if (maybe) (r.alternatives || []).slice(0, 1).forEach((m, i) => map.pin(`alt${i}`, "alt", [m.lon, m.lat], { label: "Same flight, other spot" }));
   if (at) map.pin(maybe ? "guess" : "best", maybe ? "guess" : "best", at, maybe ? { label: "Possible, not confirmed" } : undefined);
   $("legend").hidden = !at;
+  const none = !at && r?.status === "inconclusive" && r.area && !guess(r);
+  $("blank").hidden = !none; if (none) $("blank").textContent = data.id === "wrong-hour" ? ON_PURPOSE : "No spot is marked, because nothing fitted well enough. The circle is the area that was searched.";
   frame();
   cur.sound = (async () => {
     try { return data.spec || (data.spectrogram ? await fromEngine(data.spectrogram) : data.blob && data.blob.size <= DECODE_MAX ? await fromFile(data.blob) : null); } catch (e) { console.warn("spectrogram:", e); return null; }
@@ -166,7 +168,7 @@ const regions = () => (cur.geojson?.features || []).filter((f) => f.properties.k
 function heat() { map.put("heat", cur?.geojson ? heatCells(cur.geojson, window_, pass) : []); }
 
 /** Nothing on the map: before a result, and behind the form. */
-function empty() { map.clear(); cur = null; repaint = null; $("legend").hidden = true; closeTool(); viewable(false); profile.load([], 0); hud.show(null); $("callout").hidden = true; dock(); }
+function empty() { map.clear(); cur = null; repaint = null; $("legend").hidden = $("blank").hidden = true; closeTool(); viewable(false); profile.load([], 0); hud.show(null); $("callout").hidden = true; dock(); }
 
 // ---- map or 3D, camera, and the chart in the dock ----
 let canFly = false;     // whether there is a flight to look at in 3D
@@ -234,7 +236,7 @@ function report(c, give = offer) {
   if (at) for (const f of c.flights) for (let t = 0; t <= c.result.duration_s; t += 5) { const p = f.at(c.start + t); if (p) pts.push([p[0], p[1]]); }
   if (at) for (const f of regions()) pts.push(...(f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates).flat(2));
   const data = { heat: { type: "FeatureCollection", features: heatCells({ features: feats }, 25, -1) }, region: { type: "FeatureCollection", features: regions() }, tracks: map.data.tracks, area: map.data.area };
-  give(c, { spec: c.sound, map: at && ((size, draw) => map.still(pts, data, size, draw)), credit: credits(map, true) });
+  give(c, { spec: c.sound, map: at && ((size, draw, stop) => map.still(pts, data, size, draw, stop)), credit: credits(map, true) });
 }
 
 const panel = (...kids) => { $("panel").replaceChildren(...kids.flat(Infinity).filter(Boolean)); $("panel").scrollTop = 0; };
@@ -750,7 +752,7 @@ async function go() {
   if (!["job", "example", "tour"].includes(view) && document.body.classList.contains("wide")) $("wide").click();
   stopFilm(); repaint = null; player.pause(); normal(); $("live").textContent = "";
   const tab = TAB[view] || (view === "trace" ? (/^example-/.test(id) ? "samples" : "recordings") : "home"), above = strip(view, id);
-  $("strip").hidden = !above; $("strip").className = above?.sample ? "sample" : ""; $("strip").replaceChildren(...(above?.kids || []).filter(Boolean)); $("showing").hidden = true;
+  $("strip").hidden = !above; $("strip").className = above?.sample ? "sample" : ""; $("strip").replaceChildren(...(above?.kids || []).filter(Boolean)); $("showing").hidden = $("blank").hidden = true;
   document.title = NAMES[view] ? `${NAMES[view]} - DopplerPin` : "DopplerPin";
   if (phone.matches) scrollTo(0, 0);
   document.querySelectorAll("nav a").forEach((a) => { if (a.hash === `#${tab}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });

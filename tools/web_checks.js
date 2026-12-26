@@ -139,7 +139,7 @@ const CHECKS = {
     await p.waitForSelector("#phone-help[open]"); assert.match(await p.textContent("#phone-help"), /same Wi-Fi/);
     await p.selectOption("#phone-ip", "10.2.0.2"); await p.waitForSelector("text=looks like the address of a VPN"); assert.deepEqual(asked, [true, "10.2.0.2"]);
     const until = async (words) => { for (let i = 0; i < 40; i++) { await p.clock.runFor(1500); await sleep(30); if (words.test(await p.textContent("#phone-step"))) return; } assert.fail(await p.textContent("#phone-step")); };
-    step = "reached"; await until(/visit this website/); step = "open"; await until(/Your phone is connected/);
+    await p.click("#phone-help summary"); step = "reached"; await until(/Something on the network.*If that was your phone.*visit this website/); assert.ok(await p.locator("#phone-help[open]").count(), "it may not have been the phone, so the help stays"); step = "open"; await until(/Your phone is connected/);
     assert.deepEqual(p.problems, []); await p.close();
     const w = await open(b, base, { "GET /api/info": { version: "test", max_upload_bytes: 1e9, phone: { on: false } }, "GET /api/phone": { step: "waiting" }, "POST /api/phone": { url: "https://192.168.1.5:8747/open/abc", code: ["1"], ip: "192.168.1.5", addresses } }, { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" });
     await go(w, base, "new"); await w.click("#phone summary"); assert.match(await w.textContent("#phone"), /Windows asks.*Press Allow/); await w.click("#phone-on");
@@ -157,10 +157,10 @@ const CHECKS = {
     assert.deepEqual([sent.also, sent.near, sent.engine], [[{ id: other.id, name: other.file_name }], mine.form.near, null]); assert.deepEqual(p.problems, []); await p.close();
     // The result: who counted, who didn't, and nothing that looks like an answer without one.
     const part = (role, extra = {}) => ({ audio: "/secret/audio.wav", role, duration_s: 60, passes: 1, start: { lo: 0, hi: 0, nominal: 1788873325, source: "" }, gain: 20, decoy: null, clock: null, aircraft: [], ...extra });
-    d.result.recordings = [part("backs", { clock: { start_utc: "2026-09-08 13:15:25 UTC" }, aircraft: d.result.aircraft }), part("backs"), part("left_out")];
+    d.result.recordings = [part("backs", { clock: { start_utc: "2026-09-08 13:15:25 UTC" }, aircraft: d.result.aircraft }), part("backs"), part("left_out", { why: "alone" })];
     const joined = { ...mine, form: { ...mine.form, also: [{ id: other.id, name: other.file_name }, { id: far.id, name: "far.wav" }] } };
     p = await open(b, base, { ...api, [`GET /api/jobs/${ID}`]: joined }); await go(p, base, `job-${ID}`);
-    const text = await p.textContent("#together"); assert.match(text, /2 of 3 recordings fit one spot/); assert.match(text, /bench <b>\.wav/); assert.match(text, /08\/09\/26/); assert.doesNotMatch(text, /secret/); assert.match(text, /far\.wav.*Left out/s);
+    const text = await p.textContent("#together"); assert.match(text, /2 of 3 recordings fit one spot/); assert.match(text, /bench <b>\.wav/); assert.match(text, /08\/09\/26/); assert.doesNotMatch(text, /secret/); assert.match(text, /far\.wav.*can't overrule the first.*Left out/s);
     assert.equal(await p.locator("#together .tag.found").count(), 2);
     await go(p, base, `again-${ID}`); await p.waitForSelector("#also-row:not([hidden])"); assert.match(await p.textContent("#also-names"), /bench <b>\.wav, far\.wav/); await p.close();
     d.result.status = "inconclusive"; d.result.rejected = { ...d.result.location }; d.result.location = null; d.result.reasons = [{ code: "not_with_others", message: "It doesn't fit." }];
@@ -231,8 +231,21 @@ const CHECKS = {
     assert.match(yes.text, /Recordings searched together.*other\.wav.*Left out.*If the clock was 30 seconds off, the true spot is about 700 m/s); assert.doesNotMatch(yes.html, /href="#/);
     assert.match(yes.said, /shows where and when.*nor is the true spot you gave/s); assert.match(yes.text, /Recorded near 40\.41267, -83\.20107.*medium.*N1134F.*Could it be luck.*keep in mind/s);
     assert.equal(yes.pics, 2); assert.ok(yes.map.colours > 100 && yes.map.light > 150, `a day map with something on it: ${JSON.stringify(yes.map)}`);
-    const no = await make("inconclusive", { status: "inconclusive", location: null, rejected: { lat: 40.412657, lon: -83.201223, score: 100 }, reasons: [{ code: "chance_match", message: "it could be luck" }] });
-    assert.match(no.said, /gives no location/); assert.match(no.text, /Can't tell where.*It could be luck\./s); assert.doesNotMatch(no.html, /40\.4126|83\.2012|N1134F|Recorded near/); assert.equal(no.pics, 1); assert.equal(no.map, null);
+    const no = await make("inconclusive", { status: "inconclusive", location: null, rejected: { lat: 40.412657, lon: -83.201223, score: 100 }, reasons: [{ code: "chance_match", message: `it could be luck near ${d.result.area.label}.` }], flight_logs: ["my farm.gpx"], recordings: [part("left_out"), part("left_out")] });
+    assert.match(no.said, /gives no location and doesn't name the place you searched/); assert.doesNotMatch(no.html, /my farm|bench|other\.wav/); assert.ok(!no.html.includes(d.result.area.label), "the place searched can be where it was made"); assert.match(no.text, /it could be luck near the place searched/i); assert.match(no.text, /Can't tell where.*It could be luck/s); assert.doesNotMatch(no.html, /40\.4126|83\.2012|N1134F|Recorded near/); assert.equal(no.pics, 1); assert.equal(no.map, null);
+  },
+
+  async "BUG-20261226-29 and 30 a report's map is a day chart whatever is on show, and closing the dialog ends its work"(b, base) {
+    const p = await open(b, base); await go(p, base, "example-one-pass"); await p.waitForSelector("#report");
+    const got = await p.evaluate(async () => {
+      const { map } = globalThis.dopplerprint, was = { ...map.s }; Object.assign(map.s, { imagery: true, terrain: true, base: "imagery" });
+      const photo = map.style({}).layers.map((l) => l.type); map.s.base = "terrain"; const hills = map.style({}); Object.assign(map.s, was);
+      const none = { heat: { type: "FeatureCollection", features: [] } }, size = [300, 200], pts = [[-83.2, 40.4], [-83.1, 40.5]], stop = new AbortController(), own = Object.hasOwn(map.map, "triggerRepaint");
+      const one = map.still(pts, none, size, () => {}, stop.signal), two = map.still(pts, none, size, () => {}); stop.abort();
+      const first = await one, resting = Object.hasOwn(map.map, "triggerRepaint"), second = await two;
+      return { raster: photo.includes("raster"), hills: hills.layers.some((l) => l.type === "hillshade") || !!hills.sources.relief, first, resting, second: !!second?.url, after: Object.hasOwn(map.map, "triggerRepaint") === own, left: document.querySelectorAll("body > div[style*='-9999px']").length };
+    });
+    assert.deepEqual(got, { raster: false, hills: false, first: null, resting: true, second: true, after: true, left: 0 }); assert.deepEqual(p.problems, []);
   },
 
   async "FEAT-20261226-04: a result as one picture, with a place only for an answer"(b, base) {
@@ -264,6 +277,34 @@ const CHECKS = {
     await p.click("#considered summary");
     assert.match(await p.textContent("#considered"), /heard 1 possible aircraft pass .*logged flight.*nothing to show on the map/);
     assert.equal(await p.$(".pin-best, .pin-guess"), null);
+    assert.deepEqual(p.problems, []);
+  },
+
+  async "The sample without an answer says its empty map is on purpose, and only that one does"(b, base) {
+    const p = await open(b, base);
+    await go(p, base, "samples"); await p.waitForSelector(".samples");
+    assert.match(await p.textContent(".samples li:last-child"), /What a wrong start time does.*on purpose/s);
+    await p.click(".samples li:last-child a"); await p.waitForSelector("#blank:not([hidden])"); await sleep(800);
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/no-answer.png` });
+    assert.match(await p.textContent("#blank"), /empty on purpose.*won't guess/s);
+    await go(p, base, "example-one-pass"); assert.ok(await p.isHidden("#blank"));
+    await go(p, base, "new"); assert.ok(await p.isHidden("#blank"));
+    const q = await open(b, base, { [`GET /api/jobs/${ID}`]: job("inconclusive"), ...files(sample("wrong-hour")) });
+    await go(q, base, `job-${ID}`); await q.waitForSelector("#blank:not([hidden])");
+    assert.doesNotMatch(await q.textContent("#blank"), /on purpose/, "the user's own recording");
+    assert.deepEqual([...p.problems, ...q.problems], []);
+  },
+
+  async "Curves: a key says what each line is, and snapping is explained"(b, base) {
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), [`POST /api/jobs/${ID}/trace`]: sample("one-pass-trace"), [`POST /api/jobs/${ID}/fit`]: sample("one-pass-trace").passes[0] });
+    await p.goto(`${base}#trace-${ID}`); await p.waitForSelector(".curves li");
+    const key = () => p.$$eval(".chart-key li", (e) => e.map((x) => x.textContent));
+    assert.deepEqual(await key(), ["The curve the search uses", "The sound it was fitted to"]);
+    await p.click('[data-act="see-f0"]'); await p.click("text=Adjust this curve"); await p.waitForSelector(".grab");
+    assert.ok((await key()).includes("Through your points")); assert.match(await p.textContent(".caption"), /strongest sound near them.*untick Snap to the nearest line/s);
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/curve-key.png` });
+    await p.click(".how-steps button >> nth=4"); assert.deepEqual(await key(), ["Kept", "Turned down"]);
+    await p.click(".how-steps button >> nth=0"); assert.deepEqual(await key(), []);
     assert.deepEqual(p.problems, []);
   },
 
@@ -386,9 +427,11 @@ const CHECKS = {
       await go(p, base, `job-${ID}`); await p.waitForSelector("h1"); const t = await p.$("#clock-check") && await p.textContent("#clock-check"); assert.deepEqual(p.problems, []);
       if (process.env.SHOTS && t) { await p.locator("#clock-check").scrollIntoViewIfNeeded(); await p.screenshot({ path: `${process.env.SHOTS}/clock-${check.pinned}-${off}.png` }); } await p.close(); return t;
     };
-    assert.match(await said(4, check), /started 4 seconds later than.*can't confirm the start time: anything from 52 seconds earlier to 41 seconds later.*30 seconds off, the true spot is about 1\.\d (km|mi) from here/);
+    assert.match(await said(4, check), /started 4 seconds later than.*can't confirm the start time: other starts fit about as well, the earliest 52 seconds earlier and the latest 41 seconds later.*30 seconds off, the true spot is about 1\.\d (km|mi) from here/);
     assert.match(await said(4, { ...check, pinned: true, moves_m: null }), /No other start within 2 minutes fits/);
     assert.match(await said(-74, { ...check, corrected: true, pinned: true, moves_m: null }), /probably wrong.*no start within 10 seconds of the time given.*started 74 seconds earlier/);
+    assert.match(await said(9, { ...check, better_s: 18, moves_m: null }), /may be wrong.*fits better if the recording started 18 seconds later than the time given.*just outside the 10 seconds allowed/);
+    assert.match(await said(4, { ...check, moves_m: null }), /rests on the time\. How far the spot would move with another start couldn't be told/);
     assert.equal(await said(-74, undefined), null);
   },
 
@@ -1546,7 +1589,7 @@ const CHECKS = {
     const look = { saved: { t: 1788873600, wall: null, is_start: true }, heard: { duration_s: 60, verdict: "usable", passes_s: [5], why: null }, error: null }, jobs = []; let info = false, hold = 0;
     const p = await open(b, base, { "GET /api/info": async () => { while (!info) await sleep(50); return { version: "test", max_upload_bytes: 1e9 }; }, "POST /api/look": look, "GET /api/jobs": () => ({ jobs: [...jobs].reverse(), total: jobs.length }),
       "POST /api/jobs": (q) => { const j = job("found", { id: `0123456789ab-00000${jobs.length}`, state: "queued", outcome: null, file_name: decodeURIComponent(q.headers()["x-filename"]) }); jobs.push(j); return { status: 202, json: j }; },
-      ...Object.fromEntries([0, 1].map((i) => [`DELETE /api/jobs/0123456789ab-00000${i}`, async () => { await sleep(hold); jobs.splice(jobs.findIndex((j) => j.id.endsWith(i)), 1); return { deleted: i }; }])) });
+      ...Object.fromEntries([0, 1].map((i) => [`DELETE /api/jobs/0123456789ab-00000${i}`, async () => { jobs.splice(jobs.findIndex((j) => j.id.endsWith(i)), 1); await sleep(hold); return { deleted: i }; }])) });
     const drop = (files, extra = 0) => p.evaluate(([list, extra]) => {
       const entry = ([name, text]) => ({ isDirectory: false, file: (ok) => ok(new File([text], name, { lastModified: 1e12 })) }), batches = [[...Array.from({ length: extra }, (_, i) => entry([`n${i}.txt`, ""])), ...list.map(entry)]];
       const e = new Event("drop", { bubbles: true, cancelable: true }); e.dataTransfer = { files: [], items: [{ kind: "file", webkitGetAsEntry: () => ({ isDirectory: true, createReader: () => ({ readEntries: (ok) => ok(batches.shift() || []) }) }) }] }; document.body.dispatchEvent(e);
@@ -1556,7 +1599,8 @@ const CHECKS = {
     await p.goto(`${base}#several`); await p.waitForFunction(() => globalThis.dopplerprint); await drop([["a.wav", "one"], ["a.wav", "one"], ["a.wav", "two"]]); await sleep(300); assert.equal(await p.$(".several tbody tr"), null); info = true;
     await rows(2); await says(/1 file left out as already in the table/); await p.fill("#several-near", "40.4246, -83.2120");
     // While the rest is being taken back, nothing can be sent.
-    await p.click('#several-go:has-text("Search 2")'); await says(/0 of 2 searched, 0 located\. You can/); hold = 500; await p.click("#several-stop"); await p.waitForFunction(() => document.querySelector("#several-go").disabled);
+    await p.click('#several-go:has-text("Search 2")'); await says(/0 of 2 searched, 0 located\. You can/); hold = 2800; await p.click("#several-stop"); // long enough for the page to ask about them in between (BUG-20261226-45)
+    await p.waitForFunction(() => document.querySelector("#several-go").disabled);
     await p.waitForSelector('#several-go:enabled:has-text("Search 2")'); assert.equal(jobs.length, 0);
     // Known again after a reload, and forgotten for good once the recording was deleted elsewhere.
     await p.click("#several-go"); await says(/0 of 2 searched, 0 located\. You can/); await p.reload(); await rows(2); await drop([["a.wav", "one"]]); await says(/1 file left out as already in the table/); await rows(2);

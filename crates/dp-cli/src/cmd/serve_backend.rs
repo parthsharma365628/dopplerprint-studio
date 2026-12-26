@@ -25,7 +25,7 @@ impl AppBackend {
         Ok(app::LocateRequest {
             audio: req.audio.clone(),
             start: req.start.clone(),
-            start_tolerance: req.tolerance_s.map(|t| format!("{t:.0}s")),
+            start_tolerance: req.tolerance_s.map(|t| format!("{t}s")),
             near: req.near.clone(),
             radius_km: req.options.radius_km,
             claim: req.options.claim.clone(),
@@ -67,7 +67,7 @@ fn also(o: &dp_serve::Other) -> anyhow::Result<app::together::Also> {
     Ok(app::together::Also {
         audio: o.audio.clone(),
         start: o.start.clone(),
-        start_tolerance: o.tolerance_s.map(|t| format!("{t:.0}s")),
+        start_tolerance: o.tolerance_s.map(|t| format!("{t}s")),
         tuning: parse(&o.settings.clone().unwrap_or_default(), "settings")?,
         passes: parse(&o.passes.clone().unwrap_or_default(), "passes")?,
     })

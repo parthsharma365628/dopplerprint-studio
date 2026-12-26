@@ -20,12 +20,12 @@ const NONE = "This page has no engine behind it, so it can't locate recordings."
 const nth = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Whether two files are the same recording: the same name, size and time, and the same bytes in three places. Of a file sent before the page was closed only the first three are known. */
+/** Whether two files are the same recording: the same name, size and time, and the same bytes. Of a file sent before the page was closed only the first three are known. */
 async function same(a, b) {
   if (a.name !== b.name || a.size !== b.size || a.lastModified !== b.lastModified) return false;
   if (!(b instanceof File)) return true;
-  const part = (f, at) => f.slice(at, at + 65536).arrayBuffer();
-  for (const at of [0, Math.floor(a.size / 2), Math.max(0, a.size - 65536)]) {
+  const each = 4 << 20, part = (f, at) => f.slice(at, at + each).arrayBuffer();
+  for (let at = 0; at < a.size; at += each) {
     let x, y; try { [x, y] = (await Promise.all([part(a, at), part(b, at)])).map((p) => new Uint8Array(p)); } catch { return false; } // the check says what is wrong with it
     if (x.some((v, i) => v !== y[i])) return false;
   }
@@ -115,7 +115,7 @@ export class Several {
     for (const f of sounds) { let old = false; for (const x of [...this.rows.map((r) => r.file || r.was), ...news]) if (x && (old = await same(f, x))) break; if (!old) news.push(f); }
     const big = news.filter((f) => f.size > this.engine.max_upload_bytes), fit = news.filter((f) => !big.includes(f));
     for (const f of fit.slice(0, room)) this.rows.push(this.row({ file: f, name: f.name, state: "checking" }));
-    this.left = [others && `${nth(others, "file")} left out because ${others === 1 ? "it isn't" : "they aren't"} sound.`, sounds.length > news.length && `${nth(sounds.length - news.length, "file")} left out as already in the table.`,
+    this.left = [others && `${nth(others, "file")} left out because ${others === 1 ? "it isn't" : "they aren't"} sound.`, sounds.length > news.length && `${nth(sounds.length - news.length, "file")} left out as already in the table. If it is another recording, give it another name first.`,
       cut && `The folder holds more than ${READ.toLocaleString("en-US")} files and only the first of them were read. Add its other folders one by one.`,
       big.length && `Too big to send: ${big.map((f) => f.name).join(", ")}.`, fit.length > room && `The table holds ${MOST} recordings, so ${fit.length - room} didn't fit.`].filter(Boolean).join(" ");
     this.list(); this.check();
@@ -209,7 +209,7 @@ export class Several {
       if (r.id !== id) continue;
       let j = list.find((x) => x.id === id);
       if (!j || j.state === "running") {
-        try { j = await api.getJob(id); } catch (e) { if (e.status === 404 && r.id === id) { r.id = null; this.rows = this.rows.filter((x) => x !== r); this.note(); this.list(); } continue; }
+        try { j = await api.getJob(id); } catch (e) { if (e.status === 404 && r.id === id && !this.stopping) { r.id = null; this.rows = this.rows.filter((x) => x !== r); this.note(); this.list(); } continue; }
       }
       if (r.id !== id) continue;
       Object.assign(r, { job: j, state: j.state, now: j.state === "running" ? sentence(j.events?.at(-1)?.message || "Starting") : "" });

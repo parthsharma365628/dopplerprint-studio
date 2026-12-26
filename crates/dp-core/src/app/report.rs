@@ -124,6 +124,8 @@ pub struct Report {
     pub passes_from: PassesFrom,
     /// Noise nearly hides the aircraft searched for, so it may have changed the answer.
     pub noisy: bool,
+    /// The aircraft was only heard with the background levelled out (`events::listen`), which gives far-off answers more often.
+    pub levelled: bool,
     pub events_found: usize,
     pub events_used: usize,
     pub tracks_considered: usize,
@@ -181,6 +183,7 @@ impl Report {
             air: String::new(),
             passes_from: PassesFrom::Engine,
             noisy: false,
+            levelled: false,
             events_found: 0,
             events_used: 0,
             tracks_considered: 0,

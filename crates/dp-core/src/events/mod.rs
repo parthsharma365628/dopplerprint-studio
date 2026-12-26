@@ -217,11 +217,14 @@ pub fn listen(audio: &Audio, cfg: &DiscoverConfig) -> Listened {
     }
 }
 
-/// Settings for the second listen, unless `cfg` levels the background already.
+/// Settings for the second listen, unless `cfg` levels the background already. Someone who asked for fainter tones than usual gets them here
+/// too.
 fn again(cfg: &DiscoverConfig) -> Option<DiscoverConfig> {
     let mut c = cfg.clone();
     c.front.local_octaves = AGAIN_OCTAVES;
-    c.params.min_snr = c.params.min_snr.max(AGAIN_MIN_SNR);
+    if cfg.params.min_snr >= DiscoverParams::default().min_snr {
+        c.params.min_snr = c.params.min_snr.max(AGAIN_MIN_SNR);
+    }
     (cfg.front.local_octaves <= 0.0).then_some(c)
 }
 

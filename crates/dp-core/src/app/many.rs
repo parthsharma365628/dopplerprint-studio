@@ -218,8 +218,8 @@ pub fn estimate(req: &LocateRequest, ui: &dyn Ui) -> Result<Estimate> {
     let rounds = match () {
         () if !checkable => 0.0,
         () if near.is_none() => decoy::NATIONWIDE as f64,
-        // The geodoppler engine and recordings searched together repeat the whole search each time.
-        () if req.engine == Engine::Geodoppler || !req.also.is_empty() => decoy::REGIONAL as f64,
+        // The geodoppler engine, recordings searched together and power scores repeat the whole search each time.
+        () if req.engine == Engine::Geodoppler || !req.also.is_empty() || cfg.search.score.mode == ScoreMode::PowerLlr => decoy::REGIONAL as f64,
         () => decoy::REGIONAL as f64 * decoy::QUICK_SHARE,
     };
     let search = one * plan.windows.len() as f64;

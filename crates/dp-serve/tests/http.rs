@@ -554,9 +554,36 @@ fn a_phone_gets_in_over_https_with_the_code_only_while_it_is_on() {
     assert_eq!(request(&h, "GET", "/api/jobs", &[], b"").json()["jobs"][0]["file_name"], "phone.wav");
 
     let gone = request(&h, "POST", "/api/phone", &[("Content-Type", "application/json")], b"{\"on\":true,\"ip\":\"203.0.113.9\"}");
-    assert!(gone.status == 409 && step().is_null(), "an address this computer doesn't have");
-    turn(true);
+    assert!(gone.status == 409 && step() == "open", "an address this computer doesn't have changes nothing");
+    assert_eq!(get("/api/jobs", cookie).0, 200);
+    let print = turn(true).json()["fingerprint"].as_str().unwrap().to_string();
+    assert!(print.len() == 95 && print.split(':').all(|b| b.len() == 2), "SHA-256 as phones show it: {print}");
+    // An upload that is still coming in when it is turned off doesn't start a search.
+    let (seen, go) = (std::sync::mpsc::channel::<()>(), std::sync::mpsc::channel::<()>());
+    struct Slow(usize, std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
+    impl Read for Slow {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            self.0 += 1;
+            if self.0 == 20 {
+                self.1.send(()).unwrap();
+                self.2.recv().unwrap();
+            }
+            let n = if self.0 > 40 { 0 } else { b.len().min(4096) };
+            b[..n].fill(0);
+            if self.0 == 1 {
+                b[..WAV.len()].copy_from_slice(WAV);
+            }
+            Ok(n)
+        }
+    }
+    let (mut slow, a, to, c) = (Slow(0, seen.0, go.1), agent.clone(), format!("{base}/api/jobs"), cookie.to_string());
+    let late = std::thread::spawn(move || a.post(to).header("Cookie", c).header("X-Filename", "late.wav").header("X-Locate", "%7B%7D").send(ureq::SendBody::from_reader(&mut slow)).map(|r| r.status().as_u16()));
+    seen.1.recv().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
     assert!(turn(false).json()["url"].is_null());
+    go.0.send(()).unwrap();
+    assert_eq!(late.join().unwrap().unwrap(), 403);
+    assert!(!request(&h, "GET", "/api/jobs", &[], b"").json()["jobs"].to_string().contains("late.wav"));
     std::thread::sleep(Duration::from_millis(200));
     let shut = agent.get(format!("{base}/api/info")).header("Cookie", cookie).config().timeout_global(Some(Duration::from_secs(1))).build().call();
     assert!(shut.is_err(), "{shut:?}");

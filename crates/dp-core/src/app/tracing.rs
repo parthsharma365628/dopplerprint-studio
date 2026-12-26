@@ -154,6 +154,8 @@ impl Heard {
             "duration_s": self.audio.duration_s(),
             "settings": self.tuning,
             "levelled": self.again,
+            // Of the listen that found these: the second one asks for more than `settings` does.
+            "faintest": self.cfg.params.min_snr,
             "defaults": Tuning::default(),
             "ranges": RANGES.map(|(name, lo, hi, step)| json!({ "name": name, "min": lo, "max": hi, "step": step })),
             "images": {

@@ -30,7 +30,7 @@ pub struct Args {
     #[arg(long, value_name = "FILE")]
     pub flight_log: Vec<PathBuf>,
     /// Another recording made at the same spot, at any time: FILE or "FILE@START", with START as for --start (repeatable, up
-    /// to 7). All are searched as one, which needs --near.
+    /// to 7). All are searched as one, which needs --near or --claim.
     #[arg(long, value_name = "FILE[@START]")]
     pub also: Vec<dp_core::app::together::Also>,
     /// Search method: standard, or geodoppler (a separate method for a second opinion; needs --near).

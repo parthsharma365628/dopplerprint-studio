@@ -68,3 +68,11 @@ fn true_observer_wins_and_recovers_f0_and_clock() {
     let far = score_joint(&plane, &target, obs + e * 1500.0, &atm, nominal, &p).unwrap();
     assert!(truth.total - far.total > 30.0 * sigma, "truth {} vs 1500 m off {}", truth.total, far.total);
 }
+
+#[test]
+fn a_rough_look_weighs_its_last_rows_like_the_others() {
+    // BUG-20261226-49: 9 rows joined by 4 leave one over.
+    let spec = LogSpectrogram { t0: 1.0, dt: 0.5, f_min: 20.0, bins_per_octave: 96, n_t: 9, n_f: 2, data: vec![1.0; 18] };
+    let rough = ScoringPlane { spec, mode: dp_core::search::score::ScoreMode::Zsum }.rough(4).spec;
+    assert_eq!((rough.n_t, rough.data, rough.dt, rough.t0), (3, vec![2.0, 2.0, 2.0, 2.0, 1.0, 1.0], 2.0, 1.75));
+}

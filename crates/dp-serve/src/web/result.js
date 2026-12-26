@@ -106,17 +106,17 @@ export function claimed(r, on) {
       h("button", { type: "button", className: "plain", onclick: () => on.go([c.place.lon, c.place.lat]) }, "Show it on the map")));
 }
 
-/** How the search was made, as a list. */
-export function facts(r) {
+/** How the search was made, as a list. `bare` leaves out what names a place or a person's own files. */
+export function facts(r, bare = false) {
   const row = (k, v) => v && [h("dt", {}, k), h("dd", {}, v)];
   if (r.events_found == null) return null;
   return h("dl", {},
-    row("Recording started", dayFirst(r.clock?.start_utc)), row("Searched around", r.area && `${r.area.label}, ${metresText(r.area.radius_km * 1000)} radius`),
+    row("Recording started", dayFirst(r.clock?.start_utc)), row("Searched around", r.area && `${bare ? "A place not named here" : r.area.label}, ${metresText(r.area.radius_km * 1000)} radius`),
     row("Passes heard", `${r.events_found}, ${r.events_used} used`), row("Flights compared", String(r.tracks_considered)), row("Spots tested", r.cells_scored?.toLocaleString()),
     row("Engine", r.engine && (r.engine === "geodoppler" ? "Geodoppler method" : "Standard")),
     row("Flight data", r.flights && `${r.flights.provider}, ${r.flights.mixed ? "every flight on some days, only flights near the place on others" : r.flights.source === "area" ? "only flights near the place" : "every flight that day"}${r.flights.no_track ? `. ${r.flights.no_track} aircraft that may have been near have no track in it, so they can't be found` : ""}`),
-    row("Your flight logs", r.flight_logs?.length ? r.flight_logs.join(", ") : null),
-    row("Ground height", sentence(r.terrain)), row("Air", sentence(r.air)), row("Scored on", r.device && (/^cuda/.test(r.device) ? r.device.replace(/^cuda/, "NVIDIA graphics card") : "Processor")), row("Time taken", r.runtime_s ? secondsText(r.runtime_s) : null));
+    row("Your flight logs", r.flight_logs?.length ? (bare ? String(r.flight_logs.length) : r.flight_logs.join(", ")) : null),
+    row("Ground height", sentence(r.terrain)), row("Air", sentence(r.air)), row("Scored on", !bare && r.device && (/^cuda/.test(r.device) ? r.device.replace(/^cuda/, "NVIDIA graphics card") : "Processor")), row("Time taken", r.runtime_s ? secondsText(r.runtime_s) : null));
 }
 
 /** The other searches made of the same recording, newest first. `apart(a, b)` is the distance in metres between two [lng, lat]. */
@@ -152,13 +152,16 @@ export function clockSection(c, off) {
   if (!c) return best && h("section", {}, h("h2", {}, "Clock"), h("p", {}, best));
   if (c.corrected) return h("section", { id: "clock-check", className: "note" }, h("h2", {}, "The clock was probably wrong"),
     h("p", {}, `The sound fits no start within ${secondsText(c.given_tolerance_s)} of the time given. It does fit if the recording started ${than(off)}, so this answer is for that start.`));
+  if (c.better_s != null) return h("section", { id: "clock-check", className: "note" }, h("h2", {}, "The clock may be wrong"),
+    h("p", {}, `The sound fits better if the recording started ${than(c.better_s)} than the time given. That is just outside the ${secondsText(c.given_tolerance_s)} allowed, so this answer is only the best within them. Allow more give or take and search again.`));
   return h("section", { id: "clock-check" }, h("h2", {}, "Clock"), h("p", {}, best, c.pinned
     ? `No other start within ${secondsText(c.searched_s)} fits, so the sound itself backs the start time.`
-    : `The sound can't confirm the start time: anything from ${than(c.earliest_s)} to ${than(c.latest_s)} fits about as well.`),
-    !c.pinned && c.moves_m != null && h("p", {}, `So this answer rests on the time. If the clock was 30 seconds off, the true spot is about ${metresText(c.moves_m)} from here.`));
+    : `The sound can't confirm the start time: other starts fit about as well, the earliest ${than(c.earliest_s)} and the latest ${than(c.latest_s)}.`),
+    !c.pinned && c.moves_m != null && h("p", {}, `So this answer rests on the time. If the clock was 30 seconds off, the true spot is about ${metresText(c.moves_m)} from here.`),
+    !c.pinned && c.moves_m == null && h("p", {}, "So this answer rests on the time. How far the spot would move with another start couldn't be told."));
 }
 
-export const noise = (r) => r?.noisy && h("p", { className: "note", id: "noisy" }, h("strong", {}, "This recording is noisy."), ` The plane was heard, but ${NOISY[0].toLowerCase()}${NOISY.slice(1)}`);
+export const noise = (r) => r?.noisy && h("p", { className: "note", id: "noisy" }, h("strong", {}, "This recording is noisy."), ` The plane was heard${r.levelled ? " only after levelling out the background" : ""}, but ${NOISY[0].toLowerCase()}${NOISY.slice(1)}`);
 
 /** `chosen` is a possible match on show, `{rank, report}`, when the search has any. */
 export function resultPanel(cur, on, chosen) {

@@ -11,20 +11,29 @@ export const joint = (r) => (r?.recordings || []).filter((p) => p.role === "back
 
 const ROLE = {
   backs: ["Backs this spot", ""],
-  left_out: ["Left out", "Its sound fits flights from other times about as well, so it says nothing about the spot. Its start time may be wrong, it may be from somewhere else, or its plane may be missing from the flight log."],
+  left_out: ["Left out", "It doesn't back this spot. Its start time may be wrong, it may be from somewhere else, or its plane may be missing from the flight log."],
   no_passes: ["Not used", "No aircraft was heard in it."],
   no_flights: ["Not used", "No flight was logged near the place at its time."],
 };
 
-/** The recordings behind a search of several. `job` holds their names in the same order. */
-export function recordings(r, job) {
+const CAUSES = "Its start time may be wrong, it may be from somewhere else, or its plane may be missing from the flight log.";
+/** Why one was left out. Older results don't say. */
+const WHY = {
+  chance: `Its sound fits flights from other times about as well, so it says nothing about the spot. ${CAUSES}`,
+  weak: `It has no clear match with a flight here. ${CAUSES}`,
+  unchecked: "It matches a flight here, but too few planes flew at other times to tell that from chance.",
+  alone: "It fits a spot that the first recording doesn't fit, and one recording can't overrule the first. Search it by itself to see that spot.",
+};
+
+/** The recordings behind a search of several. `job` holds their names in the same order; `bare` leaves out those of the others. */
+export function recordings(r, job, bare = false) {
   const parts = r?.recordings || [], also = job?.form?.also || [];
   if (parts.length < 2) return null;
   const n = parts.filter((p) => p.role === "backs").length, found = r.status === "found";
   const say = n > 1 ? `${n} of ${parts.length} recordings fit one spot together. Each was matched with the flights of its own time.` : "The recordings didn't back each other up, so this rests on one of them at most.";
   return h("section", { id: "together" }, h("h2", {}, "Recordings searched together"), h("p", {}, say),
     h("ul", { className: "list" }, parts.map((p, i) => {
-      const [title, why] = ROLE[p.role] || [p.role, ""], id = also[i - 1]?.id, name = i ? also[i - 1]?.name || `Recording ${i + 1}` : job?.file_name || "This recording";
+      const [title, usual] = ROLE[p.role] || [p.role, ""], why = WHY[p.why] || usual, id = also[i - 1]?.id, name = i ? (!bare && also[i - 1]?.name) || `Recording ${i + 1}` : job?.file_name || "This recording";
       const planes = (p.aircraft || []).map((a) => `${a.registration || a.icao24.toUpperCase()} (${a.type_code || ENGINE[a.engine] || a.engine})`);
       const body = [h("strong", {}, name), h("span", {}, p.clock ? `Started ${dayFirst(p.clock.start_utc)}` : `Start given: ${dayFirst(new Date(p.start.nominal * 1000).toISOString().replace("T", " ").slice(0, 19))} UTC`), planes.length > 0 && h("span", {}, `Heard ${planes.join(", ")}`), why && h("span", {}, why),
         h("em", { className: `tag ${p.role === "backs" && found ? "found" : ""}` }, p.role === "backs" && !found ? "Fits the best candidate" : title)];

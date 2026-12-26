@@ -24,13 +24,13 @@ use super::tracing::{Heard, PassSpec, Tuning};
 use super::ui::Ui;
 use super::watch::{Stopped, Watch};
 use super::weather::model_atmosphere;
-use super::when::{StartPrior, fmt_utc};
+use super::when::{StartPrior, fmt_utc, parse_start};
 use super::{LocateRequest, NeedsInput, QuietUi};
 use crate::adsb::flightlog::{FlightLog, merge};
 use crate::audio::Audio;
 use crate::config::Config;
 use crate::dem::Dem;
-use crate::events::{Event, select};
+use crate::events::{Event, noisy, select};
 use crate::geo::albers::Cell;
 use crate::search::hypothesis::{DISCOVERED_UNEXPLAINED_COST, UNEXPLAINED_ID};
 use crate::search::pipeline::{Candidate, SearchInput};
@@ -60,8 +60,11 @@ impl std::str::FromStr for Also {
     type Err = String;
     /// `FILE` or `FILE@START`.
     fn from_str(s: &str) -> Result<Self, String> {
+        let here = |p: &str| std::path::Path::new(p).is_file();
         let (audio, start) = match s.rsplit_once('@') {
-            Some((a, t)) if !std::path::Path::new(s).is_file() => (a, Some(t.trim().to_string())),
+            Some((a, t)) if here(s) && here(a) && parse_start(t).is_ok() => return Err(format!("both \"{s}\" and \"{a}\" are files here, so it isn't clear which is meant; rename one")),
+            // An "@" can also be part of the name, whether or not the file exists.
+            Some((a, t)) if !here(s) && (here(a) || parse_start(t).is_ok()) => (a, Some(t.trim().to_string())),
             _ => (s, None),
         };
         if audio.is_empty() {
@@ -93,17 +96,38 @@ pub enum Role {
     NoFlights,
 }
 
+/// Why a recording was left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Why {
+    /// Flights from other times fit it about as well.
+    Chance,
+    /// It matches a flight only weakly, or none.
+    Weak,
+    /// Too few flights at other times to tell a match from chance.
+    Unchecked,
+    /// It fits a spot that the first recording doesn't, and one recording alone can't overrule the first.
+    Alone,
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Part {
+    /// The file's name, without its folders: a result is there to be shared.
     pub audio: String,
     pub role: Role,
+    /// Only for one that is left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<Why>,
+    /// As `Report::noisy`, for this recording.
+    pub noisy: bool,
     pub duration_s: f64,
     /// Passes heard in it.
     pub passes: usize,
     pub start: StartPrior,
     /// Score it adds at the spot, over what it would score with no flight to explain it.
     pub gain: f64,
-    /// How it does with flights from other times while the other recordings stay as they are.
+    /// How it does with flights from other times while the other recordings stay as they are. `None` too for the first when it ends up
+    /// searched alone: then `Report::decoy` is its check.
     pub decoy: Option<DecoyCheck>,
     /// The rest is about the spot found, and only for a recording that backs it.
     pub clock: Option<Clock>,
@@ -115,6 +139,7 @@ struct Sound {
     prior: StartPrior,
     duration_s: f64,
     heard: usize,
+    noisy: bool,
     events: Vec<Event>,
     specs: Vec<EventSpec>,
     plane: Option<ScoringPlane>,
@@ -165,6 +190,7 @@ pub struct First<'a> {
     pub params: &'a SearchParams,
     pub shifts: &'a [f64],
     pub heard: usize,
+    pub noisy: bool,
 }
 
 /// Loads the first recording's flights for a time.
@@ -173,16 +199,18 @@ pub type Load<'a> = Box<dyn Fn((f64, f64)) -> Result<Vec<Track>> + 'a>;
 impl<'a> Together<'a> {
     #[allow(clippy::too_many_arguments, reason = "one caller")]
     pub fn new(req: &LocateRequest, cache: &Cache, cfg: &Config, area: &Area, dem: Option<&'a Dem>, first: &First<'_>, load: Load<'a>, logs: &'a [FlightLog], fo: &FetchOptions, ui: &'a dyn Ui) -> Result<Self> {
-        let sound = |r: &LocateRequest, audio: &Audio, heard: usize, events: Vec<Event>, prior: StartPrior, mut params: SearchParams, plan: Plan| {
+        let mut sames: Vec<(u64, String)> = Vec::new();
+        let sound = |r: &LocateRequest, audio: &Audio, (heard, noisy): (usize, bool), events: Vec<Event>, prior: StartPrior, mut params: SearchParams, plan: Plan| {
             let specs: Vec<EventSpec> = events.iter().map(EventSpec::from_event).collect();
             params.assoc.t_start_prior = (prior.lo, prior.hi);
             // Also for passes drawn by hand: a recording must be free to have nothing to do with a spot.
             params.assoc.unexplained_cost.get_or_insert(DISCOVERED_UNEXPLAINED_COST);
             params.assoc.silence.measure_recording(audio, &cfg.spec);
             Sound {
-                name: r.audio.display().to_string(),
+                name: name_of(&r.audio),
                 duration_s: audio.duration_s(),
                 heard,
+                noisy,
                 plane: (!events.is_empty()).then(|| ScoringPlane::build(audio, &cfg.spec, &params.score)),
                 events,
                 specs,
@@ -201,8 +229,9 @@ impl<'a> Together<'a> {
             }
             Ok(p)
         };
-        let mut one = sound(req, first.audio, first.heard, first.events.to_vec(), first.prior.clone(), first.params.clone(), plan_of(req, first.prior, first.audio.duration_s())?);
+        let mut one = sound(req, first.audio, (first.heard, first.noisy), first.events.to_vec(), first.prior.clone(), first.params.clone(), plan_of(req, first.prior, first.audio.duration_s())?);
         one.shifts = first.shifts.to_vec();
+        sames.push((sound_id(first.audio), name_of(&req.audio)));
         let mut sounds = vec![one];
         for a in &req.also {
             ensure!(a.audio.is_file(), "no such file: {}", a.audio.display());
@@ -221,6 +250,12 @@ impl<'a> Together<'a> {
             let mut tuning = r.tuning.clone().unwrap_or_default();
             tuning.mains_hz = r.mains_hz.or(tuning.mains_hz);
             let h = Heard::load(&a.audio, &tuning)?;
+            // Twice the same sound would count its evidence twice, and each copy would back the other.
+            let (id, name) = (sound_id(&h.audio), name_of(&a.audio));
+            if let Some((_, other)) = sames.iter().find(|s| s.0 == id) {
+                bail!(NeedsInput(format!("{other} and {name} hold the same sound, which can only be used once.")));
+            }
+            sames.push((id, name));
             let duration_s = h.audio.duration_s();
             let prior = start_prior(&given, r.start_tolerance.as_deref(), duration_s).map_err(of)?;
             let found = match &r.passes {
@@ -228,12 +263,13 @@ impl<'a> Together<'a> {
                 None => h.found.clone(),
             };
             let events = if r.passes.is_some() { found.clone() } else { select(&found, r.max_events).into_iter().map(|i| found[i].clone()).collect() };
+            let noisy = r.passes.is_none() && h.again || noisy(&events);
             let mut params = first.params.clone();
             // Its own hour's wind and temperature.
             params.atmosphere = cfg.search.atmosphere;
             params.atmosphere = model_atmosphere(&r, cache, area, dem, prior.nominal + 0.5 * duration_s, params.atmosphere, &QuietUi).atmosphere;
             let plan = plan_of(&r, &prior, duration_s)?;
-            sounds.push(sound(&r, &h.audio, found.len(), events, prior, params, plan));
+            sounds.push(sound(&r, &h.audio, (found.len(), noisy), events, prior, params, plan));
         }
         let near = Some(flights::bbox(area, TRACK_REACH_M));
         for s in sounds.iter_mut().skip(1).filter(|s| s.plane.is_some()) {
@@ -246,6 +282,8 @@ impl<'a> Together<'a> {
             .map(|s| Part {
                 audio: s.name.clone(),
                 role: if s.plane.is_some() { Role::LeftOut } else { Role::NoPasses },
+                why: None,
+                noisy: s.noisy,
                 duration_s: s.duration_s,
                 passes: s.heard,
                 start: s.prior.clone(),
@@ -327,29 +365,37 @@ impl<'a> Together<'a> {
             let Some(best) = spots.first().cloned() else {
                 return Ok(res);
             };
-            let mut worst: Option<(f64, usize)> = None;
+            let mut worst: Option<(f64, usize, Why)> = None;
             if who.len() > 1 {
                 for (k, &i) in who.iter().enumerate() {
                     self.ui.step("together", 0.7, &format!("Checking what recording {} adds...", i + 1));
                     let check = self.check(&spots, &who, k)?;
                     let gain = best.each[k].0 - self.null(i);
-                    let backs = check.as_ref().is_some_and(|c| c.verdict() == Verdict::Pass) && solid(&best.each[k].1);
-                    if !backs && worst.is_none_or(|w| gain < w.0) {
-                        worst = Some((gain, k));
+                    if let Some(why) = doubt(check.as_ref().map(DecoyCheck::verdict), solid(&best.each[k].1))
+                        && worst.is_none_or(|w| gain < w.0)
+                    {
+                        worst = Some((gain, k, why));
                     }
                     let part = &mut self.parts.borrow_mut()[i];
                     (part.gain, part.decoy) = (gain, check);
                 }
             }
-            if let Some((_, k)) = worst {
-                who.remove(k);
-                rest_on_first(&mut who, self.parts.borrow()[0].role);
+            if let Some((_, k, why)) = worst {
+                let mut parts = self.parts.borrow_mut();
+                parts[who.remove(k)].why = Some(why);
+                let left = who.clone();
+                rest_on_first(&mut who, parts[0].role);
+                if who != left {
+                    parts[left[0]].why = Some(Why::Alone);
+                    (parts[0].why, parts[0].decoy) = (None, None);
+                }
+                drop(parts);
                 watch.again();
                 continue;
             }
             for (k, &i) in who.iter().enumerate() {
                 let part = &mut self.parts.borrow_mut()[i];
-                (part.role, part.gain) = (Role::Backs, best.each[k].0 - self.null(i));
+                (part.role, part.why, part.gain) = (Role::Backs, None, best.each[k].0 - self.null(i));
             }
             self.active.replace(who.clone());
             self.best.replace(Some(best));
@@ -460,6 +506,29 @@ impl<'a> Together<'a> {
     }
 }
 
+fn name_of(path: &std::path::Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// The same for the same sound, whatever the file is called and whichever lossless format it is in.
+fn sound_id(a: &Audio) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    a.samples.len().hash(&mut h);
+    a.samples.iter().for_each(|x| x.to_bits().hash(&mut h));
+    h.finish()
+}
+
+/// Why a recording doesn't back the spot, if it doesn't: from its chance check, and whether it has a clear match.
+fn doubt(check: Option<Verdict>, solid: bool) -> Option<Why> {
+    match check {
+        Some(Verdict::Chance) => Some(Why::Chance),
+        _ if !solid => Some(Why::Weak),
+        Some(Verdict::Pass) => None,
+        _ => Some(Why::Unchecked),
+    }
+}
+
 /// Whether a recording is explained by at least one clear match.
 fn solid(c: &Option<Candidate>) -> bool {
     c.as_ref().is_some_and(|c| c.events.iter().any(|e| e.z >= MIN_EVENT_Z))
@@ -468,6 +537,37 @@ fn solid(c: &Option<Candidate>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_with_an_at_sign_isnt_taken_for_a_start() {
+        let dir = std::env::temp_dir().join(format!("dp-also-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |n: &str| dir.join(n).display().to_string();
+        let read = |s: &str| s.parse::<Also>().map(|a| (a.audio.display().to_string(), a.start));
+        let start = "2026-05-14T10:02:00Z";
+        for n in ["a.wav", "b@home.wav"] {
+            std::fs::write(path(n), "x").unwrap();
+        }
+        assert_eq!(read(&format!("{}@{start}", path("a.wav"))), Ok((path("a.wav"), Some(start.into()))));
+        assert_eq!(read(&path("b@home.wav")), Ok((path("b@home.wav"), None)));
+        assert_eq!(read(&format!("{}@{start}", path("b@home.wav"))), Ok((path("b@home.wav"), Some(start.into()))));
+        assert_eq!(read(&path("gone@home.wav")), Ok((path("gone@home.wav"), None)), "so that the message names the right file");
+        assert_eq!(read(&format!("{}@noon", path("a.wav"))), Ok((path("a.wav"), Some("noon".into()))), "a start that can't be read is said later");
+        // Where file names may hold a colon, both can exist.
+        let both = path(&format!("a.wav@{start}"));
+        if std::fs::write(&both, "x").is_ok() && std::path::Path::new(&both).is_file() {
+            assert!(read(&both).unwrap_err().contains("rename one"));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn each_recording_left_out_says_why() {
+        assert_eq!(doubt(Some(Verdict::Pass), true), None);
+        assert_eq!(doubt(Some(Verdict::Pass), false), Some(Why::Weak));
+        assert_eq!(doubt(Some(Verdict::Chance), true), Some(Why::Chance));
+        assert_eq!((doubt(Some(Verdict::Unchecked), true), doubt(None, true)), (Some(Why::Unchecked), Some(Why::Unchecked)));
+    }
 
     #[test]
     fn one_other_recording_cannot_overrule_the_first() {

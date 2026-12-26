@@ -330,4 +330,7 @@ fn a_second_listen_only_when_nothing_was_heard() {
     let mut strict = cfg.clone();
     strict.params.min_snr = 15.0;
     assert_eq!(again(&strict).unwrap().params.min_snr, 15.0, "a stricter setting is kept");
+    let mut fainter = cfg.clone();
+    fainter.params.min_snr = 3.0;
+    assert_eq!(again(&fainter).unwrap().params.min_snr, 3.0, "asked for fainter tones: they are not dropped again");
 }

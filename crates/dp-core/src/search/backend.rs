@@ -34,20 +34,24 @@ impl std::str::FromStr for Backend {
     }
 }
 
-/// The name of the NVIDIA GPU that can be used. Starts it, which takes a moment the first time.
+/// The name of the NVIDIA GPU, unless it is known not to work. Quick: it isn't started for this.
 pub fn card() -> Option<String> {
     #[cfg(feature = "cuda")]
-    return super::gpu::device_name().ok().map(Into::into);
+    return super::gpu::named();
     #[cfg(not(feature = "cuda"))]
     None
 }
 
-/// Where a sweep would run: "cpu" or "cuda (<device name>)".
+/// Where a sweep would run: "cpu" or "cuda (<device name>)". Starts the GPU unless `backend` is `Cpu`, which takes a moment the first time.
 pub fn device(backend: Backend) -> String {
-    match card().filter(|_| backend != Backend::Cpu) {
-        Some(name) => format!("cuda ({name})"),
-        None => "cpu".into(),
+    #[cfg(feature = "cuda")]
+    if backend != Backend::Cpu
+        && let Ok(name) = super::gpu::device_name()
+    {
+        return format!("cuda ({name})");
     }
+    let _ = backend;
+    "cpu".into()
 }
 
 /// A batch with at least this many steps of arithmetic (`work`) is heavy: a laptop RTX 3050 beats the 16-thread processor beside it from
@@ -77,9 +81,17 @@ impl Gpu {
         self.plane.get_or_init(|| super::gpu::GpuPlane::new(&plane.spec)).as_ref().map_err(Clone::clone)
     }
 
+    /// Whether it was tried and can't be used.
+    fn failed(&self) -> bool {
+        matches!(self.plane.get(), Some(Err(_)))
+    }
+
     /// Whether these jobs should and can be scored here. Drifting engine notes run on the CPU only.
     fn takes(&self, jobs: &[Job], p: &ScoreParams) -> bool {
         // TODO: CUDA drift sweep (gpu/sweep.cu); until then a drift grid scores on the CPU.
+        if self.failed() {
+            return false;
+        }
         let can = p.drift_grid.is_empty() && !jobs.iter().any(|j| j.events.iter().any(|e| e.wander));
         let work = work(jobs, p);
         can && work > 0 && if work >= HEAVY { self.heavy } else { self.light }
@@ -122,7 +134,7 @@ impl<'a> Scorer<'a> {
 
     #[cfg(feature = "cuda")]
     fn with_gpu(plane: &'a ScoringPlane, light: bool, heavy: bool) -> Self {
-        let gpu = super::gpu::has_driver().then(|| Gpu { light, heavy, plane: Default::default(), used: Default::default() });
+        let gpu = super::gpu::may_work().then(|| Gpu { light, heavy, plane: Default::default(), used: Default::default() });
         Self { plane, gpu }
     }
 
@@ -157,10 +169,10 @@ impl<'a> Scorer<'a> {
         "cpu".into()
     }
 
-    /// Whether many cells should be scored at once, which only the GPU gains from.
+    /// Whether many cells should be scored at once, which only the GPU gains from. No longer once it turned out not to work.
     pub fn wants_large_batches(&self) -> bool {
         #[cfg(feature = "cuda")]
-        return self.gpu.as_ref().is_some_and(|g| g.heavy);
+        return self.gpu.as_ref().is_some_and(|g| g.heavy && !g.failed());
         #[cfg(not(feature = "cuda"))]
         false
     }
@@ -183,10 +195,8 @@ impl<'a> Scorer<'a> {
             return super::power_llr::score_jobs(&self.plane.spec, jobs, p);
         }
         #[cfg(feature = "cuda")]
-        if let Some(g) = self.gpu.as_ref().filter(|g| g.takes(jobs, p))
-            && let Ok(plane) = g.plane(self.plane)
-        {
-            match plane.sweep(&self.plane.spec, jobs, p, tracks) {
+        if let Some(g) = self.gpu.as_ref().filter(|g| g.takes(jobs, p)) {
+            match g.plane(self.plane).and_then(|plane| plane.sweep(&self.plane.spec, jobs, p, tracks)) {
                 Ok((picks, evs)) => {
                     g.used.store(true, std::sync::atomic::Ordering::Relaxed);
                     return joint_scores(self.plane, jobs, p, &picks, &evs);
@@ -245,6 +255,10 @@ mod tests {
         };
         let gpu = |light, heavy| Gpu { light, heavy, plane: Default::default(), used: Default::default() };
         let n_k = job(1, false).n_k().max(1) as u64;
+        let broken = gpu(true, true);
+        assert!(broken.takes(&[job(1, false)], &p));
+        let _ = broken.plane.set(Err("driver too old".into()));
+        assert!(broken.failed() && !broken.takes(&[job(1, false)], &p), "tried once, not for every batch");
         let heavy = (HEAVY / (1000 * n_k * p.harmonics.len() as u64)) as usize + 1;
         for (light_on, heavy_on) in [(false, true), (true, true), (true, false), (false, false)] {
             let g = gpu(light_on, heavy_on);

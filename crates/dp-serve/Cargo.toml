@@ -17,6 +17,7 @@ tiny_http = { path = "../../vendor/tiny_http", features = ["ssl-rustls"] } # 0.1
 getrandom = "0.3"
 if-addrs = "0.16"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+ring = { version = "0.17", default-features = false } # the certificate's fingerprint
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
 
 [dev-dependencies]

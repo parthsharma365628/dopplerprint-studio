@@ -115,6 +115,11 @@ impl Sound {
         silence.measure_recording(audio, spec);
         Sound { plane, rough, silence, duration_s: audio.duration_s() }
     }
+
+    /// Whether searches look roughly first, which is what makes a quick one quick.
+    pub fn looks_roughly(&self) -> bool {
+        self.rough.is_some()
+    }
 }
 
 /// A `Sound` ready to be searched, on the GPU if one is used.

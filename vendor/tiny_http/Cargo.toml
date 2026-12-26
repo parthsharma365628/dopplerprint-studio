@@ -2,6 +2,7 @@
 # - src/util/task_pool.rs: connections that arrive together no longer count on the same idle thread, which left some without an answer.
 # - src/ssl/rustls.rs: HTTPS uses a current rustls (0.23) instead of 0.20. The OpenSSL variant stays undeclared.
 # - src/lib.rs: `Server::accepted()` counts the connections that arrived, also those that never became a request.
+#   Those from the server's own address don't count, unless it is a loopback one.
 [package]
 name = "tiny_http"
 version = "0.12.0"

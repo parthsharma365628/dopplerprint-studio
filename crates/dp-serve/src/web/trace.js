@@ -28,6 +28,12 @@ const SETTINGS = [
   ["f_min", "Lowest pitch", hz, "Raise it to ignore rumble."],
   ["f_max", "Highest pitch", hz, "Lower it to ignore hiss."],
 ];
+/** What the lines mean at each step: [how it is drawn, what it is, shown only if]. */
+const KEY = {
+  3: [["piece", "A line it followed"]],
+  4: [["piece", "Kept"], ["dropped", "Turned down"]],
+  [LAST]: [["fit", "The curve the search uses"], ["heard", "The sound it was fitted to"], ["fit off", "Left out of the search", (v) => v.items.some((x) => !x.on)], ["draft", "Through your points", (v) => v.items.some((x) => x.key === v.picked && x.points)]],
+};
 const SHOWN = 5, MAX_PASSES = 8, HANDLES = 8, LEFT = 58, BOTTOM = 24;
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, props = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(props)) e.setAttribute(k, v); return e; };
@@ -55,11 +61,12 @@ export class TraceView extends EventTarget {
     this.drawButton = b("Draw a curve", () => this.drawing(!this.pen), { "aria-pressed": "false" });
     this.undoButton = b("Undo", () => this.undo());
     this.pan = h("input", { type: "range", min: 0, step: 0.1, "aria-label": "Move along the recording", oninput: () => { const w = this.v.t1 - this.v.t0; this.look({ ...this.v, t0: +this.pan.value, t1: +this.pan.value + w }); } });
+    this.key = h("ul", { className: "chart-key", "aria-label": "What the lines mean" });
     this.caption = h("p", { className: "caption", role: "status" });
     root.replaceChildren(
       h("div", { className: "bar-tools", role: "toolbar", "aria-label": "Curve tools" }, this.drawButton, this.undoButton,
         h("span", { className: "gap" }), b("Zoom out", () => this.zoom(1.6)), b("Zoom in", () => this.zoom(1 / 1.6)), b("Whole recording", () => this.look(this.full()))),
-      this.chart, this.pan, this.caption);
+      this.chart, this.pan, this.key, this.caption);
     new ResizeObserver(() => this.draw()).observe(this.chart);
     this.pointer();
   }
@@ -185,7 +192,7 @@ export class TraceView extends EventTarget {
     this.panel.replaceChildren(...[
       h("p", { className: "file" }, this.title), h("h1", {}, "How the curves were found"),
       h("p", {}, "The location comes from the shape of these curves. Step through how they were found, and fix any that are wrong."),
-      this.trace?.levelled && h("p", { className: "note" }, "Nothing usable was heard at first. These curves were found by listening again with wind, traffic and voices levelled out, so check them with extra care."),
+      this.trace?.levelled && h("p", { className: "note" }, "Nothing usable was heard at first. These curves were found by listening again with wind, traffic and voices levelled out, so check them with extra care.", this.trace.faintest > this.settings.min_snr ? ` This second listen only takes curves that stand out by ${this.trace.faintest}, whatever “Faintest line to keep” says.` : ""),
       this.steps, h("p", {}, this.playSteps),
       h("section", {}, h("h2", {}, "Curves for the search"), this.listBox),
       this.ask && h("section", {},
@@ -267,8 +274,8 @@ export class TraceView extends EventTarget {
   }
   explain() {
     const own = this.step === LAST && this.items.find((x) => x.key === this.picked && x.points);
-    if (!this.pen) this.say(!own ? STEPS[this.step][2] : own.snap ? "Drag the points, or move them with the arrow keys. The curve snaps to the strongest line near them."
-      : "Drag the points, or move them with the arrow keys. The curve is used just as you draw it.");
+    if (!this.pen) this.say(!own ? STEPS[this.step][2] : own.snap ? "Drag the points, or move them with the arrow keys. The curve goes to the strongest sound near them, so it may not move until you drag close to another line. To draw it exactly yourself, untick Snap to the nearest line."
+      : "Drag the points, or move them with the arrow keys. The curve is used just as you draw it. Take care: a curve that misses the sound can give a wrong place that still counts as found. Tick Snap to the nearest line unless you are sure.");
   }
   mark() { this.steps?.querySelectorAll("button").forEach((b, i) => (i === this.step ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current"))); }
   startShow() {
@@ -325,7 +332,15 @@ export class TraceView extends EventTarget {
     this.lines(fresh);
   }
 
+  legend() {
+    this.key.replaceChildren(...(KEY[this.step] || []).filter(([, , when]) => !when || when(this)).map(([cls, text]) => {
+      const s = svg("svg", { viewBox: "0 0 30 10", "aria-hidden": "true" }); s.append(svg("path", { d: "M0 5H30", class: cls }));
+      return h("li", {}, s, text);
+    }));
+  }
+
   lines(fresh) {
+    this.legend();
     const held = document.activeElement?.closest?.(".grab")?.dataset, [W, H] = this.size(), T = this.trace, s = this.svg, last = this.step === LAST;
     s.setAttribute("viewBox", `0 0 ${W} ${H}`); s.classList.toggle("fresh", fresh);
     const clip = svg("clipPath", { id: "inside" }); clip.append(svg("rect", { x: LEFT, y: 0, width: Math.max(0, W - LEFT), height: Math.max(0, H - BOTTOM) }));
