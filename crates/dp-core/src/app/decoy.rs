@@ -21,6 +21,8 @@ pub const REGIONAL_SHIFTS: usize = 19;
 pub const NATIONWIDE: usize = 2;
 /// Time of a quick search (`search::Ears::locate`), as the check makes with the standard engine, as a share of a full one.
 pub const QUICK_SHARE: f64 = 0.25;
+/// A quick search that comes this close below the answer (z) is made again in full.
+pub const CLOSE_CALL: f64 = 10.0;
 /// A regional answer is reported only if chance does as well at most this often.
 pub const MAX_P_CHANCE: f64 = 0.10;
 /// Quieter skies give chance fewer flights to match: a decoy with under this share of the real search's
@@ -88,6 +90,11 @@ impl DecoyCheck {
     pub fn passed_by(&self, min: f64) -> bool {
         self.margin.is_none_or(|m| m > min)
     }
+}
+
+/// Whether a quick search that found `quick` leaves open if a full one would match the answer's score `best`.
+pub fn close(best: f64, quick: Option<f64>) -> bool {
+    quick.is_some_and(|s| s < best && best - s <= CLOSE_CALL)
 }
 
 /// Up to `n` shifts, nearest first and alternating sides, for whose shifted window `covered` holds: decoys never
@@ -164,6 +171,13 @@ mod tests {
         assert_eq!((c.verdict(), c.compared), (Verdict::Chance, 5), "stops at the first");
         assert_eq!(run(50.0, &v, false).unwrap().compared, 9);
         assert_eq!(run_n(50.0, &v, 19, true).unwrap().verdict(), Verdict::Pass, "1 of 19 is within the limit");
+    }
+
+    #[test]
+    fn only_close_calls_are_searched_again() {
+        assert!(close(50.0, Some(45.0)) && !close(50.0, Some(30.0)));
+        assert!(!close(50.0, Some(50.0)), "beaten already");
+        assert!(!close(50.0, None));
     }
 
     #[test]

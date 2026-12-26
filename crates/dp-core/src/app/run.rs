@@ -23,7 +23,7 @@ use super::posterior;
 use super::report::{self, Check, Clock, Code, PassesFrom, Rejected, Report, Status, alternatives, location, matched};
 use super::results::{self, ResultInput};
 use super::together::{self, First, Together};
-use super::tracing::Heard;
+use super::tracing::{Heard, PassSpec};
 use super::ui::Ui;
 use super::watch::{Stopped, Watch};
 use super::weather::{Air, describe_used, model_atmosphere};
@@ -130,14 +130,16 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let tuned = req.tuning.as_ref().is_some_and(|t| !t.is_default());
     rep.passes_from = if req.passes.is_some() { PassesFrom::Edited } else if tuned { PassesFrom::Tuned } else { PassesFrom::Engine };
     let heard = Heard::new(audio, &dcfg, req.tuning.clone().unwrap_or_default());
-    if heard.again {
+    // Curves drawn by hand were not found by the second listen, though they are measured on its picture.
+    let levelled = heard.again && req.passes.as_ref().is_none_or(|p| p.iter().any(|p| matches!(p, PassSpec::Found { .. })));
+    if levelled {
         ui.info("nothing usable was heard at first; a plane was heard after levelling out the background noise");
     }
     let events = match &req.passes {
         Some(p) => heard.events(p)?,
         None => heard.found.clone(),
     };
-    let Heard { audio, spec, again, .. } = heard;
+    let Heard { audio, spec, .. } = heard;
     rep.events_found = events.len();
     if events.is_empty() {
         return stop(rep, Code::NoPasses, &no_passes(&audio));
@@ -146,7 +148,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         Some(_) => events,
         None => select(&events, req.max_events).into_iter().map(|i| events[i].clone()).collect(),
     };
-    rep.noisy = again || noisy(&events);
+    (rep.levelled, rep.noisy) = (levelled, levelled || noisy(&events));
 
     let fo = FetchOptions { offline: req.offline, yes: req.yes, keep_raw: req.keep_raw, max_cache_gb: req.max_cache_gb };
     let reach = near.as_ref().map(|a| flights::bbox(a, TRACK_REACH_M));
@@ -225,7 +227,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         if many {
             return Err(NeedsInput("recordings can only be searched together when the start of each is known to within 3 hours.".into()).into());
         }
-        let first = First { audio: &audio, events: &events, prior: first, params: &p, shifts: &shifts, heard: rep.events_found };
+        let first = First { audio: &audio, events: &events, prior: first, params: &p, shifts: &shifts, heard: rep.events_found, noisy: rep.noisy };
         let load = Box::new(|w| load_tracks(&flights, &area, w, ui));
         Some(Together::new(req, &cache, &cfg, &area, dem.as_ref(), &first, load, &logs, &fo, ui)?)
     };
@@ -254,7 +256,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             }
         }
     };
-    let checks = if shifts.is_empty() && many { 0.0 } else { decoy::REGIONAL as f64 * if ears.is_some() { decoy::QUICK_SHARE } else { 1.0 } };
+    let checks = if shifts.is_empty() && many { 0.0 } else { decoy::REGIONAL as f64 * if sound.as_ref().is_some_and(Sound::looks_roughly) { decoy::QUICK_SHARE } else { 1.0 } };
     let mut watch: Option<Watch<'_>> = None;
     let (mut hits, mut abstained): (Vec<Hit>, bool) = (Vec::new(), false);
     // The best of every window, also of those whose ranking isn't kept.
@@ -277,6 +279,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         };
         if let Some(t) = &together {
             (rep.tracks_considered, rep.recordings) = (t.flights.get(), t.parts(&cache));
+            rep.noisy |= rep.recordings.iter().any(|p| p.role == together::Role::Backs && p.noisy);
         }
         watch.round += 1;
         rep.cells_scored += res.cells_scored;
@@ -447,8 +450,13 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
                 if !(many && tracks.is_empty()) {
                     let mut pd = hit.params.clone();
                     pd.assoc.t_start_prior = (w.lo, w.hi);
-                    let (r, _) = search(tracks, &pd, true, &mut watch)?;
-                    top = top.into_iter().chain(r.ranked.first().map(|c| c.score)).reduce(f64::max);
+                    let mut one = search(tracks, &pd, true, &mut watch)?.0.ranked.first().map(|c| c.score);
+                    // The quick search can miss a little, and only ever in the answer's favour. So a close call is searched as the answer was.
+                    if decoy::close(best.score, one) {
+                        watch.again();
+                        one = search(tracks, &pd, false, &mut watch)?.0.ranked.first().map(|c| c.score).into_iter().chain(one).reduce(f64::max);
+                    }
+                    top = top.into_iter().chain(one).reduce(f64::max);
                 }
                 watch.round += 1;
                 // Beaten once is beaten; the rest of the round can't change that.

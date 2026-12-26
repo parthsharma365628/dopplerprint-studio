@@ -115,7 +115,7 @@ const CHECKS = {
     await p.waitForSelector("#phone-help[open]"); assert.match(await p.textContent("#phone-help"), /same Wi-Fi/);
     await p.selectOption("#phone-ip", "10.2.0.2"); await p.waitForSelector("text=looks like the address of a VPN"); assert.deepEqual(asked, [true, "10.2.0.2"]);
     const until = async (words) => { for (let i = 0; i < 40; i++) { await p.clock.runFor(1500); await sleep(30); if (words.test(await p.textContent("#phone-step"))) return; } assert.fail(await p.textContent("#phone-step")); };
-    step = "reached"; await until(/visit this website/); step = "open"; await until(/Your phone is connected/);
+    await p.click("#phone-help summary"); step = "reached"; await until(/Something on the network.*If that was your phone.*visit this website/); assert.ok(await p.locator("#phone-help[open]").count(), "it may not have been the phone, so the help stays"); step = "open"; await until(/Your phone is connected/);
     assert.deepEqual(p.problems, []); await p.close();
     const w = await open(b, base, { "GET /api/info": { version: "test", max_upload_bytes: 1e9, phone: { on: false } }, "GET /api/phone": { step: "waiting" }, "POST /api/phone": { url: "https://192.168.1.5:8747/open/abc", code: ["1"], ip: "192.168.1.5", addresses } }, { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" });
     await go(w, base, "new"); await w.click("#phone summary"); assert.match(await w.textContent("#phone"), /Windows asks.*Press Allow/); await w.click("#phone-on");
@@ -133,10 +133,10 @@ const CHECKS = {
     assert.deepEqual([sent.also, sent.near, sent.engine], [[{ id: other.id, name: other.file_name }], mine.form.near, null]); assert.deepEqual(p.problems, []); await p.close();
     // The result: who counted, who didn't, and nothing that looks like an answer without one.
     const part = (role, extra = {}) => ({ audio: "/secret/audio.wav", role, duration_s: 60, passes: 1, start: { lo: 0, hi: 0, nominal: 1788873325, source: "" }, gain: 20, decoy: null, clock: null, aircraft: [], ...extra });
-    d.result.recordings = [part("backs", { clock: { start_utc: "2026-09-08 13:15:25 UTC" }, aircraft: d.result.aircraft }), part("backs"), part("left_out")];
+    d.result.recordings = [part("backs", { clock: { start_utc: "2026-09-08 13:15:25 UTC" }, aircraft: d.result.aircraft }), part("backs"), part("left_out", { why: "alone" })];
     const joined = { ...mine, form: { ...mine.form, also: [{ id: other.id, name: other.file_name }, { id: far.id, name: "far.wav" }] } };
     p = await open(b, base, { ...api, [`GET /api/jobs/${ID}`]: joined }); await go(p, base, `job-${ID}`);
-    const text = await p.textContent("#together"); assert.match(text, /2 of 3 recordings fit one spot/); assert.match(text, /bench <b>\.wav/); assert.match(text, /08\/09\/26/); assert.doesNotMatch(text, /secret/); assert.match(text, /far\.wav.*Left out/s);
+    const text = await p.textContent("#together"); assert.match(text, /2 of 3 recordings fit one spot/); assert.match(text, /bench <b>\.wav/); assert.match(text, /08\/09\/26/); assert.doesNotMatch(text, /secret/); assert.match(text, /far\.wav.*can't overrule the first.*Left out/s);
     assert.equal(await p.locator("#together .tag.found").count(), 2);
     await go(p, base, `again-${ID}`); await p.waitForSelector("#also-row:not([hidden])"); assert.match(await p.textContent("#also-names"), /bench <b>\.wav, far\.wav/); await p.close();
     d.result.status = "inconclusive"; d.result.rejected = { ...d.result.location }; d.result.location = null; d.result.reasons = [{ code: "not_with_others", message: "It doesn't fit." }];
@@ -380,9 +380,11 @@ const CHECKS = {
       await go(p, base, `job-${ID}`); await p.waitForSelector("h1"); const t = await p.$("#clock-check") && await p.textContent("#clock-check"); assert.deepEqual(p.problems, []);
       if (process.env.SHOTS && t) { await p.locator("#clock-check").scrollIntoViewIfNeeded(); await p.screenshot({ path: `${process.env.SHOTS}/clock-${check.pinned}-${off}.png` }); } await p.close(); return t;
     };
-    assert.match(await said(4, check), /started 4 seconds later than.*can't confirm the start time: anything from 52 seconds earlier to 41 seconds later.*30 seconds off, the true spot is about 1\.\d (km|mi) from here/);
+    assert.match(await said(4, check), /started 4 seconds later than.*can't confirm the start time: other starts fit about as well, the earliest 52 seconds earlier and the latest 41 seconds later.*30 seconds off, the true spot is about 1\.\d (km|mi) from here/);
     assert.match(await said(4, { ...check, pinned: true, moves_m: null }), /No other start within 2 minutes fits/);
     assert.match(await said(-74, { ...check, corrected: true, pinned: true, moves_m: null }), /probably wrong.*no start within 10 seconds of the time given.*started 74 seconds earlier/);
+    assert.match(await said(9, { ...check, better_s: 18, moves_m: null }), /may be wrong.*fits better if the recording started 18 seconds later than the time given.*just outside the 10 seconds allowed/);
+    assert.match(await said(4, { ...check, moves_m: null }), /rests on the time\. How far the spot would move with another start couldn't be told/);
     assert.equal(await said(-74, undefined), null);
   },
 

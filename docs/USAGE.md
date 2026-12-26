@@ -29,6 +29,8 @@ expects to need more than 5 minutes. In the browser app it can be stopped.
 
 - If only a start outside what you gave fits, that one is used, the chance check becomes as wide, and the result says that the clock was
   probably wrong (`clock_check.corrected`).
+- If the best fit is only just outside what you gave, too near to tell from a slip, the answer stays within it and the result says how far off the
+  better start is (`clock_check.better_s`).
 - If other starts fit as well, the answer stays and the result says how far the spot is out if the clock was 30 s off. This is the usual
   case: one plane flying straight past fits any start, with the spot moved along its path. **A start said to be good to 10 s that
   isn't often gives a wrong place**: 18 of 40 phone clips with a clock 15 to 80 s off, 16 of them marked low confidence. When unsure, leave the 2 minutes.
@@ -107,7 +109,8 @@ with the standard engine's. Both share the passes heard, the flight data and the
 <a id="also"></a>**Several recordings from one spot.** `--also "FILE@START"` adds another recording made at exactly the same spot, on any day, and
 may be repeated (up to 8 recordings in all). Leave out `@START` when the file knows its own start time. Each is matched with the
 flights of its own time, and one spot has to fit them all. A plane on another path can rule out the mirror spot, and faint matches
-add up. A recording that fits no better than it fits flights from other times is left out, and `recordings` in the JSON says so.
+add up. A recording that fits no better than it fits flights from other times is left out, and `recordings` in the JSON says so, with the
+reason (`why`): `chance`, `weak` (no clear match), `unchecked` (too few flights at other times) or `alone` (one recording can't overrule the first).
 It needs `--near` or `--claim`, the standard engine and a known date, and can take a few times as long as searching each one alone.
 How it was measured: [research note](research/recordings_together_2026-12-26.md).
 

@@ -192,7 +192,7 @@ export class TraceView extends EventTarget {
     this.panel.replaceChildren(...[
       h("p", { className: "file" }, this.title), h("h1", {}, "How the curves were found"),
       h("p", {}, "The location comes from the shape of these curves. Step through how they were found, and fix any that are wrong."),
-      this.trace?.levelled && h("p", { className: "note" }, "Nothing usable was heard at first. These curves were found by listening again with wind, traffic and voices levelled out, so check them with extra care."),
+      this.trace?.levelled && h("p", { className: "note" }, "Nothing usable was heard at first. These curves were found by listening again with wind, traffic and voices levelled out, so check them with extra care.", this.trace.faintest > this.settings.min_snr ? ` This second listen only takes curves that stand out by ${this.trace.faintest}, whatever “Faintest line to keep” says.` : ""),
       this.steps, h("p", {}, this.playSteps),
       h("section", {}, h("h2", {}, "Curves for the search"), this.listBox),
       this.ask && h("section", {},

@@ -151,13 +151,16 @@ export function clockSection(c, off) {
   if (!c) return best && h("section", {}, h("h2", {}, "Clock"), h("p", {}, best));
   if (c.corrected) return h("section", { id: "clock-check", className: "note" }, h("h2", {}, "The clock was probably wrong"),
     h("p", {}, `The sound fits no start within ${secondsText(c.given_tolerance_s)} of the time given. It does fit if the recording started ${than(off)}, so this answer is for that start.`));
+  if (c.better_s != null) return h("section", { id: "clock-check", className: "note" }, h("h2", {}, "The clock may be wrong"),
+    h("p", {}, `The sound fits better if the recording started ${than(c.better_s)} than the time given. That is just outside the ${secondsText(c.given_tolerance_s)} allowed, so this answer is only the best within them. Allow more give or take and search again.`));
   return h("section", { id: "clock-check" }, h("h2", {}, "Clock"), h("p", {}, best, c.pinned
     ? `No other start within ${secondsText(c.searched_s)} fits, so the sound itself backs the start time.`
-    : `The sound can't confirm the start time: anything from ${than(c.earliest_s)} to ${than(c.latest_s)} fits about as well.`),
-    !c.pinned && c.moves_m != null && h("p", {}, `So this answer rests on the time. If the clock was 30 seconds off, the true spot is about ${metresText(c.moves_m)} from here.`));
+    : `The sound can't confirm the start time: other starts fit about as well, the earliest ${than(c.earliest_s)} and the latest ${than(c.latest_s)}.`),
+    !c.pinned && c.moves_m != null && h("p", {}, `So this answer rests on the time. If the clock was 30 seconds off, the true spot is about ${metresText(c.moves_m)} from here.`),
+    !c.pinned && c.moves_m == null && h("p", {}, "So this answer rests on the time. How far the spot would move with another start couldn't be told."));
 }
 
-export const noise = (r) => r?.noisy && h("p", { className: "note", id: "noisy" }, h("strong", {}, "This recording is noisy."), ` The plane was heard, but ${NOISY[0].toLowerCase()}${NOISY.slice(1)}`);
+export const noise = (r) => r?.noisy && h("p", { className: "note", id: "noisy" }, h("strong", {}, "This recording is noisy."), ` The plane was heard${r.levelled ? " only after levelling out the background" : ""}, but ${NOISY[0].toLowerCase()}${NOISY.slice(1)}`);
 
 /** `chosen` is a possible match on show, `{rank, report}`, when the search has any. */
 export function resultPanel(cur, on, chosen) {

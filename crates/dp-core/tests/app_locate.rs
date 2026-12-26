@@ -567,6 +567,7 @@ fn recordings_of_one_spot_are_searched_as_one() {
     assert!(err < 100.0, "error {err:.0} m");
     let [a, b] = rep.recordings.as_slice() else { panic!("{:?}", rep.recordings) };
     assert!(a.role == Role::Backs && b.role == Role::Backs && a.gain > 5.0 && b.gain > 5.0, "{a:?} {b:?}");
+    assert!(a.why.is_none() && b.why.is_none() && !a.audio.contains(std::path::MAIN_SEPARATOR), "a name without its folders: {a:?}");
     assert!((b.clock.as_ref().unwrap().start_unix - other.start).abs() < 3.0, "each keeps a clock of its own: {:?}", b.clock);
 
     // A quarter of an hour off, nothing near flew like that: it is left out and the first one stands alone.
@@ -577,4 +578,22 @@ fn recordings_of_one_spot_are_searched_as_one() {
         assert!(distance_m(l.lat, l.lon, fx.obs.0, fx.obs.1) < 400.0);
     }
     assert!(run(other.start, None).message.unwrap().contains("add --near"));
+
+    // BUG-20261226-20: a copy under another name would count the same evidence twice.
+    let copy = fx.tmp.path().join("copy.wav");
+    std::fs::copy(&fx.audio, &copy).unwrap();
+    let req = LocateRequest {
+        audio: fx.audio.clone(),
+        start: Some(local_edt(fx.start)),
+        near: Some(fx.near()),
+        also: vec![Also { audio: copy, start: Some(local_edt(fx.start)), ..Also::default() }],
+        cache: Some(fx.cache.clone()),
+        config: Some(fx.config.clone()),
+        out: Some(fx.tmp.path().join("twice")),
+        offline: true,
+        ..LocateRequest::default()
+    };
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    assert_eq!(rep.status, Status::NeedsInput);
+    assert!(rep.message.unwrap().contains("the same sound"));
 }
