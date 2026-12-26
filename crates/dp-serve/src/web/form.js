@@ -11,6 +11,7 @@ import { sendLog } from "./api.js";
 import { coming } from "./coming.js";
 import { Scope, ANY_TIME } from "./scope.js";
 import { Look } from "./look.js";
+import { isVideo, soundOnly } from "./video.js";
 
 const size = (b) => (b >= 999.95e6 ? `${(b / 1e9).toFixed(1)} GB` : b > 999e3 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} kB`);
 
@@ -36,8 +37,8 @@ export class LocateForm extends EventTarget {
       h("p", {}, "You need a clip with a propeller plane or helicopter passing by, and a rough idea of when and where it was made. Coverage is the 48 connected US states for now."),
       h("p", { id: "to-several" }, h("a", { href: "#several" }, "Have several recordings? Search them one after another")),
       h("fieldset", { id: "f-file" }, h("legend", {}, "Your recording"),
-        h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A")),
-        h("input", { id: "file", type: "file", multiple: true, className: "sr", accept: "audio/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.mp4,.mov,.webm,.caf,.aif,.aiff", onchange: (e) => { const f = [...e.target.files]; if (f.length > 1) { e.target.value = ""; this.dispatchEvent(new CustomEvent("several", { detail: f })); } else this.choose(f[0]); } }),
+        h("label", { className: "drop", htmlFor: "file" }, h("strong", { id: "file-name" }, "Drop a file here, or choose one"), h("span", { id: "file-note" }, "WAV, MP3, FLAC, OGG or M4A, or a video from a phone")),
+        h("input", { id: "file", type: "file", multiple: true, className: "sr", accept: "audio/*,video/*,.wav,.mp3,.flac,.ogg,.oga,.opus,.m4a,.aac,.mp4,.mov,.m4v,.3gp,.webm,.mkv,.caf,.aif,.aiff", onchange: (e) => { const f = [...e.target.files]; if (f.length > 1) { e.target.value = ""; this.dispatchEvent(new CustomEvent("several", { detail: f })); } else this.choose(f[0]); } }),
         this.look.heard,
         recorder((r) => this.recorded(r)), this.phone.el,
         // Looking goes on while another page is open, when the form isn't in the document.
@@ -150,8 +151,19 @@ export class LocateForm extends EventTarget {
   }
 
   choose(f) {
-    this.error("");
+    this.error(""); this.taking = null;
     if (!f) return;
+    if (isVideo(f) && !f.sound) {
+      // Until its sound is out, the last recording must not be searched under this one's name.
+      this.file = null; this.reuse = null; this.look.clear(); this.show(f.name, "Taking the sound out of the video…"); const mine = this.taking = {};
+      const take = (s) => {
+        if (this.taking !== mine) return;
+        if (!this.el.isConnected) { addEventListener("hashchange", () => setTimeout(() => take(s)), { once: true }); return; } // another page is open
+        s.sound = true; this.choose(s); if (this.file === s && s !== f) this.show(s.name, `${size(s.size)} of sound from a video of ${size(f.size)}. The picture isn't sent or kept`);
+      };
+      soundOnly(f).then(take);
+      return;
+    }
     if (f.size > this.maxUpload) { this.error(`That file is ${size(f.size)} and the limit is ${size(this.maxUpload)}. A file this big can't be cut here. Cut out the part with aircraft in an audio editor, then choose that.`); return; }
     this.scope.tight = false; // that was about another recording
     this.file = f; this.making(true); this.keep(null); this.offer(false); this.whole = false; $("spot-row").hidden = true; $("spot-on").checked = false; this.spot = null; this.show(f.name, size(f.size));
@@ -209,8 +221,8 @@ export class LocateForm extends EventTarget {
 
   /** Back to an empty file box once its recording has been handed over. The form must be on the page. */
   forget() {
-    this.look.clear(); this.company([]); this.reuse = null; this.making(true); this.logs = []; this.badLog = ""; this.listLogs(); this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
-    $("file-name").textContent = "Drop a file here, or choose one"; $("file-note").textContent = "WAV, MP3, FLAC, OGG or M4A";
+    this.taking = null; this.look.clear(); this.company([]); this.reuse = null; this.making(true); this.logs = []; this.badLog = ""; this.listLogs(); this.offer(false); this.keep(null); $("file").value = ""; $("saved-time").hidden = true;
+    $("file-name").textContent = "Drop a file here, or choose one"; $("file-note").textContent = "WAV, MP3, FLAC, OGG or M4A, or a video from a phone";
   }
 
   /** Recording is offered for a new search only. A recording being made, or a look out for planes, stays in sight. */
@@ -229,7 +241,7 @@ export class LocateForm extends EventTarget {
 
   fill(job) {
     const f = job.form;
-    this.look.clear(); this.company(f.also || []); this.file = null; this.reuse = job.id; this.making(false); this.offer(false); $("saved-time").hidden = true;
+    this.taking = null; this.look.clear(); this.company(f.also || []); this.file = null; this.reuse = job.id; this.making(false); this.offer(false); $("saved-time").hidden = true;
     this.show(job.file_name, "Already uploaded");
     this.keep(f.settings || f.passes ? { settings: f.settings, passes: f.passes } : null);
     $("start").value = ""; $("tz").value = this.zone;

@@ -130,7 +130,7 @@ fn decode_bytes(name: &str, bytes: &[u8]) -> anyhow::Result<(Audio, AudioInfo)> 
 /// Four seconds of 250 Hz, however they are packed.
 #[test]
 fn every_kind_of_recording_keeps_its_length_and_pitch() {
-    for name in ["tone250.aac", "tone250.webm", "tone250-opus.mp4", "tone250-alac.m4a", "tone250-pieces.m4a"] {
+    for name in ["tone250.aac", "tone250.webm", "tone250-opus.mp4", "tone250-alac.m4a", "tone250-pieces.m4a", "tone250-video.mov"] {
         let (a, _) = decode_bytes(name, &fixture(name)).unwrap();
         assert!((a.duration_s() - 4.0).abs() < 0.1, "{name}: {} s", a.duration_s());
         let spec = log_power_spectrogram(&a, &SpecParams { win_s: 0.5, hop_s: 0.125, ..Default::default() });

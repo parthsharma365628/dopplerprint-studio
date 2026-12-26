@@ -12,6 +12,8 @@ const INK = "#12263f", MAGENTA = "#b0124f", GREY = "#55637a", FONT = "Barlow, sy
 export function lines(c) {
   const { result: r, job, title } = c, at = answer(r), second = at && r.posterior?.modes?.[1], all = r.posterior?.area_km2, claim = r.claim && claimFit(r);
   const reason = (r.reasons?.length ? r.reasons : [{ message: r.message }]).find((x) => x.message);
+  // The engine may name the place that was searched, which says too much without an answer.
+  const unnamed = (text) => (r.area?.label ? text.replaceAll(r.area.label, "the place searched") : text);
   const planes = (r.aircraft || []).filter((a) => a.icao24).map((a) => [a.registration || a.icao24.toUpperCase(), a.type_code && `(${a.type_code})`].filter(Boolean).join(" "));
   return [
     !job && ["small", "This is a sample that comes with DopplerPin, not someone's recording."],
@@ -23,7 +25,7 @@ export function lines(c) {
       ["text", all != null ? `The outlined region covers ${areaText(all)}. It should hold the true spot 9 times in 10.` : "This search gives no region, so it can't say how far off the spot may be."],
       r.clock?.start_utc && ["text", `Recording started ${dayFirst(r.clock.start_utc)}`],
       planes.length > 0 && ["text", `Heard: ${planes.slice(0, 4).join(", ")}${planes.length > 4 ? ` and ${planes.length - 4} more` : ""}`],
-    ] : [reason && ["text", sentence(reason.message)], ["text", "The evidence isn't strong enough, so no location is given. This says nothing for or against any place."]]),
+    ] : [reason && ["text", sentence(unnamed(reason.message))], ["text", "The evidence isn't strong enough, so no location is given. This says nothing for or against any place."]]),
     // The claimed place itself isn't named: on a card that can't tell, it would look like an answer.
     claim && ["strong", `${CLAIM[claim]}.`],
     r.noisy && ["text", `This recording is noisy. ${NOISY}`],
@@ -75,17 +77,18 @@ export async function draw(c, { spec, pic, credit }) {
 
 /** Shows the card before it is saved, and says what it gives away. */
 export function offerCard(c, { spec, map, credit }) {
-  const found = !!answer(c.result), stem = c.title.replace(/\.[^.]+$/, "") || "recording"; let url = null, shut = false;
+  const found = !!answer(c.result), stem = c.title.replace(/\.[^.]+$/, "") || "recording"; const left = new AbortController(); let url = null;
   const say = h("p", { role: "status" }, "Making the picture…"), shown = h("img", { id: "card-shown", alt: "The result as a picture", hidden: true });
   const keep = h("button", { type: "button", id: "card-save", className: "primary", onclick: () => { h("a", { href: url, download: `${stem}-result.png` }).click(); toast("Picture saved"); } }, "Save it"); keep.disabled = true;
-  const d = h("dialog", { id: "card-offer", onclose: () => { shut = true; d.remove(); if (url) setTimeout(() => URL.revokeObjectURL(url), 60000); } }, h("h2", {}, "Save a picture of the result"),
+  const d = h("dialog", { id: "card-offer", onclose: () => { left.abort(); d.remove(); if (url) setTimeout(() => URL.revokeObjectURL(url), 60000); } }, h("h2", {}, "Save a picture of the result"),
     c.job && h("p", { className: "note" }, found ? "Before you share it: it shows exactly where and when this was recorded, to anyone who gets it. If that is your home, think twice." : "Before you share it: it gives no location, and leaves out the time and area that were searched. It does show the file's name."),
     shown, say, h("p", { className: "row" }, keep, h("button", { type: "button", onclick: () => d.close() }, "Close")));
   document.body.append(d); d.showModal();
   (async () => {
-    const pic = map ? await map(MAP, pins(c.result)) : null, sheet = await draw(c, { spec: await spec, pic, credit });
+    const pic = map ? await map(MAP, pins(c.result), left.signal) : null; if (left.signal.aborted) return;
+    const sheet = await draw(c, { spec: await spec, pic, credit });
     const blob = await new Promise((done) => sheet.toBlob(done, "image/png")); if (!blob) throw new Error("the browser couldn't make it");
-    if (shut) return;
+    if (left.signal.aborted) return;
     url = URL.createObjectURL(blob); shown.src = url; shown.hidden = false;
     say.textContent = "It was made on this computer and hasn't been sent anywhere."; keep.disabled = false; keep.focus();
   })().catch((e) => { console.warn("card:", e); say.textContent = `The picture couldn't be made: ${e.message}`; });

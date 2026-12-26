@@ -231,7 +231,7 @@ fn refused(ctx: &Ctx, e: UploadError) -> Resp {
         UploadError::TooLarge => too_large(ctx),
         UploadError::Empty => error(400, "The upload was empty."),
         UploadError::NotAudio => {
-            error(415, "That doesn't look like an audio file. Try WAV, MP3, FLAC, OGG or M4A (from a phone's voice recorder).")
+            error(415, "That doesn't look like an audio file. Try WAV, MP3, FLAC, OGG or M4A (from a phone's voice recorder), or a phone video (MP4 or MOV).")
         }
         UploadError::CutOff => error(400, "The upload was cut off. Send the recording again."),
         UploadError::DiskFull => error(507, DISK_FULL),

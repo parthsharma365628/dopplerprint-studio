@@ -223,7 +223,7 @@ export function resultPanel(cur, on, chosen) {
     out.push(h("section", {}, h("h2", {}, "Save or share"), paper && [about, h("p", { className: "row" }, paper, pic)], h("p", { className: "links" },
       dl("json", "json", "Full result (JSON)"), dl("geojson", "geojson", "Map layers (GeoJSON)"), dl("gpkg", "gpkg", "QGIS (GeoPackage)"),
       at && h("button", { type: "button", className: "plain", onclick: () => save(`${stem}.kml`, kml(job.file_name, r), "application/vnd.google-earth.kml+xml") }, "Google Earth (KML)"),
-      f.html && link(f.html, "Interactive map page"), h("a", { href: job.audio_url, download: job.file_name }, "Original recording"))),
+      f.html && link(f.html, "Interactive map page"), h("a", { href: job.audio_url, download: job.file_name }, /\.(mp4|mov|m4v|3gp|3g2)$/i.test(job.file_name) ? "The video's sound" : "Original recording"))),
     h("p", { className: "row" }, h("button", { type: "button", className: at ? "" : "primary", onclick: on.again }, "Change details and run again"), h("button", { type: "button", className: "danger", onclick: on.remove }, "Delete")));
   }
   return out;

@@ -113,8 +113,8 @@ export class Look {
     this.shown = state;
     const { wall, ms, length } = this.meta, day = wall && wallIso(ms), said = wall ? `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(2, 4)}, ${day.slice(11)}` : `${stamp(ms)}:${pad(new Date(ms).getSeconds())} your time`;
     const press = (id, text, which) => h("button", { type: "button", id, onclick: () => this.fill(which) }, text);
-    if (!kept) { this.time.replaceChildren(h("p", {}, `The audio's metadata says ${said}. `, press("use-file-time", "Use that time"))); return; }
-    this.time.replaceChildren(h("p", {}, h("strong", {}, "Filled in from the audio's metadata."), " You can change it.", wall ? " The metadata has no time zone, so check the one below." : ""),
+    if (!kept) { this.time.replaceChildren(h("p", {}, `The file's metadata says ${said}. `, press("use-file-time", "Use that time"))); return; }
+    this.time.replaceChildren(h("p", {}, h("strong", {}, "Filled in from the file's metadata."), " You can change it.", wall ? " The metadata has no time zone, so check the one below." : ""),
       this.put.which ? "" : h("p", {}, `It says ${said}. That can be when the recording started or when it stopped, ${length ? "so the middle is filled in and “Give or take” covers both." : "and the length of this file isn't known. If it stopped then, set the start earlier by its length."} A file that was edited or converted may carry the time of that instead.`),
       this.put.which && this.meta.is_start ? "" : h("p", { className: "row" }, press("file-start", "It started then", "start"), length ? press("file-end", "It stopped then", "end") : ""));
   }

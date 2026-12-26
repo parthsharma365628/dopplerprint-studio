@@ -62,7 +62,7 @@ fn read_box(f: &mut File, end: u64) -> Option<([u8; 4], u64, u64)> {
 }
 
 /// Child boxes of `[start, end)` as (type, body start, end).
-pub(super) fn children(f: &mut File, start: u64, end: u64) -> Vec<([u8; 4], u64, u64)> {
+pub(crate) fn children(f: &mut File, start: u64, end: u64) -> Vec<([u8; 4], u64, u64)> {
     let mut out = Vec::new();
     let mut at = start;
     while f.seek(SeekFrom::Start(at)).is_ok() {
