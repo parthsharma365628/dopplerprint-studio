@@ -149,6 +149,7 @@ pub fn run_case(cfg: &Config, c: &case::Posed) -> CaseResult {
     let catalog = MemCatalog::new(c.tracks.clone());
     let inp = SearchInput {
         scorer: &scorer,
+        rough: None,
         events: &c.events,
         catalog: &catalog,
         region,

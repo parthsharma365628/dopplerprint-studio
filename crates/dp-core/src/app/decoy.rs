@@ -19,6 +19,8 @@ pub const REGIONAL: usize = 9;
 pub const REGIONAL_SHIFTS: usize = 19;
 /// Decoys of a nationwide answer: each costs minutes, and it must also clear `AMBIGUITY_MARGIN`.
 pub const NATIONWIDE: usize = 2;
+/// Time of a quick search (`search::Ears::locate`), as the check makes with the standard engine, as a share of a full one.
+pub const QUICK_SHARE: f64 = 0.25;
 /// A regional answer is reported only if chance does as well at most this often.
 pub const MAX_P_CHANCE: f64 = 0.10;
 /// Quieter skies give chance fewer flights to match: a decoy with under this share of the real search's

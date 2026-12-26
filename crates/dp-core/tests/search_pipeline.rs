@@ -4,7 +4,7 @@ use dp_core::audio::LogSpectrogram;
 use dp_core::geo::{Geodetic, Vec3, albers, east_north, geodetic_to_ecef, up_vector};
 use dp_core::physics::{Atmosphere, cpa, cv::StraightLine, doppler_factors};
 use dp_core::search::score::{ScoreParams, ScoringPlane};
-use dp_core::search::pipeline::score_cell;
+use dp_core::search::pipeline::{Rough, score_cell};
 use dp_core::search::{Catalog, EventSpec, MemCatalog, Region, Scorer, SearchInput, SearchParams, search};
 use dp_core::track::Track;
 
@@ -70,7 +70,7 @@ fn hypothesis_cap_is_flagged() {
     let catalog = MemCatalog::new(vec![a1, a2]);
     let scorer = Scorer::new(&plane, Default::default()).unwrap();
     let region = Region { lat_deg: LAT, lon_deg: LON, radius_m: 100.0 };
-    let inp = SearchInput { scorer: &scorer, events: &events, catalog: &catalog, region, duration_s: 1200.0, dem: None };
+    let inp = SearchInput { scorer: &scorer, rough: None, events: &events, catalog: &catalog, region, duration_s: 1200.0, dem: None };
     let cell = albers::Cell::of(albers::forward(LAT, LON), 25);
     let capped = |max| {
         let mut p = SearchParams { flat_h_ell_m: H - 1.5, ..Default::default() };
@@ -79,6 +79,32 @@ fn hypothesis_cap_is_flagged() {
     };
     assert!(capped(1), "one full hypothesis fills a cap of 1");
     assert!(!capped(64));
+}
+
+#[test]
+fn a_rough_look_first_finds_the_same_spot() {
+    let obs = geodetic_to_ecef(Geodetic { lat_deg: LAT, lon_deg: LON, h_ell_m: H });
+    let (e, n) = east_north(LAT, LON);
+    let u = up_vector(LAT, LON);
+    let a1 = line(obs, n, u * 700.0 + e * 700.0, 62.0, 1.7e9 + 600.0, "ac1");
+    let other = line(obs, n, u * 1000.0 + e * 2500.0, 64.0, 1.7e9 + 604.0, "other");
+    let plane = ScoringPlane::new(&paint(&[(&a1, 92.0)], obs, 4 * 200), &ScoreParams::default());
+    let joined = plane.rough(4);
+    let (scorer, rough) = (Scorer::cpu(&plane), Scorer::cpu(&joined));
+    let events = [spec_for(&a1, obs, 92.0)];
+    let catalog = MemCatalog::new(vec![a1, other]);
+    let region = Region { lat_deg: LAT + 0.004, lon_deg: LON - 0.004, radius_m: 1_500.0 };
+    let run = |rough, keep_top| {
+        let p = SearchParams { flat_h_ell_m: H - 1.5, keep_top, min_step_m: 50, ..Default::default() };
+        search(&SearchInput { scorer: &scorer, rough, events: &events, catalog: &catalog, region, duration_s: 200.0, dem: None }, &p)
+    };
+    let full = run(None, 40);
+    let first = |r: &dp_core::search::SearchResult| (r.ranked[0].cell, r.ranked[0].score, r.ranked[0].track_ids.clone());
+    let careful = run(Some(Rough { scorer: &rough, best_only: false }), 40);
+    assert_eq!((first(&careful), careful.ranked.len(), careful.cells_scored), (first(&full), full.ranked.len(), full.cells_scored));
+    let quick = run(Some(Rough { scorer: &rough, best_only: true }), 10);
+    assert_eq!(first(&quick), first(&full));
+    assert!(quick.ranked.len() < full.ranked.len());
 }
 
 #[test]
@@ -104,6 +130,7 @@ fn two_event_search_recovers_observer() {
     eprintln!("scoring on {}", scorer.device());
     let inp = SearchInput {
         scorer: &scorer,
+        rough: None,
         events: &events,
         catalog: &catalog,
         region: Region { lat_deg: LAT + 0.006, lon_deg: LON - 0.008, radius_m: 2_500.0 },

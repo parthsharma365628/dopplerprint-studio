@@ -1,9 +1,10 @@
 //! One-call search for a recording: whitened scoring plane + in-memory catalogue + coarse-to-fine search.
 
 use super::hypothesis::EventSpec;
-use super::pipeline::{Region, SearchInput, SearchParams, SearchResult, search_watched};
-use super::score::ScoringPlane;
-use super::{MemCatalog, Scorer};
+use super::pipeline::{Rough, Region, SearchInput, SearchParams, SearchResult, search_watched};
+use super::score::{ScoreMode, ScoringPlane};
+use super::silence::SilenceParams;
+use super::{Backend, MemCatalog, Scorer};
 use crate::audio::{Audio, SpecParams};
 use crate::dem::Dem;
 use crate::events::Event;
@@ -87,11 +88,70 @@ pub fn locate_watched(
     p: &SearchParams,
     seen: &mut dyn FnMut(usize, usize) -> bool,
 ) -> anyhow::Result<Option<SearchResult>> {
-    let plane = ScoringPlane::build(audio, spec, &p.score);
-    let scorer = Scorer::new(&plane, p.backend)?;
-    let catalog = MemCatalog::new(tracks);
-    let inp = SearchInput { scorer: &scorer, events, catalog: &catalog, region, duration_s: audio.duration_s(), dem };
-    let mut p = p.clone();
-    p.assoc.silence.measure_recording(audio, spec);
-    Ok(search_watched(&inp, &p, seen))
+    let sound = Sound::new(audio, spec, p);
+    Ears::new(&sound, p.backend)?.locate(events, tracks, region, dem, p, false, seen)
+}
+
+/// Rows of the scoring plane joined into one for a quick search (`ScoringPlane::rough`).
+const QUICK_ROWS: usize = 4;
+/// `SearchParams::keep_top` of a quick search.
+const QUICK_KEEP: usize = 50;
+
+/// What every search of one recording needs from its audio, worked out once.
+pub struct Sound {
+    plane: ScoringPlane,
+    /// `None` where scores can't be joined over time.
+    rough: Option<ScoringPlane>,
+    silence: SilenceParams,
+    duration_s: f64,
+}
+
+impl Sound {
+    /// Good for every search with the same `score` and `assoc.silence` in its parameters.
+    pub fn new(audio: &Audio, spec: &SpecParams, p: &SearchParams) -> Self {
+        let plane = ScoringPlane::build(audio, spec, &p.score);
+        let rough = (plane.mode == ScoreMode::Zsum).then(|| plane.rough(QUICK_ROWS));
+        let mut silence = p.assoc.silence.clone();
+        silence.measure_recording(audio, spec);
+        Sound { plane, rough, silence, duration_s: audio.duration_s() }
+    }
+}
+
+/// A `Sound` ready to be searched, on the GPU if one is used.
+pub struct Ears<'a> {
+    sound: &'a Sound,
+    scorer: Scorer<'a>,
+    rough: Option<Scorer<'a>>,
+}
+
+impl<'a> Ears<'a> {
+    /// Fails only when `backend` is `Cuda` and no usable GPU is present.
+    pub fn new(sound: &'a Sound, backend: Backend) -> anyhow::Result<Self> {
+        let rough = sound.rough.as_ref().map(|r| Scorer::new(r, backend)).transpose()?;
+        Ok(Ears { sound, scorer: Scorer::new(&sound.plane, backend)?, rough })
+    }
+
+    /// See `locate_watched`. A `quick` search looks for the best score only, for the chance check: it looks roughly first
+    /// and refines fewer cells, so its other candidates say nothing about the rest of the area.
+    #[allow(clippy::too_many_arguments)]
+    pub fn locate(
+        &self,
+        events: &[EventSpec],
+        tracks: Vec<Track>,
+        region: Region,
+        dem: Option<&Dem>,
+        p: &SearchParams,
+        quick: bool,
+        seen: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> anyhow::Result<Option<SearchResult>> {
+        let catalog = MemCatalog::new(tracks);
+        let rough = self.rough.as_ref().map(|scorer| Rough { scorer, best_only: quick });
+        let inp = SearchInput { scorer: &self.scorer, rough, events, catalog: &catalog, region, duration_s: self.sound.duration_s, dem };
+        let mut p = p.clone();
+        p.assoc.silence = self.sound.silence.clone();
+        if quick && rough.is_some() {
+            p.keep_top = p.keep_top.min(QUICK_KEEP);
+        }
+        Ok(search_watched(&inp, &p, seen))
+    }
 }

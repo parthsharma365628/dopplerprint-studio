@@ -38,7 +38,7 @@ use crate::events::{DiscoverConfig, Event, noisy, select};
 use crate::search::global::AMBIGUITY_MARGIN;
 use crate::search::hypothesis::UNEXPLAINED_ID;
 use crate::search::pipeline::Candidate;
-use crate::search::{self, EventSpec, Region, SearchParams, SearchResult};
+use crate::search::{self, Ears, EventSpec, Region, SearchParams, SearchResult, Sound};
 use crate::track::Track;
 
 /// ADS-B loaded beyond the start prior and the recording, so passes at the edges have whole tracks.
@@ -241,8 +241,11 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             if many { format!(", in {} searches from {} to {}", plan.windows.len(), fmt_utc(from), fmt_utc(to)) } else { String::new() }
         ));
     };
-    let search = |tracks: &[Track], p: &SearchParams, watch: &mut Watch<'_>| match req.engine {
-        Engine::Standard => search_dropping_weakest(&audio, events.clone(), tracks, &area, dem.as_ref(), &cfg, p, watch),
+    // Together prepares every recording itself, and the geodoppler engine hears in its own way.
+    let sound = (together.is_none() && req.engine == Engine::Standard).then(|| Sound::new(&audio, &cfg.spec, &cfg.search));
+    let ears = sound.as_ref().map(|s| Ears::new(s, cfg.search.backend)).transpose()?;
+    let search = |tracks: &[Track], p: &SearchParams, quick: bool, watch: &mut Watch<'_>| match req.engine {
+        Engine::Standard => search_dropping_weakest(ears.as_ref().expect("prepared above"), events.clone(), tracks, &area, dem.as_ref(), p, quick, watch),
         Engine::Geodoppler => {
             let mut seen = |done, of| watch.seen(done, of);
             match search::geodoppler::locate(&audio, &events, tracks.to_vec(), search_region(&area), dem.as_ref(), p, &mut seen) {
@@ -251,7 +254,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
             }
         }
     };
-    let checks = if shifts.is_empty() && many { 0 } else { decoy::REGIONAL };
+    let checks = if shifts.is_empty() && many { 0.0 } else { decoy::REGIONAL as f64 * if ears.is_some() { decoy::QUICK_SHARE } else { 1.0 } };
     let mut watch: Option<Watch<'_>> = None;
     let (mut hits, mut abstained): (Vec<Hit>, bool) = (Vec::new(), false);
     // The best of every window, also of those whose ranking isn't kept.
@@ -270,7 +273,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         });
         let (res, used) = match &together {
             Some(t) => (t.answer(watch)?, events.clone()),
-            None => search(&tracks[i], &params, watch)?,
+            None => search(&tracks[i], &params, false, watch)?,
         };
         if let Some(t) = &together {
             (rep.tracks_considered, rep.recordings) = (t.flights.get(), t.parts(&cache));
@@ -296,7 +299,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         ui.step("clock", 0.68, "Checking the start time against the sound...");
         let mut again = |w: &StartPrior| -> Result<Hit> {
             let (params, air) = params(w);
-            let (res, used) = search(&tracks[0], &params, &mut Watch::new(ui, "clock", "Checking the start time", (0.68, 0.7), 1))?;
+            let (res, used) = search(&tracks[0], &params, false, &mut Watch::new(ui, "clock", "Checking the start time", (0.68, 0.7), 1))?;
             rep.cells_scored += res.cells_scored;
             rep.timing += res.timing;
             Ok(Hit { window: 0, res, used, params, air })
@@ -438,7 +441,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
                 if !(many && tracks.is_empty()) {
                     let mut pd = hit.params.clone();
                     pd.assoc.t_start_prior = (w.lo, w.hi);
-                    let (r, _) = search(tracks, &pd, &mut watch)?;
+                    let (r, _) = search(tracks, &pd, true, &mut watch)?;
                     top = top.into_iter().chain(r.ranked.first().map(|c| c.score)).reduce(f64::max);
                 }
                 watch.round += 1;
@@ -611,19 +614,19 @@ fn shorter(prior: &StartPrior, area: &Area, many: bool) -> String {
 /// A hypothesis must explain every event, so one spurious event blocks the search: drop the weakest and retry.
 #[allow(clippy::too_many_arguments)]
 fn search_dropping_weakest(
-    audio: &Audio,
+    ears: &Ears<'_>,
     mut events: Vec<Event>,
     tracks: &[Track],
     a: &Area,
     dem: Option<&Dem>,
-    cfg: &Config,
     p: &SearchParams,
+    quick: bool,
     watch: &mut Watch<'_>,
 ) -> anyhow::Result<(SearchResult, Vec<Event>)> {
     let region = search_region(a);
     loop {
         let specs: Vec<EventSpec> = events.iter().map(EventSpec::from_event).collect();
-        let Some(res) = search::locate_watched(audio, &specs, tracks.to_vec(), region, dem, &cfg.spec, p, &mut |done, of| watch.seen(done, of))? else {
+        let Some(res) = ears.locate(&specs, tracks.to_vec(), region, dem, p, quick, &mut |done, of| watch.seen(done, of))? else {
             bail!(Stopped);
         };
         if !res.ranked.is_empty() || events.len() <= 1 {
