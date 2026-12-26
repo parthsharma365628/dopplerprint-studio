@@ -44,6 +44,8 @@ export const estimate = (form) => post("/api/estimate", here(form));
 const PAGE = Math.random().toString(36).slice(2);
 /** What can be told about a file before a search: {saved: {t, wall, is_start} | null, heard: {duration_s, verdict, passes_s, why} | null, error}. */
 export const look = (file, signal, page = "") => call("/api/look", { signal, method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name), "X-Page": PAGE + page }, body: file });
+/** The path of a plane heard in two or three recordings: {status: "found", "several" or "unknown", message, duration_s, recordings, curve, flights}. */
+export const findPlane = ({ clocks, recordings, files }, signal) => call("/api/plane", { signal, method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Plane": encodeURIComponent(JSON.stringify({ clocks, recordings })), "X-Page": `${PAGE}plane` }, body: new Blob(files) });
 /** Keeps a flight log for searches: {id, name, holds: {aircraft, from, to, positions}}. */
 export const sendLog = (file) => call("/api/logs", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
 /** How passes are found in a recording, step by step. */

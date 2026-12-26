@@ -22,7 +22,7 @@ for the code rules and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the desi
 | `crates/dp-core/src/app/claim.rs` | Does the recording fit a claimed place? (`--claim`) |
 | `crates/dp-core/src/app/clock.rs` | Was the start time given wrong? Corrects it only when no other start fits ([research note](docs/research/clock_error_2026-12-26.md)) |
 | `crates/dp-core/src/app/flights.rs`, `adsb/partial.rs`, `adsb/heatmap.rs` | Getting flights: from the cache, one area by byte range, or a whole day ([docs/DATA.md](docs/DATA.md)) |
-| `crates/dp-core/src/array` | Finding the plane from 2–3 microphones without flight data. Simulated passes only; not used by the app ([research note](docs/research/plane_from_microphones_2026-12-25.md)) |
+| `crates/dp-core/src/array`, `app/plane.rs` | Finding the plane from 2–3 microphones without flight data, and the "Find a plane" page. Tried on simulated passes only ([research note](docs/research/plane_from_microphones_2026-12-25.md)) |
 | `crates/dp-core/src/app/live.rs`, `adsb/flightlog.rs` | Planes about to pass, from live positions ([research note](docs/research/live_passes_2026-12-25.md)); flight logs of the user's own |
 | `crates/dp-cli` | The `dopplerprint` command |
 | `crates/dp-serve` | The local web server and web app ([docs/WEB.md](docs/WEB.md)) |
@@ -66,8 +66,8 @@ that was "not acquired by Runner" needs a re-run, not a fix. On Windows, rename 
 - Dates in the site are day first, dd/mm/yy: `dayFirst` and `stamp` in `when.js`, never a native date field. The owner asked for it.
 - In the site, only status `found` may look like an answer. Put engine text on the page as text nodes, never HTML.
 - Every HTTP endpoint must be used by the site and listed in `docs/WEB.md`. `tools/web_e2e.js` checks this.
-- `array` stops at simulated passes. Real recordings, a capture app or a network need the owner's go-ahead (FEAT-20261225-07).
-- Only the contiguous US is supported for now. That was the owner's choice.
+- "Find a plane" must say that it was only tested on simulated planes, until real recordings have been measured. A capture app or a network needs the owner's go-ahead (FEAT-20261225-07).
+- Only the contiguous US is supported for now. That was the owner's choice. "Find a plane" needs no flight data and has no such limit.
 - Before building a feature, look for an open-source version to reuse. Check its licence, keep its notice in
   `web/vendor` or beside the code, and list it in `docs/WEB.md`.
 - Don't copy code from KhyBolt/aircraft-doppler or Xbang0222/doparc. Neither has an open-source licence.

@@ -20,6 +20,7 @@ mod many;
 mod rivals;
 mod nationwide;
 pub mod place;
+pub mod plane;
 pub mod possible;
 pub mod posterior;
 pub mod report;

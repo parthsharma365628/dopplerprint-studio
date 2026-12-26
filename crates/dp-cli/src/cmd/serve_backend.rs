@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use anyhow::Context;
 use dp_core::app::tracing::{Heard, Tuning};
 use dp_core::app::{self, Report, Ui};
-use dp_serve::{Aircraft, LocateBackend, LocateOutcome, LocateRequest, Link, Location, Progress, Status, Summary};
+use dp_serve::{Aircraft, LocateBackend, LocateOutcome, LocateRequest, Link, Location, PlaneMic, Progress, Status, Summary};
 use serde_json::Value;
 
 pub struct AppBackend {
@@ -110,6 +110,15 @@ impl LocateBackend for AppBackend {
     fn estimate(&self, req: &LocateRequest) -> anyhow::Result<Value> {
         let quiet = app::estimate(&self.request(req)?, &app::QuietUi);
         Ok(serde_json::to_value(quiet.map_err(told)?)?)
+    }
+
+    fn plane(&self, mics: &[PlaneMic], clocks: &str) -> anyhow::Result<Value> {
+        let clocks = parse(&clocks.into(), "way of lining up")?.context("Say how the recordings are lined up")?;
+        let read = |m: &PlaneMic| -> anyhow::Result<app::plane::Mic> {
+            let audio = dp_core::audio::decode(&m.audio).with_context(|| format!("“{}” can't be read", m.name))?;
+            Ok(app::plane::Mic { name: m.name.clone(), audio, lat: m.lat, lon: m.lon, at_s: m.at_s })
+        };
+        app::plane::find(&mics.iter().map(read).collect::<anyhow::Result<Vec<_>>>()?, clocks)
     }
 
     fn read_log(&self, path: &Path) -> anyhow::Result<Value> {

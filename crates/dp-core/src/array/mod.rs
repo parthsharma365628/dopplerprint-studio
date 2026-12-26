@@ -1,6 +1,5 @@
 //! Locates an aircraft from two or three microphones at known places, without any flight data (FEAT-20261225-07).
-//! Phase 0: tried on simulated passes only, see docs/research/plane_from_microphones_2026-12-25.md. Nothing in the app
-//! uses it. Units: metres in a local east/north/up frame, seconds, Hz.
+//! Tried on simulated passes only, see docs/research/plane_from_microphones_2026-12-25.md. `app::plane` runs it on recordings. Units: metres in a local east/north/up frame, seconds, Hz.
 
 pub mod lm;
 pub mod model;

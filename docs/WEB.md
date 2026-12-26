@@ -7,12 +7,13 @@
 
 | Part | What it is for |
 |---|---|
-| Tabs | Home, Locate, My recordings, Samples and Guide, always in sight: across the top, or along the bottom on a phone. Every page but Home starts with a link that names where it goes back to |
+| Tabs | Home, Locate, Find a plane, My recordings, Samples and Guide, always in sight: across the top, or along the bottom on a phone. Every page but Home starts with a link that names where it goes back to |
 | Home | What the tool does, three ways in (locate, samples, guide), your latest recordings, and a sample flying past without sound |
 | Samples | Three bundled results that work with no data and no internet, with a picture of each. An open sample says "Sample, not your recording" at the top all the time. The guided tour goes through all three: one found, one that can't settle the side, one where the right answer is “can't tell” |
 | Guide | How to make a recording, fill in the form and read the answer, then why it works and how good it is |
 | Locate a recording | Choose a file, time and place, in that order; everything else is under "More options". The sound is drawn and playable before a search is started |
 | A first check | On Locate, as soon as a file is chosen (`look.js`): whether something that sounds like a propeller plane or helicopter goes by, before any flight data is downloaded. It only advises; the file can be sent anyway. See "The first check" below |
+| Find a plane | The reverse of Locate: two or three recordings from known places give the plane's path, speed and height, without flight data (`plane.js`). Says everywhere that it has only been tried on simulated planes. See "Finding a plane" below |
 | Several recordings | From Locate, or by dropping several files or a folder anywhere (`several.js`): each is given the first check and its start time from the metadata, then the ones ticked are searched one after another. Each is a search of its own, with a line in a table that can be saved for a spreadsheet. See "Several recordings" below |
 | Phone videos | On Locate and Several recordings: MP4, MOV, M4V and 3GP are taken like a voice memo (`video.js`). The page copies the sound track into a new file, bit for bit and with the video's own notes, so the picture is never sent or stored. The other tracks stay in its index as `skip` boxes, which is how the engine knows it was a video. A file it can't take apart safely is sent whole, as are WebM and MKV |
 | Start time from the metadata | On Locate: filled in when the file's metadata has one, with a line that says so. A time someone typed is never replaced. Unless the device is known to write the start, the time can be the start or the end, so the middle is filled in and "Give or take" is widened to cover both. Choosing another time zone then shows the same moment in that zone |
@@ -103,6 +104,19 @@ and settings; the place comes from the form. The server refuses a recording with
 twice (also as another try of it; the engine refuses a second copy of the same sound too), a search over
 several days, the second engine, and a form without a place. A first upload can't have `also`.
 
+## Finding a plane
+
+`app/plane.rs` in `dp-core` traces the pass in each recording as a search does, puts all on one clock and hands them to the solver in `array`.
+**Only simulated sound has been tried, never a real recording** ([numbers and limits](research/plane_from_microphones_2026-12-25.md)), and the page says so
+on the form, the example and every result. Keep that note until real recordings have been measured.
+
+- A clap lines recordings up: the loudest short sound within 1.5 s of the time given. Start times are taken as good to half a second and need three recordings.
+- Recordings must be 0.5 to 2 km apart, the only distances that were simulated.
+- Only `found` is one answer. `several` (always with two microphones) shows each flight in turn and calls none of them the plane's. `unknown` shows no path.
+- A height that can't be told is left out everywhere, so such a result has no 3D view and no instruments.
+- With several passes in a recording, the clearest set that can be one plane by time is used. The result says at what time each pass was heard.
+- The example is simulated: `plane_from_mics_audio` wrote `samples/plane.json` (rounded) and `samples/plane.mp3`.
+
 ## A phone on the same network
 
 Browsers give a page the microphone only over https, so "Record with your phone" opens a second address for it (`phone.rs`):
@@ -150,6 +164,7 @@ chance check, so the site shows the count beside the result and in the editor.
 | `POST /api/jobs/{id}/fit` | The curve that `{settings, points: [[s, Hz]], snap}` gives | Moving or drawing a curve |
 | `POST /api/overhead` | Propeller planes and helicopters about to pass `{near, ground_m, source}` (height of the ground, 0 when unknown; adsb.lol, or adsb.fi when the person picks it): `{area, planes: [{name, type_code, engine, in_s, distance_m, altitude_m}]}`. The source learns the place to about 10 km ([how often it comes true](research/live_passes_2026-12-25.md)) | "Is a plane coming?" |
 | `POST /api/look` | What can be told about a file before a search: `{saved: {t, wall, is_start} or null, heard: {duration_s, verdict: "usable", "doubtful" or "nothing", passes_s, why} or null, error}`. `t` is UNIX time; `wall` is the clock's time when the metadata has no zone. Body is the audio, `X-Filename` its name, `X-Page` any text that names the page: its newer look replaces an older one. Nothing is kept. 503 when 4 are under way | A file just chosen |
+| `POST /api/plane` | The path of a plane heard in two or three recordings. Body is the recordings one after another; `X-Plane` holds `{clocks: "clap" or "times", recordings: [{name, lat, lon, at_s, bytes}]}`, `X-Page` works as for `look`. Gives `{status: "found", "several" or "unknown", message, duration_s, recordings, curve, flights: [{speed_mps, heading_deg, height_m or null, region, times, track, nearest, …}]}`, or 422 with what the person can put right. Nothing is kept | Find a plane |
 | `POST /api/estimate` | What a search would take, for the same form as `POST /api/jobs`: `{days, windows, future_from_utc?, checkable, download_gb, disk_gb, used_gb, limit_gb, free_gb?, search_s: [without, with the chance check], device}`. Looks up a place name like the search does | How sure is the date? |
 | `POST /api/logs` | Keeps a flight log of the user's own and says what it holds: `{id, name, holds: {aircraft, from, to, positions}}`, or 422 with what is wrong. Body is the file, `X-Filename` its name. The form then carries `logs: [{id, name}]`. One that no recording uses is deleted after a day | "Your own flight log" |
 | `DELETE /api/jobs/{id}` | Removes the recording and results. While it is being analysed: stops the search and keeps the recording (202) | Delete, Stop this search |

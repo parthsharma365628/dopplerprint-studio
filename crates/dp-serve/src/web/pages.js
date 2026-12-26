@@ -43,11 +43,11 @@ export const samplesPage = () => h("div", { className: "sheet" },
 
 /** The strip above every inner page: back to a named place, and what this is when it isn't the user's own. */
 export function strip(view, id) {
-  const sample = view === "example" || view === "tour" || /^example-/.test(id);
+  const sample = view === "example" || (view === "plane" && id === "example") || view === "tour" || /^example-/.test(id);
   const [href, text] = view === "home" ? [] : view === "trace" ? [sample ? `#${id}` : `#job-${id}`, "Back to the result"] : view === "again" ? [`#job-${id}`, "Back to the result"]
-    : view === "job" ? ["#recordings", "Back to my recordings"] : view === "several" ? ["#new", "Back to Locate"] : sample ? ["#samples", "Back to samples"] : ["#home", "Back to home"];
-  return href && { sample, kids: [h("a", { href, className: "back" }, text), sample && h("strong", {}, "Sample, not your recording"), sample && h("a", { href: "#new", className: "own" }, "Locate your own")] };
+    : view === "job" ? ["#recordings", "Back to my recordings"] : view === "several" ? ["#new", "Back to Locate"] : view === "plane" && id ? ["#plane", "Back to Find a plane"] : sample ? ["#samples", "Back to samples"] : ["#home", "Back to home"];
+  return href && { sample, kids: [h("a", { href, className: "back" }, text), sample && h("strong", {}, "Sample, not your recording"), sample && h("a", { href: view === "plane" ? "#plane" : "#new", className: "own" }, view === "plane" ? "Try your own" : "Locate your own")] };
 }
 /** The tab each view belongs to. */
-export const TAB = { new: "new", several: "new", again: "new", recordings: "recordings", job: "recordings", samples: "samples", example: "samples", tour: "samples", guide: "guide", how: "guide", home: "home" };
-export const NAMES = { home: "", new: "Locate a recording", again: "Locate a recording", several: "Several recordings", recordings: "My recordings", job: "Result", samples: "Samples", example: "Sample", tour: "Guided tour", guide: "Guide", how: "Guide", trace: "Curves" };
+export const TAB = { new: "new", several: "new", again: "new", plane: "plane", recordings: "recordings", job: "recordings", samples: "samples", example: "samples", tour: "samples", guide: "guide", how: "guide", home: "home" };
+export const NAMES = { home: "", new: "Locate a recording", again: "Locate a recording", several: "Several recordings", plane: "Find a plane", recordings: "My recordings", job: "Result", samples: "Samples", example: "Sample", tour: "Guided tour", guide: "Guide", how: "Guide", trace: "Curves" };

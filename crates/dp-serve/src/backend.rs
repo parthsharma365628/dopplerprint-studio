@@ -176,6 +176,21 @@ impl LocateOutcome {
     }
 }
 
+/// One recording of an aircraft whose own path is asked for, and where it was made.
+#[derive(Clone, Debug, Deserialize)]
+pub struct PlaneMic {
+    #[serde(skip)]
+    pub audio: PathBuf,
+    /// Its file name, for messages.
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+    /// With `clocks` "clap", when the clap is heard, in seconds into the recording. With "times", the time of day it started, in seconds.
+    pub at_s: f64,
+    /// Size of the file.
+    pub bytes: u64,
+}
+
 /// How a running search talks to the page.
 pub struct Link<'a> {
     pub progress: &'a dyn Fn(Progress),
@@ -223,6 +238,11 @@ pub trait LocateBackend: Send + Sync + 'static {
     /// search_s: [without, with the chance check], device}`. The request has no recording.
     fn estimate(&self, _req: &LocateRequest) -> anyhow::Result<serde_json::Value> {
         anyhow::bail!("This engine can't say what a search would take.")
+    }
+
+    /// The path of an aircraft heard at two or three known places, without flight data. `clocks` is "clap" or "times".
+    fn plane(&self, _mics: &[PlaneMic], _clocks: &str) -> anyhow::Result<serde_json::Value> {
+        anyhow::bail!("This engine can't find a plane from several microphones.")
     }
 
     /// What a flight log of the user's own holds: `{aircraft, from, to, positions}`, times in UNIX s.

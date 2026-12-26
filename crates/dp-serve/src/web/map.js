@@ -104,6 +104,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const PIN = {
   best: '<svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" class="p-ring"/><circle cx="22" cy="22" r="8" class="p-dot"/><path d="M22 1v8M22 35v8M1 22h8M35 22h8" class="p-tick"/></svg>',
   alt: '<svg viewBox="0 0 28 28"><circle cx="14" cy="14" r="10" class="p-alt"/></svg>',
+  mic: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" class="p-mic"/></svg>',
   job: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" class="p-job"/></svg>',
   guess: '<svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="12" class="p-guess"/><text x="15" y="20.5" text-anchor="middle">?</text></svg>',
   other: '<svg viewBox="0 0 26 26"><path d="M4 4h18v18H4z" class="p-other"/></svg>',
