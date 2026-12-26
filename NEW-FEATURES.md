@@ -433,3 +433,8 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   the page warns about the firewall beforehand, shows how far the phone got and what to try. Proof: `phone::tests`, `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on`, and the web
   check "A phone that can't connect gets help". After allowing the app, a recording made on the
   owner's phone (model not known) arrived on their Windows PC.
+- 2026-12-26 19:20 IST (Claude, thread "Add plane-finding with 2-3 mics"), FEAT-20261225-07 in the app: `ACCEPTED` and `DONE` in `7564b99` (engine) and `07b9829` (page). The owner gave the go-ahead on
+  26 December. "Find a plane" takes 2 or 3 recordings with their places, lined up by a clap or, with three, by start times. It says that it was **only tried on simulated planes**; real recordings are still to come, and
+  there is no capture app or network. No solver threshold changed. 100 simulated passes per row: 3 microphones by clap 100 % placed, 9 / 25 m; 2 by clap 87 %, always with a mirror image, 13 / 40 m on the
+  right side; 3 by start times 0.5 s off 100 %, 15 / 35 m. Weakest case: 2 microphones and a wrong clap, 12 % plainly wrong ([tables and limits](docs/research/plane_from_microphones_2026-12-25.md#in-the-app-26-december-2026)).
+  Proof: `app::plane` tests, `plane_from_mics`, `recordings_of_one_plane_arrive_apart_and_are_not_kept`, and the web check "Find a plane".
