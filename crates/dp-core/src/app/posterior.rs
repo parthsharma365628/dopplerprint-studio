@@ -82,7 +82,8 @@ impl Posterior {
         format!(
             "the sound narrows it down to an area of {:.0} km², not to one spot. Spots more than a kilometre apart in it fit about as well: only {:.0}% of the probability lies within a kilometre of the best one.",
             self.area_km2.max(1.0),
-            100.0 * self.within_1km
+            // Rounded down, so that it never reads as the 40 % it fell short of.
+            (100.0 * self.within_1km).floor()
         )
     }
 
@@ -237,6 +238,8 @@ mod tests {
         assert!(even.within_1km < 0.55, "{even:?}");
         let less = Posterior { within_1km: 0.39, ..even.clone() };
         assert!(less.far_spots() && !Posterior { within_1km: NEAR_LIKELY, ..even }.far_spots());
+        let just = Posterior { within_1km: 0.3999, ..less.clone() };
+        assert!(just.far_spots() && just.far_spots_message().contains("only 39%"), "{}", just.far_spots_message());
         assert!(less.far_spots_message().contains("only 39% of the probability"), "{}", less.far_spots_message());
     }
 
