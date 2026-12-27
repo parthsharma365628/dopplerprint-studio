@@ -75,10 +75,12 @@ export function spots(r, on) {
 
 /** The area of a match whose exact spot is open. The counts are measured: docs/research/far_spots_2026-12-27.md. */
 function area(r, on) {
+  // Measured for one recording near a known place on one day, with a calibrated region. Anything else gets no figure.
+  const tested = r.area && !r.days && !r.recordings?.length && r.posterior.calibrated !== false;
   const g = guess(r), modes = r.posterior.modes || [];
   return h("section", { id: "narrowed" }, h("h2", {}, "The area it narrows down to"),
-    h("p", {}, `The outlined region on the map covers ${areaText(r.posterior.area_km2)}. In tests with a right start time it held the true spot 21 times in 23. With a wrong start time it is wrong too.`),
-    h("p", {}, h("strong", {}, "Best guess, not confirmed: "), h("span", { className: "coords" }, coordText(g.lat, g.lon)), ". It is the grey question mark. In the same tests it was within a kilometre 7 times in 23. ",
+    h("p", {}, `The outlined region on the map covers ${areaText(r.posterior.area_km2)}. ${tested ? "In tests with a right start time it held the true spot 21 times in 23." : "Searches like this one weren't tested, so it may hold the true spot less often than it says."} With a wrong start time it is wrong too.`),
+    h("p", {}, h("strong", {}, "Best guess, not confirmed: "), h("span", { className: "coords" }, coordText(g.lat, g.lon)), `. It is the grey question mark.${tested ? " In the same tests it was within a kilometre 7 times in 23." : ""} `,
       h("button", { type: "button", className: "plain", onclick: () => on.go([g.lon, g.lat]) }, "Show it")),
     modes.length > 1 && [areas(modes, "Around the guess", on), h("p", { className: "hint" }, "How the parts of the area compare with each other.")]);
 }

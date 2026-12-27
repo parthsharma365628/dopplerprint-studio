@@ -80,7 +80,7 @@ impl Posterior {
 
     pub fn far_spots_message(&self) -> String {
         format!(
-            "the sound narrows it down to an area of {:.0} km², not to one spot. Spots more than a kilometre apart in it fit about as well: only {:.0}% of the probability lies within a kilometre of the best one.",
+            "the sound narrows it down to a likely area of about {:.0} km², not to one spot. Spots more than a kilometre apart in it fit about as well: only {:.0}% of the probability lies within a kilometre of the best one.",
             self.area_km2.max(1.0),
             // Rounded down, so that it never reads as the 40 % it fell short of.
             (100.0 * self.within_1km).floor()
