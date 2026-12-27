@@ -140,6 +140,7 @@ export async function soundOnly(file) {
   const pictures = traks.filter((t) => kindOf(v, t) === "vide"), kept = traks.find((t) => kindOf(v, t) === "soun");
   if (!traks.length) no("it has no tracks");
   if (!kept) throw Object.assign(new Error("it has no sound"), { silent: true });
+  if (!data.some(([a, b]) => b > a)) throw Object.assign(new Error("it holds no sound"), { silent: true });
   if (pieces || all.some((b) => b.type === "mvex")) no("it is stored in fragments");
   const sound = track(v, kept), total = sound.pieces.reduce((n, [from, to]) => n + to - from, 0);
   if (!total) throw Object.assign(new Error("its sound is empty"), { silent: true });

@@ -1,6 +1,6 @@
 // A WebM or MKV that holds only sound, without its notes. Nothing moves: what is left out becomes empty filler of the same length.
 
-const EBML = 0x1a45dfa3, SEGMENT = 0x18538067, INFO = 0x1549a966, TRACKS = 0x1654ae6b, TRACK = 0xae, TYPE = 0x83, CLUSTER = 0x1f43b675, GROUP = 0xa0, BLOCK = 0xa3, SOUND = 2;
+const EBML = 0x1a45dfa3, SEGMENT = 0x18538067, INFO = 0x1549a966, TRACKS = 0x1654ae6b, TRACK = 0xae, TYPE = 0x83, CLUSTER = 0x1f43b675, GROUP = 0xa0, BLOCK = 0xa3, LATER = 0xa1, SOUND = 2;
 /** What stays in each part. All else (tags, attached files, chapters, titles, names, the app that made it, filler) goes. */
 const KEEP = {
   [SEGMENT]: [0x114d9b74, INFO, TRACKS, CLUSTER, 0x1c53bb6b],
@@ -8,7 +8,7 @@ const KEEP = {
   [INFO]: [0x2ad7b1, 0x4489, 0x4461],
   // Its time, where it lies, how long the last one was, and the sound itself.
   [CLUSTER]: [0xe7, 0xa7, 0xab, BLOCK, GROUP],
-  [GROUP]: [0xa1, 0x9b, 0xfb, 0x75a2],
+  [GROUP]: [LATER, 0x9b, 0xfb, 0x75a2],
   [TRACKS]: [TRACK],
   // Number, uid, type, flags, durations, packing, codec and its set-up, sound.
   [TRACK]: [0xd7, 0x73c5, TYPE, 0xb9, 0x88, 0x55aa, 0x9c, 0x6de7, 0x6df8, 0x23e383, 0x55ee, 0x22b59c, 0x6d80, 0x86, 0x63a2, 0x56aa, 0x56bb, 0xe1],
@@ -44,7 +44,7 @@ function filler(n) {
 
 /** The file without its notes, or the file itself when it has none. Throws when it holds anything but sound, or can't be read through. */
 export async function webmSound(file) {
-  const bytes = reader(file), types = [], out = [];
+  const bytes = reader(file), types = [], out = []; let sound = 0;
   // Goes through a part and gives where it ended. A cluster without a length lasts until something that can't be in one.
   const inside = async (part, from, limit, open) => {
     let type = null, at = from;
@@ -52,6 +52,7 @@ export async function webmSound(file) {
       const e = await element(bytes, at, limit); if (open && e.id > 0xffffff) return at;
       if (!KEEP[part].includes(e.id)) { if (e.end === null) no("an element doesn't end"); out.push([at, e.end]); }
       else if (e.id === TYPE) type = type !== null ? no("a track says twice what it holds") : (await bytes(e.body, e.end - e.body)).reduce((x, y) => x * 256 + y, 0);
+      else if (e.id === BLOCK || e.id === LATER) sound += Math.max(0, e.end - e.body - 4); // track, time and flags come first
       else if (KEEP[e.id]) { at = await inside(e.id, e.body, e.end ?? limit, e.end === null); continue; }
       at = e.end;
     }
@@ -65,6 +66,7 @@ export async function webmSound(file) {
     at = end;
   }
   if (!types.length || types.some((t) => t !== SOUND)) no("it doesn't hold sound alone");
+  if (!sound) throw Object.assign(new Error("its sound is empty"), { silent: true });
   if (!out.length) return file;
   const parts = []; let at = 0;
   for (const [from, to] of out) { parts.push(file.slice(at, from), filler(to - from)); at = to; }

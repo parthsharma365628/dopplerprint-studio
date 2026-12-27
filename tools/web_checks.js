@@ -959,6 +959,16 @@ const CHECKS = {
     await p.close();
   },
 
+  async "BUG-20261227-09: a file with a sound track but no sound in it has no sound"(b, base) {
+    const p = await open(b, base); await go(p, base, "new"); const pieces = fs.readFileSync(path.join(WEB, "../../../dp-core/src/audio/testdata/tone250-pieces.m4a"));
+    const el = (id, ...x) => { const body = x.flat(); return [...id, 0x80 | body.length, ...body]; }, CLUSTER = [0x1f, 0x43, 0xb6, 0x75], webm = (...x) => Buffer.from([...el([0x1a, 0x45, 0xdf, 0xa3]), ...el([0x18, 0x53, 0x80, 0x67], el([0x16, 0x54, 0xae, 0x6b], el([0xae], [0x83, 0x81, 2])), ...x)]);
+    const only = pieces.subarray(0, pieces.indexOf("moov") - 4 + pieces.readUInt32BE(pieces.indexOf("moov") - 4));
+    for (const [name, file] of [["start.mp4", only], ["empty.mp4", Buffer.concat([only, mp4Box("mdat")])], ["none.webm", webm()], ["cluster.webm", webm(el(CLUSTER, [0xe7, 0x81, 0]))], ["block.webm", webm(el(CLUSTER, el([0xa3], [0x81, 0, 0, 0x80])))]]) assert.equal((await soundOf(p, name, file)).silent, true, name);
+    assert.ok(!(await soundOf(p, "one.webm", webm(el(CLUSTER, el([0xa3], [0x81, 0, 0, 0x80, 1]))))).no);
+    await p.setInputFiles("#file", { name: "none.webm", mimeType: "video/webm", buffer: webm() }); await p.waitForFunction(() => /no sound/.test(document.querySelector("#form-error").textContent)); assert.ok(await p.isHidden("#with-picture"));
+    await p.close();
+  },
+
   async "FEAT-20261225-15 a file just chosen is checked for a usable plane, and can be sent whatever the check says"(b, base) {
     let answer, wait = 0;
     const p = await open(b, base, { "POST /api/look": async () => { const a = answer; await sleep(wait); return a; } });
