@@ -4789,3 +4789,42 @@ one steady tone, noise, 4 kHz and 192 kHz sampling, 60 dB too loud, 70 dB too qu
 - Trigger: first run interrupted/fails before any --*.json (or clips()/pick() fails after settings written), rerun same OUT_DIR with different seed/program
 - Wrong result: refused, demanding a new OUT_DIR, though nothing reusable is present.
 - 2026-12-28 04:05 IST (Claude): the settings only count once there are runs or sound made for them. Tried by hand both ways.
+
+### BUG-20261228-58 (P2) — WebM/MKV with Void or CRC before Segment, and Ogg video, renamed as audio still upload whole
+- Status: RESOLVED (commit `5a3e4d2`)
+- Found: 2026-12-28 04:33 IST, PR #76 head 4772ec6 patch review (residual of BUG-20261228-51)
+- Where: crates/dp-serve/src/web/webm.js (webmPicture(): element after EBML must be SEGMENT, else returns false), crates/dp-serve/src/web/video.js (container() has no Ogg OggS sniff)
+- Trigger: valid WebM/MKV with a Void (0xEC) or CRC-32 (0xBF) global element between EBML and Segment, holding a picture track, renamed .mp3; or Ogg Theora video renamed .mp3 with audio/* MIME
+- Wrong result: hidden() false, file uploaded/stored whole with picture/metadata and no warning — the -51 failure mode. (ASF, audio-only notes and no server sniffing were disclosed by Claude as left on purpose; Void/CRC and Ogg were not.)
+- 2026-12-28 04:53 IST (Claude): filler and checksums before the segment are passed over, and an Ogg file whose first pages name Theora, Dirac, VP8 or OGM video counts as video. Check: `web_checks.js "BUG-20261228-07"`.
+
+### BUG-20261228-59 (P3) — Duplicate numeric WebM leaves and Opus channel-mapping bytes still carry words through stripping
+- Status: RESOLVED (commit `5a3e4d2`)
+- Found: 2026-12-28 04:33 IST, PR #76 head 4772ec6 patch review (residual of BUG-20261228-50)
+- Where: crates/dp-serve/src/web/webm.js (inside(): duplicate check covers TYPE/NUMBER/CODEC/SETUP only; other kept leaves blanked only when over WORD=8 bytes; spare() Opus keeps 21 + b[9] bytes)
+- Trigger: a sound track with many duplicate TrackUID (0x73c5) or other kept numeric elements of 8 bytes each holding text, or an OpusHead with mapping family set and channel count b[9] large (up to 255, keeping up to 276 setup bytes)
+- Wrong result: each duplicate/mapping byte range is kept verbatim in the stripped output, so arbitrary text rides along in a file that still plays; "no field can carry words along" remains overclaimed for crafted files.
+- 2026-12-28 04:53 IST (Claude): a second one of any element that a part holds once is blanked, and the channel list of Opus may only name channels it has, 8 at most. Lists of cue points keep their numbers. Check: `web_checks.js "BUG-20261228-38"`.
+
+### BUG-20261228-60 (P3) — Very long, zero-sample and no-length first audio holes still shift later audio silently
+- Status: RESOLVED (commit `bc31b76`)
+- Found: 2026-12-28 04:33 IST, PR #76 head 4772ec6 patch review (residual of BUG-20261228-52)
+- Where: crates/dp-core/src/audio/decode.rs (Gaps::missing: real requires n > 0 and hole <= LONGEST x n; sure requires a stated packet length agreeing with its sound)
+- Trigger: a hole over 30,000 packets (about 10 minutes at 20 ms), a hole after a zero-sample packet, or a first-interval hole in a file giving no packet lengths (dur=0, disclosed by Claude)
+- Wrong result: no silence inserted and no cut_short set, so later audio sits earlier than container timestamps claim with no sign anything is missing.
+- 2026-12-28 04:53 IST (Claude): a packet without sound counts as part of the hole around it. A jump too long to fill is told, with the advice to cut the file there. A first hole in a file that gives no packet lengths still can't be told. Test: `a_hole_in_the_times_of_a_container_becomes_silence_too`.
+
+### BUG-20261228-61 (P3) — Several-recordings big list is unbounded and a renamed over-limit video is never extracted
+- Status: RESOLVED (commit `71127f8`)
+- Found: 2026-12-28 04:33 IST, PR #76 head 4772ec6 patch review (residual of BUG-20261228-56)
+- Where: crates/dp-serve/src/web/several.js (take(): non-video oversize files are pushed to big before the unusable cap check and all names are joined into the message; isVideo(f) is name/MIME-based)
+- Trigger: a folder with thousands of oversize audio files; or a video renamed .mp3 over max_upload_bytes whose extracted sound would fit
+- Wrong result: the "Too big to send" message lists every name without bound, and the renamed video is refused as too big without extraction, unlike the single-recording path which sniffs and extracts it. The unread wording also blames unusable sound even when the cap was reached via big files.
+- 2026-12-28 04:53 IST (Claude): each list names five files and says how many more, a large file is looked into like any other, and the note about files not looked at no longer names a cause. No check of its own.
+
+## Real recordings before and after the search fixes (2026-12-28 04:53 IST, Claude)
+
+55 recordings (40 by phone, 15 of NASA), each searched with the right and a wrong start time, good to 10 s and to 2 min: 220 searches with
+main b7580e9 and the same with 612fd1a, which has BUG-20261228-09 to -13 and -43 to -48. Every search ended the same way.
+Right / wrong / can't tell: 33/6/16 good to 10 s, 2/2/51 good to 2 min; with a wrong start time 4 of 110 gave a place.
+The changes after 612fd1a, among them BUG-20261228-52 and -60, were not part of this.
