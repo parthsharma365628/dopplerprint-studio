@@ -514,7 +514,7 @@ fn name_of(path: &std::path::Path) -> String {
 fn sound_id(a: &Audio) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
-    a.samples.len().hash(&mut h);
+    (a.sample_rate, a.samples.len()).hash(&mut h);
     a.samples.iter().for_each(|x| x.to_bits().hash(&mut h));
     h.finish()
 }
@@ -537,6 +537,13 @@ fn solid(c: &Option<Candidate>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_same_samples_at_another_speed_are_another_sound() {
+        // BUG-20261226-74
+        let at = |sample_rate| sound_id(&Audio { sample_rate, samples: vec![0.1, -0.2, 0.3] });
+        assert!(at(8000) == at(8000) && at(8000) != at(16_000));
+    }
 
     #[test]
     fn a_name_with_an_at_sign_isnt_taken_for_a_start() {

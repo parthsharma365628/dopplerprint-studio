@@ -604,7 +604,7 @@ fn recordings_of_one_spot_are_searched_as_one() {
     }
     assert!(run(other.start, None).message.unwrap().contains("add --near"));
 
-    // BUG-20261226-20: a copy under another name would count the same evidence twice.
+    // BUG-20261226-15: a copy under another name would count the same evidence twice.
     let copy = fx.tmp.path().join("copy.wav");
     std::fs::copy(&fx.audio, &copy).unwrap();
     let req = LocateRequest {
