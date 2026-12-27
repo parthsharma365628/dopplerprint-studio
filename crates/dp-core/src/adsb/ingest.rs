@@ -29,6 +29,8 @@ pub struct IngestOptions {
     pub clean: CleanParams,
     /// Trace files handed to rayon per batch; bounds in-flight memory.
     pub batch_files: usize,
+    /// Midnight (UTC, unix s) of the day the archive should hold; without one, that of its first aircraft.
+    pub day0: Option<f64>,
     pub zstd_level: i32,
     /// Buckets sorted and written concurrently at the end; each holds one bucket in memory.
     pub finalize_threads: usize,
@@ -40,6 +42,7 @@ impl Default for IngestOptions {
             typedb_dir: default_typedb_dir(),
             clean: CleanParams::default(),
             batch_files: 512,
+            day0: None,
             zstd_level: 6,
             finalize_threads: 4,
         }
@@ -89,12 +92,16 @@ struct Writer {
     clean: CleanStats,
     mf: Manifest,
     day0: Option<f64>,
+    /// Aircraft traces of `day0`.
+    same_day: u64,
     alt_counts: [u64; 4],
 }
 
 impl Writer {
     fn absorb(&mut self, pr: Processed) -> anyhow::Result<()> {
-        if *self.day0.get_or_insert(pr.day0) != pr.day0 {
+        // A tower says nothing about the day the aircraft flew on.
+        let other = if pr.cls.non_aircraft { self.day0.is_some_and(|d| d != pr.day0) } else { *self.day0.get_or_insert(pr.day0) != pr.day0 };
+        if other {
             self.mf.other_day_traces += 1;
             return Ok(());
         }
@@ -103,6 +110,7 @@ impl Writer {
             self.mf.non_aircraft_traces += 1;
             return Ok(());
         }
+        self.same_day += 1;
         self.offsets.add(&pr.offsets);
         if pr.tracks.is_empty() {
             return Ok(());
@@ -148,7 +156,8 @@ pub fn ingest_day(archive: &Path, out: &Path, opts: &IngestOptions) -> anyhow::R
         offsets: OffsetAgg::default(),
         clean: CleanStats::default(),
         mf: Manifest::default(),
-        day0: None,
+        day0: opts.day0,
+        same_day: 0,
         alt_counts: [0; 4],
     };
     let (tx, rx) = sync_channel::<Vec<TraceFile>>(2);
@@ -181,9 +190,18 @@ pub fn ingest_day(archive: &Path, out: &Path, opts: &IngestOptions) -> anyhow::R
         }
         reader.join().map_err(|_| anyhow::anyhow!("archive reader panicked")).and_then(|r| r).context(BadArchive)
     })?;
-    let Some(day0) = w.day0 else {
+    let Some(day0) = w.day0.filter(|_| w.same_day > 0 || w.mf.other_day_traces > 0 || w.mf.non_aircraft_traces > 0) else {
         return Err(anyhow::anyhow!("no readable traces in {}", archive.display()).context(BadArchive));
     };
+    // Else a stray trace would put a near-empty day in the place of a good one.
+    anyhow::ensure!(
+        w.same_day >= w.mf.other_day_traces,
+        "{} of the traces in {} are from another day than {}, and only {} from it",
+        w.mf.other_day_traces,
+        archive.display(),
+        civil_date(day0),
+        w.same_day
+    );
     let mut mf = std::mem::take(&mut w.mf);
     mf.record_stats(&src_stats, &w.clean, &opts.clean);
     mf.schema = schema::SCHEMA_VERSION.into();

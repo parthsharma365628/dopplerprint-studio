@@ -124,3 +124,38 @@ fn segment_index_finds_nearby_legs() {
     let g = ecef_to_geodetic(p);
     assert_eq!(idx.within_geodetic(g, 50.0, a.t, b.t).first().map(|h| h.track), Some(ti));
 }
+
+/// An archive with a stray trace of another day first is still the day it was asked for, and one that is mostly of
+/// another day never takes the place of a good one.
+#[test]
+fn a_stray_trace_does_not_decide_the_day() {
+    use std::io::Read;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut text = String::new();
+    let from = std::fs::File::open(fixtures().join("traces/42/trace_full_a03a42.json")).unwrap();
+    flate2::read::GzDecoder::new(from).read_to_string(&mut text).unwrap();
+    let real: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let ts = real["timestamp"].as_f64().unwrap();
+    let day0 = (ts / 86_400.0).floor() * 86_400.0;
+    let put = |dir: &str, icao: &str, later: f64| {
+        let mut t = real.clone();
+        (t["icao"], t["timestamp"]) = (icao.into(), (ts + later).into());
+        let d = tmp.path().join(dir).join(&icao[4..]);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join(format!("trace_full_{icao}.json")), t.to_string()).unwrap();
+    };
+    put("a", "a03a00", 86_400.0);
+    put("a", "a03a42", 0.0);
+    put("a", "a03a43", 0.0);
+    let store = tmp.path().join("store");
+    let o = IngestOptions { day0: Some(day0), ..opts() };
+    let mf = ingest_day(&tmp.path().join("a"), &store, &o).unwrap();
+    assert_eq!((mf.day0, mf.aircraft, mf.other_day_traces), (day0, 2, 1));
+    put("b", "a03a00", 0.0);
+    put("b", "a03a42", 86_400.0);
+    put("b", "a03a43", 86_400.0);
+    let e = ingest_day(&tmp.path().join("b"), &store, &o).unwrap_err();
+    assert!(format!("{e:#}").contains("from another day"), "{e:#}");
+    let kept: serde_json::Value = serde_json::from_slice(&std::fs::read(store.join(format!("date={}/manifest.json", mf.date))).unwrap()).unwrap();
+    assert_eq!(kept["aircraft"], 2, "the good day is still there");
+}

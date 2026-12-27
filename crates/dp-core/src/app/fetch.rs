@@ -252,7 +252,7 @@ fn fetch_day(cache: &Cache, d: &Day, keep_raw: bool, ui: &dyn Ui) -> Result<()> 
         })?;
     }
     ui.info(&format!("Processing {} into the track store (about a minute, ~2.5 GB RAM)...", d.date));
-    let opts = IngestOptions { typedb_dir: Some(cache.typedb()), ..IngestOptions::default() };
+    let opts = IngestOptions { typedb_dir: Some(cache.typedb()), day0: Some(super::flights::day0(&d.date)), ..IngestOptions::default() };
     let mf = ingest_day(&dir.join(&d.parts[0].name), &cache.store(), &opts)
         .inspect_err(|e| {
             // It would be damaged the next time as well. Any other failure leaves a good archive.
@@ -262,9 +262,6 @@ fn fetch_day(cache: &Cache, d: &Day, keep_raw: bool, ui: &dyn Ui) -> Result<()> 
         })
         .with_context(|| format!("processing the {} archive", d.date))?;
     ui.info(&format!("  {}: {} aircraft, {} tracks", mf.date, mf.aircraft, mf.tracks));
-    if mf.date != d.date {
-        bail!("the {} archive holds {} traces, not {}", d.tag, mf.date, d.date);
-    }
     if !keep_raw {
         crate::files::remove_dir_all(&dir).with_context(|| format!("removing {}", dir.display()))?;
     }

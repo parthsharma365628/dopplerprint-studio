@@ -73,7 +73,10 @@ fn needs(cache: &Cache, req: &LocateRequest, near: Option<Bbox>, plan: &Plan) ->
     let others = others(plan);
     let mut all: BTreeMap<String, Need> = BTreeMap::new();
     for (_, b) in plan.blocks() {
-        all.extend(flights::need(cache, &wanted(req, near, b, &others)));
+        for (date, n) in flights::need(cache, &wanted(req, near, b, &others)) {
+            let n = all.remove(&date).map_or(n, |o| o.and(n));
+            all.insert(date, n);
+        }
     }
     all
 }
@@ -267,6 +270,15 @@ mod tests {
         assert!(any.windows == 168 && !any.checkable && any.search_s.0 == any.search_s.1, "{any:?}");
         // The whole country needs whole days.
         assert!((get(7, "10m", None).download_gb - 7.0 * 3.5).abs() < 0.1);
+    }
+
+    #[test]
+    fn parts_of_one_date_needed_twice_are_added_up() {
+        let part = |download| Need { download, kept: 100_000_000 };
+        let both = part(300_000_000).and(part(200_000_000));
+        assert_eq!((both.download, both.kept), (500_000_000, 100_000_000));
+        let day = Need { download: 3_500_000_000, kept: 1_600_000_000 };
+        assert_eq!((day.and(day).download, day.and(part(1)).kept), (day.download, day.kept), "never more than the whole archive");
     }
 
     #[test]

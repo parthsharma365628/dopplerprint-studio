@@ -154,6 +154,14 @@ const DAY_NEED: Need = Need { download: 3_500_000_000, kept: 1_600_000_000 };
 /// Kept of one area and date. Rural areas took under 20 MB.
 const AREA_KEPT: u64 = 100_000_000;
 
+impl Need {
+    /// Two stretches of time that need parts of the same date: never more than the date's whole archive.
+    pub fn and(self, o: Need) -> Need {
+        let most = self.download.max(o.download).max(DAY_NEED.download);
+        Need { download: (self.download + o.download).min(most), kept: self.kept.max(o.kept) }
+    }
+}
+
 /// About what `ensure` would download for `w`, by date.
 pub(super) fn need(cache: &Cache, w: &Wanted) -> Vec<(String, Need)> {
     let dates = dates_between(w.window.0, w.window.1);
@@ -283,7 +291,7 @@ fn area_root(cache: &Cache) -> PathBuf {
     cache.root.join("adsb/area")
 }
 
-fn day0(date: &str) -> f64 {
+pub(super) fn day0(date: &str) -> f64 {
     crate::adsb::manifest::parse_utc(date).unwrap_or(0.0)
 }
 
@@ -415,10 +423,10 @@ const MOST_S: f64 = 90_000.0;
 const HEIGHTS_FT: std::ops::RangeInclusive<f64> = -5_000.0..=200_000.0;
 
 /// Whether `f` holds a whole trace of `id` on the day that starts at `day`. Read to the end: only there does the checksum of the archive's gzip tell.
-fn whole_trace(f: File, id: &str, day: f64) -> std::io::Result<bool> {
+fn whole_trace(f: impl Read, id: &str, day: f64) -> std::io::Result<bool> {
     let mut f = BufReader::new(f);
     let packed = f.fill_buf()?.starts_with(&[0x1f, 0x8b]);
-    let text: Box<dyn Read> = if packed { Box::new(MultiGzDecoder::new(f)) } else { Box::new(f) };
+    let text: Box<dyn Read + '_> = if packed { Box::new(MultiGzDecoder::new(f)) } else { Box::new(f) };
     let mut all = Vec::new();
     text.take(MOST_UNPACKED).read_to_end(&mut all)?;
     // Read as it will be when it is stored, so nothing passes here that is of no use there.
@@ -426,6 +434,17 @@ fn whole_trace(f: File, id: &str, day: f64) -> std::io::Result<bool> {
     let height = |p: &RawPoint| if let Alt::Feet(h) = p.alt { HEIGHTS_FT.contains(&h) } else { true } && p.alt_geom_ft.is_none_or(|h| HEIGHTS_FT.contains(&h));
     let real = |p: &RawPoint| height(p) && (0.0..=MOST_S).contains(&p.dt) && p.lat.abs() <= 90.0 && p.lon.abs() <= 180.0;
     Ok(t.icao == id && (day..day + 86_400.0).contains(&t.timestamp) && !t.trace.is_empty() && t.trace.iter().all(real) && t.trace.iter().any(|p| p.alt != Alt::Missing || p.alt_geom_ft.is_some()))
+}
+
+/// Writes one trace of the archive into `dir`. One that couldn't be read back later is as good as none: it isn't kept,
+/// and its aircraft is returned.
+fn keep_trace(dir: &Path, day: f64, name: &str, bytes: &[u8]) -> Result<Option<String>> {
+    let id = name.trim_start_matches("trace_full_").trim_end_matches(".json");
+    if !whole_trace(bytes, id, day).unwrap_or(false) {
+        return Ok(Some(id.to_string()));
+    }
+    crate::files::write_soon(&dir.join(name), bytes).with_context(|| format!("writing {name}"))?;
+    Ok(None)
 }
 
 fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -691,24 +710,29 @@ fn fetch_pool(cache: &Cache, date: &str, remote: &Remote, (mut pool, mut layout)
             layout = pool.keep_layout(&remote.version, layout)?;
         }
         let dir = pool.traces();
-        let save = |name: &str, bytes: &[u8]| crate::files::write_soon(&dir.join(name), bytes).with_context(|| format!("writing {name}"));
+        let (day, unusable) = (day0(date), std::sync::Mutex::new(Vec::new()));
+        let save = |name: &str, bytes: &[u8]| {
+            unusable.lock().unwrap().extend(keep_trace(&dir, day, name, bytes)?);
+            Ok(())
+        };
         let est = 2_000_000 * new.len() as u64;
         absent = read_traces(remote, &layout, &new, http::MAX_PARALLEL, budget, &save, &mut share(est, format!("flight data, {date}, their tracks")))
             .map_err(judged)?;
+        absent.extend(unusable.into_inner().unwrap());
     }
     // Of the ones just asked for: those fetched earlier say nothing about this archive.
     if absent.len() * 10 > new.len().max(10) {
-        return Err(anyhow!("{} of the {} aircraft nearby have no track in the archive", absent.len(), new.len()).context(Unusable));
+        return Err(anyhow!("{} of the {} aircraft nearby have no usable track in the archive", absent.len(), new.len()).context(Unusable));
     }
     if !absent.is_empty() {
         absent.sort_unstable();
-        ui.info(&format!("  no track in the archive for {}, so they can't be found", absent.join(", ")));
+        ui.info(&format!("  no usable track in the archive for {}, so they can't be found", absent.join(", ")));
     }
     if ids.is_empty() && std::fs::read_dir(pool.traces())?.next().is_none() {
         // Nothing flew there: an empty answer, not a store.
         std::fs::create_dir_all(area_root(cache).join("store"))?;
     } else {
-        let opts = IngestOptions { typedb_dir: Some(cache.typedb()), ..IngestOptions::default() };
+        let opts = IngestOptions { typedb_dir: Some(cache.typedb()), day0: Some(day0(date)), ..IngestOptions::default() };
         ingest_day(&pool.traces(), &area_root(cache).join("store"), &opts).with_context(|| format!("processing the {date} flights"))?;
     }
     // What `spans` promises has to be on the disk before it.
@@ -797,6 +821,19 @@ mod tests {
         assert!(p.dir.is_dir());
         p.renew("a 1 y").unwrap();
         assert!(!p.dir.is_dir());
+    }
+
+    #[test]
+    fn a_fetched_trace_that_is_of_no_use_is_told_and_not_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let day = day0("2026-12-20");
+        let keep = |bytes: &str| keep_trace(tmp.path(), day, "trace_full_000001.json", bytes.as_bytes()).unwrap();
+        for bad in ["xx", r#"{"icao":"000002","timestamp":1797724800,"trace":[[0,40.5,-83.2,1000]]}"#, r#"{"icao":"000001","timestamp":1797638400,"trace":[[0,40.5,-83.2,1000]]}"#] {
+            assert_eq!(keep(bad).as_deref(), Some("000001"), "{bad}");
+        }
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+        assert_eq!(keep(r#"{"icao":"000001","timestamp":1797724800,"trace":[[0,40.5,-83.2,1000]]}"#), None);
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
     }
 
     #[test]
