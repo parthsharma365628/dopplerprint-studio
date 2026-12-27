@@ -32,7 +32,7 @@ pub struct ClockCheck {
     pub earliest_s: f64,
     pub latest_s: f64,
     /// Start of the answer (s after the time given), so how far the clock seems to be off, and half the range of starts that
-    /// fit about as well: how well the sound knows it.
+    /// fit about as well, or more where the answer isn't in the middle of it: `uncertain_s` to either side holds them all.
     pub offset_s: f64,
     pub uncertain_s: f64,
     /// `offset_s` is more than `WARN_S`: the clock may be wrong.
@@ -60,7 +60,8 @@ impl ClockCheck {
         let shift = |s: f64| if s.abs() < 1.0 { "the time given".into() } else { format!("{} {}", fmt_duration(s), if s < 0.0 { "earlier" } else { "later" }) };
         let (first, last) = (shift(self.earliest_s), shift(self.latest_s));
         if let Some(s) = self.better_s {
-            return format!("the sound fits better if the recording started {}, just outside the ±{} given; allow more give or take to search there", shift(s), fmt_duration(self.given_tolerance_s));
+            let near = if s.abs() <= self.given_tolerance_s + COMPARABLE_S { "just " } else { "" };
+            return format!("the sound fits better if the recording started {}, {near}outside the ±{} given; allow more give or take to search there", shift(s), fmt_duration(self.given_tolerance_s));
         }
         match (self.corrected, self.pinned) {
             (true, _) => format!("that is outside the ±{} given, but the sound fits no start within it, so the clock was probably off", fmt_duration(self.given_tolerance_s)),
@@ -108,7 +109,7 @@ pub fn describe(ranked: &[Candidate], answer: &Candidate, given: &StartPrior, co
         earliest_s: lo,
         latest_s: hi,
         offset_s,
-        uncertain_s: 0.5 * (hi - lo),
+        uncertain_s: (hi - offset_s).max(offset_s - lo),
         far_off: offset_s.abs() > WARN_S,
         given_tolerance_s: 0.5 * (given.hi - given.lo),
         searched_s: REACH_S.max(0.5 * (given.hi - given.lo)),
@@ -193,6 +194,9 @@ mod tests {
         let c = describe(&ranked, &ranked[0], &given(120.0), false).unwrap();
         assert_eq!((c.offset_s, c.uncertain_s, c.far_off), (45.0, 20.0, true));
         assert_eq!(c.estimate(), "the clock seems off by +45 s, give or take 20 s; check that clock, it may be wrong");
+        // Its range reaches further to one side of this one: 5 s earlier, but 55 s later.
+        let c = describe(&ranked, &at(1010.0, 36.0, 0.0, "a"), &given(120.0), false).unwrap();
+        assert_eq!((c.earliest_s, c.latest_s, c.uncertain_s), (10.0, 65.0, 55.0));
         // Exactly 30 s, and less, is within what phones and people get wrong.
         let c = describe(&ranked, &at(970.0, 36.0, 0.0, "a"), &given(120.0), false).unwrap();
         assert!(!c.far_off && !c.estimate().contains("wrong"), "{c:?}");
@@ -206,6 +210,12 @@ mod tests {
         let c = describe(&near, &at(995.0, 60.0, 4000.0, "b"), &given(10.0), false).unwrap();
         assert_eq!((c.better_s, c.pinned), (Some(18.0), false));
         assert!(c.sentence().contains("fits better") && !c.sentence().contains("as well"), "{}", c.sentence());
+        assert!(c.sentence().contains("just outside"));
+        // BUG-20261228-44: starts far to both sides fit, so none is ruled wrong, and the best is no near miss.
+        let far = [at(1095.0, 130.0, 0.0, "a"), at(910.0, 128.0, 0.0, "a")];
+        let c = describe(&far, &at(995.0, 60.0, 4000.0, "b"), &given(10.0), false).unwrap();
+        assert_eq!((c.better_s, c.uncertain_s), (Some(95.0), 100.0));
+        assert!(!c.sentence().contains("just"), "{}", c.sentence());
         // One within it that fits about as well, or a corrected start, leaves nothing to say.
         assert_eq!(describe(&[near[0].clone(), at(1002.0, 127.0, 0.0, "a")], &near[0], &given(10.0), false).unwrap().better_s, None);
         assert_eq!(describe(&near, &near[0], &given(10.0), true).unwrap().better_s, None);
