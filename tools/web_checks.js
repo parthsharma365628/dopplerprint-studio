@@ -63,6 +63,14 @@ const go = async (p, base, hash) => { await p.goto(`${base}#${hash}`); await p.w
 const setStart = async (p, iso) => { await p.fill("#day", iso.replace(/^..(..)-(..)-(..).*/, "$3/$2/$1")); await p.fill("#clock", iso.slice(11)); };
 const startOf = (p) => p.evaluate(() => document.querySelector("#start").value);
 
+/** What the site would send of a file, as {same, bytes, sound} or {no, silent}. */
+const soundOf = (p, name, buffer) => p.evaluate(async ([name, s]) => {
+  const { soundOnly } = await import("./video.js"), f = new File([Uint8Array.from(atob(s), (c) => c.charCodeAt(0))], name);
+  try { const o = await soundOnly(f), a = await o.arrayBuffer(); let t = ""; for (const x of new Uint8Array(a)) t += String.fromCharCode(x); return { same: o === f, bytes: t, sound: await new OfflineAudioContext(1, 1, 48000).decodeAudioData(a).then((x) => x.length, () => 0) }; } catch (e) { return { no: e.message, silent: !!e.silent }; }
+}, [name, Buffer.from(buffer).toString("base64")]);
+/** An MP4 box. */
+const mp4Box = (kind, ...parts) => { const body = Buffer.concat(parts.map((x) => Buffer.from(x))), head = Buffer.alloc(8); head.writeUInt32BE(body.length + 8); head.write(kind, 4, "latin1"); return Buffer.concat([head, body]); };
+
 const CHECKS = {
   "FEAT-20261225-07: Find a plane says it is untested, asks for what is missing, sends the recordings as one body, and shows a path only when there is one": async (b, base) => {
     const example = sample("plane"), [f] = example.result.flights; let sent = null, reply = { status: "unknown", message: "No plane flying straight past fits.", flights: [] };
@@ -879,10 +887,7 @@ const CHECKS = {
     // Puts `x` at the end of the box named by the last of `names`, and makes every box around it longer. Nothing after the index moves, since it comes last or `late` moves it.
     const into = (file, names, x) => { let at = 0; const sizes = []; for (const n of names) { at = n === "moov" ? file.lastIndexOf(n) - 4 : file.indexOf(n, at + 8) - 4; sizes.push(at); } const end = at + file.readUInt32BE(at), out = Buffer.concat([file.subarray(0, end), x, file.subarray(end)]); for (const s of sizes) out.writeUInt32BE(out.readUInt32BE(s) + x.length, s); return out; };
     const p = await open(b, base); await go(p, base, "new");
-    const take = (name, buffer) => p.evaluate(async ([name, s]) => {
-      const { soundOnly } = await import("./video.js"), f = new File([Uint8Array.from(atob(s), (c) => c.charCodeAt(0))], name);
-      try { const o = await soundOnly(f), a = await o.arrayBuffer(); let t = ""; for (const x of new Uint8Array(a)) t += String.fromCharCode(x); return { same: o === f, bytes: t, sound: await new OfflineAudioContext(1, 1, 48000).decodeAudioData(a).then((x) => x.length, () => 0) }; } catch (e) { return { no: e.message, silent: !!e.silent }; }
-    }, [name, Buffer.from(buffer).toString("base64")]);
+    const take = (name, buffer) => soundOf(p, name, buffer);
     const clean = (r, what) => { assert.ok(!r.no, `${what}: ${r.no}`); assert.doesNotMatch(r.bytes, SECRET, what); assert.ok(r.sound > 180000, `${what} plays: ${r.sound}`); };
     const gps = box("udta", box("meta", "+40.7128-074.0060 THUMBNAIL"));
     // 83: no picture, but notes beside the sound.
@@ -910,6 +915,13 @@ const CHECKS = {
     // 86: nothing in the sound track.
     const stsz = video.indexOf("stsz", stbl) + 4, none = Buffer.from(video); none.fill(0, stsz + 12, stsz + 12 + 4 * none.readUInt32BE(stsz + 8)); assert.equal((await take("mute.mov", none)).silent, true);
     assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261227-05: sound alone that can't be rewritten is never sent unasked"(b, base) {
+    const data = path.join(WEB, "../../../dp-core/src/audio/testdata"), pieces = fs.readFileSync(path.join(data, "tone250-pieces.m4a")), p = await open(b, base); await go(p, base, "new");
+    const names = ["moov", "trak", "mdia", "minf", "stbl"], put = (names, x) => { let at = 0; const sizes = names.map((n) => (at = pieces.indexOf(n, at) - 4)), end = at + pieces.readUInt32BE(at), out = Buffer.concat([pieces.subarray(0, end), x, pieces.subarray(end)]); for (const s of sizes) out.writeUInt32BE(out.readUInt32BE(s) + x.length, s); return out; };
+    for (const [what, file] of [["as it is", pieces], ["notes in stbl", put(names, mp4Box("udta", "+40.7128 THUMBNAIL"))], ["notes in minf", put(names.slice(0, 4), mp4Box("dinf", "+40.7128"))]]) assert.match((await soundOf(p, "memo.mp4", file)).no, /fragments/, what);
+    await p.close();
   },
 
   async "FEAT-20261225-15 a file just chosen is checked for a usable plane, and can be sent whatever the check says"(b, base) {

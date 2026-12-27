@@ -56,17 +56,6 @@ function only(v, b, want) {
   if (b.type === "minf") kept.splice(-1, 0, box("dinf", box("dref", new Uint8Array([0, 0, 0, 0, 0, 0, 0, 1]), box("url ", new Uint8Array([0, 0, 0, 1])))));
   return box(b.type, ...kept);
 }
-/** Whether one piece of a fragmented file's index says only where samples are. */
-function plainPiece(v) {
-  const [moof] = boxes(v, 0, v.byteLength);
-  return [...boxes(v, moof.body, moof.end)].every((b) => b.type === "mfhd" || (b.type === "traf" && [...boxes(v, b.body, b.end)].every((x) => ["tfhd", "tfdt", "trun", "sbgp", "sgpd"].includes(x.type))));
-}
-/** Whether sound that has to be sent as it lies carries nothing but itself: every box is one of these, and all tracks are sound. */
-function bare(v, moov, top) {
-  const inside = (b, names) => [...boxes(v, b.body, b.end)].every((x) => names.includes(x.type));
-  return top.every((x) => ["ftyp", "styp", "sidx", "moov", "moof", "mdat", "mfra", "wide"].includes(x)) && inside(moov, ["mvhd", "trak", "mvex"])
-    && [...boxes(v, moov.body, moov.end)].filter((b) => b.type === "trak").every((t) => kindOf(v, t) === "soun" && inside(t, ["tkhd", "edts", "mdia"]) && inside(child(v, t, "mdia"), ["mdhd", "hdlr", "minf"]) && inside(child(v, t, "mdia", "minf"), ["smhd", "dinf", "stbl"]));
-}
 
 const kindOf = (v, trak) => { const b = child(v, trak, "mdia", "hdlr"); return b && type(v, b.body + 8); };
 
@@ -122,17 +111,16 @@ function notes(v, top) {
   return [box("udta", box("meta", new Uint8Array(4), box("hdlr", new Uint8Array(8), text("mdta"), new Uint8Array(13)), box("keys", count, ...all.map(([k]) => box("mdta", text(k)))), box("ilst", ...all.map(([, x], i) => box(i + 1, box("data", x))))))];
 }
 
-/** The file with only its first sound track, or the file itself when that is all it holds. Throws, with `silent` when there is no sound, when the picture can't be left out: then nothing may be sent unless the person says so. */
+/** The file with only its first sound track. Throws, with `silent` when there is no sound, when the picture can't be left out: then nothing may be sent unless the person says so. */
 export async function soundOnly(file) {
   if (!isVideo(file)) return file;
   if (!MP4.test(file.name)) return webmSound(file);
-  let kind = null, index = null, pieces = false; const data = [], top = []; let loose = false; // a piece with notes in it
+  let kind = null, index = null, pieces = false; const data = [];
   for (let at = 0; at + 8 <= file.size;) {
     const v = new DataView(await file.slice(at, at + 16).arrayBuffer()), name = type(v, 4); let size = v.getUint32(0), head = 8;
     if (size === 1 && v.byteLength === 16) { size = Number(v.getBigUint64(8)); head = 16; } else if (size === 0) size = file.size - at;
     if (size < head || at + size > file.size) no("the file is cut short");
-    top.push(name);
-    if (name === "moof") { pieces = true; if (size > INDEX_MAX) no("a piece of its index is too big"); loose ||= !plainPiece(new DataView(await file.slice(at, at + size).arrayBuffer())); }
+    if (name === "moof") pieces = true;
     if (name === "ftyp") kind = file.slice(at, at + size);
     if (name === "mdat") data.push([at + head, at + size]);
     if (name === "moov") { if (size > INDEX_MAX) no("its index is too big"); index = [at, at + size]; }
@@ -141,8 +129,6 @@ export async function soundOnly(file) {
   if (!index) no("it has no index");
   const v = new DataView(await file.slice(...index).arrayBuffer()), [moov] = boxes(v, 0, v.byteLength), all = [...boxes(v, moov.body, moov.end)], traks = all.filter((b) => b.type === "trak");
   const pictures = traks.filter((t) => kindOf(v, t) === "vide"), kept = traks.find((t) => kindOf(v, t) === "soun");
-  // Sound alone goes as it is only if it can't be rewritten and has nothing beside it.
-  if (!pictures.length && kept && (pieces || all.some((b) => b.type === "mvex") || !KNOWN.includes(track(v, kept).codec) || track(v, kept).even) && !loose && bare(v, moov, top)) return file;
   if (!traks.length) no("it has no tracks");
   if (!kept) throw Object.assign(new Error("it has no sound"), { silent: true });
   if (pieces || all.some((b) => b.type === "mvex")) no("it is stored in fragments");
