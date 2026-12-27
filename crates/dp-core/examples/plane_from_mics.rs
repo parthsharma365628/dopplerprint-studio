@@ -1,10 +1,11 @@
 //! Measures `array::locate` on simulated passes: `cargo run --release -p dp-core --example plane_from_mics -- [passes] [seed]`.
 //! Prints one Markdown row per condition. With a third argument: `height` shows when the height can be told, `page` the ways the
-//! app lines recordings up. See docs/research/plane_from_microphones_2026-12-25.md.
+//! app lines recordings up, `swaps` what happens when places are mixed up. See docs/research/plane_from_microphones_2026-12-25.md.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dp_core::app::plane::Clocks;
+use dp_core::array::mixup::mixup;
 use dp_core::array::simulate::{Faults, Path, record};
 use dp_core::array::{Curve, Flight, Outcome, Trust, Why, solve::locate};
 use dp_core::sim::noise::Pcg;
@@ -222,11 +223,57 @@ fn heights(passes: usize, seed: u64) {
     }
 }
 
+/// What `array::mixup` says about the places as they were, with two of them exchanged, and with all three moved.
+fn swaps(passes: usize, seed: u64) {
+    println!("| Condition | Places | Refused by the fit | Refused as mixed up | Answered with a note | Answered without one |\n|---|---|---|---|---|---|");
+    let d = Faults::default();
+    for (name, by, faults) in [
+        ("clap", Clocks::Clap, Faults { clock_s: 0.02, ..d }),
+        ("clap, places 15 m off", Clocks::Clap, Faults { clock_s: 0.02, mic_m: 15.0, ..d }),
+        ("start times, 0.5 s off", Clocks::Times, Faults { clock_s: 0.5, ..d }),
+    ] {
+        for (how, orders) in [("right", vec![[0, 1, 2]]), ("two exchanged", vec![[1, 0, 2], [2, 1, 0], [0, 2, 1]]), ("all three moved", vec![[1, 2, 0], [2, 0, 1]])] {
+            let next = AtomicUsize::new(0);
+            let work = || {
+                let mut n = [0usize; 4];
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    if i >= passes {
+                        return n;
+                    }
+                    let mut rng = Pcg::new(seed + i as u64);
+                    let (places, p, f0) = (mics(3, false, &mut rng), path(Case::Fair, &mut rng), spin(&mut rng, 60.0, 110.0));
+                    let order: [usize; 3] = orders[i % orders.len()];
+                    let mut rec = record(&[p], f0, &places, &[0.0; 3], &faults, &mut rng);
+                    rec.mics = order.map(|k| rec.mics[k]).to_vec();
+                    n[match locate(&rec, &by.trust()) {
+                        Outcome::CantTell(..) => 0,
+                        Outcome::Located(Flight { cost, .. }) => said(&rec, &by.trust(), cost),
+                        Outcome::Several(f) => said(&rec, &by.trust(), f.iter().map(|f| f.cost).fold(f64::MAX, f64::min)),
+                    }] += 1;
+                }
+            };
+            let n = std::thread::scope(|s| {
+                let jobs: Vec<_> = (0..std::thread::available_parallelism().map_or(4, |n| n.get())).map(|_| s.spawn(work)).collect();
+                jobs.into_iter().map(|j| j.join().unwrap()).fold([0; 4], |a, b| [0, 1, 2, 3].map(|k| a[k] + b[k]))
+            });
+            println!("| {name} | {how} | {} |", n.map(|k| format!("{:.0} %", 100.0 * k as f64 / passes as f64)).join(" | "));
+        }
+    }
+}
+
+fn said(rec: &dp_core::array::Recording, trust: &Trust, cost: f64) -> usize {
+    mixup(rec, trust, cost).map_or(3, |m| if m.better { 1 } else { 2 })
+}
+
 fn main() {
     let arg = |i: usize, d: u64| std::env::args().nth(i).and_then(|a| a.parse().ok()).unwrap_or(d);
     let (passes, seed) = (arg(1, 200) as usize, arg(2, 1));
     if std::env::args().nth(3).as_deref() == Some("height") {
         return heights(passes, seed * 1_000_000);
+    }
+    if std::env::args().nth(3).as_deref() == Some("swaps") {
+        return swaps(passes, seed * 1_000_000);
     }
     let d = Faults::default();
     let mut rows = vec![];

@@ -6,7 +6,7 @@ use super::start::{guesses, rough};
 use super::{CHI2_90_2, Curve, Flight, Outcome, Recording, Trust, Why};
 
 /// Flights within this much of the best `cost` are real alternatives (a likelihood ratio of about 90).
-const RIVAL: f64 = 9.0;
+pub(super) const RIVAL: f64 = 9.0;
 /// Mean squared misfit above which no straight flight explains the curves.
 const MISFIT: f64 = 1.5;
 /// Most the clocks, places, wind and climb may strain `Trust` together, as a sum of squares. Left to `MISFIT` alone,

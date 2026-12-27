@@ -4,7 +4,7 @@
 
 use rayon::prelude::*;
 
-use crate::audio::whiten::median;
+use crate::audio::whiten::{blank, median};
 
 pub(super) struct Comb {
     pub shifts: Vec<usize>,
@@ -54,12 +54,14 @@ impl Comb {
         c.par_chunks_mut(n_f)
             .zip(e.par_chunks(n_f))
             .for_each(|(o, row)| self.raw_row(row, o));
-        let step = (n_t / 4000).max(1);
+        // Frames without any sound would otherwise be the median of a recording with a long muted part.
+        let heard: Vec<usize> = blank(e, n_f).iter().enumerate().filter(|(_, b)| !**b).map(|(t, _)| t).collect();
+        let step = (heard.len() / 4000).max(1);
         let stats: Vec<(f32, f32)> = (0..n_f)
             .into_par_iter()
             .map(|u| {
                 let mut s = Vec::new();
-                let col: Vec<f32> = (0..n_t).step_by(step).map(|t| c[t * n_f + u]).collect();
+                let col: Vec<f32> = heard.iter().step_by(step).map(|&t| c[t * n_f + u]).collect();
                 let m = median(&col, &mut s);
                 let dev: Vec<f32> = col.iter().map(|x| (x - m).abs()).collect();
                 (m, (1.4826 * median(&dev, &mut s)).max(1e-3))

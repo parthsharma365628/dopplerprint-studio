@@ -380,6 +380,79 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   month are not tested** (`docs/research/many_days_2026-12-25.md`, with steps for testing on a GPU). Proof: `app::days::tests`,
   `app::many::tests`, `app::possible::tests`, `finds_the_day_when_only_the_time_of_day_is_known`,
   `a_whole_day_gives_possible_matches_and_no_answer`, and the web checks "An unknown date" and "Possible matches".
+- 2026-12-26 00:03 IST (Claude, thread "Check recordings and fill start time"), new entries FEAT-20261225-14 and FEAT-20261225-15, asked for by the
+  owner: `ACCEPTED` and `DONE` in the commits that name them. **14**: the start time is filled in from the audio's metadata, with a line that
+  says so and that it can be changed; it now also reads AudioMoth comments and the time field recorders write in WAV files. **15**: a file just
+  chosen is checked for a usable plane before any download. 14 of 14 plane recordings came out usable (one probably wrongly) and 14 of 15 everyday
+  sounds did not; passing cars and trains are untested (`docs/WEB.md`, "The first check"). No new outside code: both reuse the engine's own
+  listening and symphonia's tags. Proof: `app::filetime::tests`, `a_look_at_a_recording_keeps_nothing`, and the web checks with those two names.
+- 2026-12-26 01:50 IST (Claude, robustness), new entry FEAT-20261226-R1: `ACCEPTED` and `DONE` in `a8ca900`. Reads more recordings: Apple Lossless, AIFF, CAF, MP2, and long WAV files
+  (RF64, BW64), with symphonia's own readers. W64, WMA, AC-3 and Opus with more than two channels still aren't read, and say so. Proof: `audio/tests.rs`.
+- 2026-12-26 03:50 IST (Claude, thread "Hear planes through wind and traffic"), new entry FEAT-20261226-N1, proposed by Claude after the owner asked for new features: `ACCEPTED` and `DONE` in `3777cd0`.
+  When no usable plane is heard, the engine listens again with wind, traffic and voices levelled out across pitch. An open-source noise reducer (noisereduce, MIT) was tried
+  first and lost tones, so none is used. On 240 noisy mixes not used for tuning: 171 right tones instead of 157, 41 wrong instead of 39. On the 24 mixes it changes that
+  could be searched: 10 answers within 1 km instead of 5, 5 over 1 km instead of 1; with a wrong start time 4 answers instead of 3 (`docs/research/noise_2026-12-26.md`).
+  Proof: `a_second_listen_only_when_nothing_was_heard`, `levelling_across_pitch_removes_noise_that_raises_only_some_pitches` and the web check "FEAT-20261226-N1".
+- 2026-12-26 11:00 IST, addition to FEAT-20261226-N1, asked for by the owner: `DONE` in the commit that adds this line. The result and the first check say that wind, traffic,
+  voices and other noise can change the answer when noise nearly hides the plane. It warns on 6 of 39 phone clips as they are and 92 of 94 with noise 12 dB louder added.
+  Proof: the web check "FEAT-20261226-N1: a noisy recording says that noise can change the answer".
+- 2026-12-26 02:52 IST (Claude, thread "Locate many recordings at once"), new entry FEAT-20261226-M1, OPTIONAL: `ACCEPTED` and `DONE` in the commit that adds this line. The owner
+  asked for new features overnight; the idea is Claude's. "Several recordings": add files or a folder, each is checked for a usable plane and its start time, the ticked ones are searched one
+  after another, and a table shows the results and can be saved for a spreadsheet. The engine and the server are unchanged. Reading dropped folders is from file-selector (MIT).
+  Not measured: how many wrong answers a long list gives. Proof: the two web checks "FEAT-20261226-M1".
+- 2026-12-26 01:25 IST (Claude, same spot thread), new entry FEAT-20261226-S1, chosen by the owner from a list of ideas: `ACCEPTED`, `DONE` in the commits that name it.
+  Search several recordings made at one spot, at any times, as one: each keeps its own clock and flights, and their scores are added. A
+  recording that fits no better than flights from other times would is left out. This is the "same-site" idea in echolocate's `fuse-site`
+  ([note](docs/research/similar_projects_2026-11-05.md)); no code was taken, as it has to work on this engine's own scores.
+  On real clips from one site, half the answers lay within 0.22 km for pairs and 0.05 km for threes (0.35 km alone) with times known to 10 s, and 0.16 km for
+  pairs (0.91 km alone) at 60 s. With all times wrong: 0 answers of 16 at 10 s, but 4 of 13 at 60 s, 3 of which the ordinary search gives too
+  ([measurements and limits](docs/research/recordings_together_2026-12-26.md)). Proof: `one_other_recording_cannot_overrule_the_first`,
+  `recordings_of_one_spot_are_searched_as_one`, `recordings_of_one_spot_can_be_searched_together`, and the web check with this number.
+- 2026-12-26 01:45 IST (Claude, same spot thread), new entry FEAT-20261226-S2, chosen by the owner from a list of ideas: `ACCEPTED`, `DONE` in the
+  commit that names it. Record on a phone while the computer searches: a code on Locate opens the site on the phone over https. This is the
+  https route that FEAT-20261225-03 left open. Reused: tiny_http's own https with a current rustls, rcgen, qrcode. Checked with Chromium as the
+  phone, **not on a real phone**. Proof: `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on` and the web check with this number.
+- 2026-12-26 03:05 IST (Claude, thread "Find a recording's clock error"), new entry FEAT-20261226-01, from the owner's request for new features:
+  `ACCEPTED` and `DONE` in the commits that name it. Notices that the start time given is wrong when only another start within 2 minutes fits, and
+  otherwise says how far the spot moves if the clock was 30 s off. Outdoor sites: 7 right and 1 wrong, from 5 and 3 (used for tuning). Phone clips
+  with the clock 15 to 80 s off: 3 right and 18 wrong, from 1 and 18, so **most clock errors can't be recovered**. Right times: unchanged. Wrong
+  hours: 2 false answers in 40, from 3. No open source version was found. Proof: `app::clock::tests`, `a_wrong_clock_is_found_from_a_turning_flight`, the web check
+  "FEAT-20261226-01" and `docs/research/clock_error_2026-12-26.md`.
+- 2026-12-26 03:10 IST (Claude, report thread), new entry FEAT-20261226-S3, part of the owner's request for new features: `ACCEPTED` and `DONE` in the commit that adds
+  this line. "Save a report" on a result makes one HTML page that opens and prints without the app. Reuse considered: jsPDF and html2canvas (both MIT) would add
+  hundreds of kilobytes and turn text into pictures, and every browser already prints a page to PDF, so no outside code was added. The old link
+  "Standalone report" is now called "Interactive map page", because it needs the internet for its map. Proof: the web check "Report: one page". Printed only by Chromium.
+- 2026-12-26 16:10 IST (Claude, thread "Speed up the plane search"), new entries FEAT-20261226-02 and FEAT-20261226-03, asked for by the owner on the condition that nothing gets
+  less accurate: `ACCEPTED` and `DONE` in the commits that name them. **02**: a faster search (a rough look first, the sound prepared once), and the first match shown while it is still
+  being checked. On the 40 phone clips the place and status were the same as before in 200 of 200 searches, right and wrong start times together. **03**: heavy work goes to an NVIDIA
+  card when there is one, and Settings chooses where light and heavy work run. On a laptop RTX 3050 the answers were the same in 80 runs, and whole searches 2 to 2.8 times as fast as on its
+  processor where there is heavy work ([measurements and limits](docs/research/faster_search_2026-12-26.md)). Proof: the web checks with these numbers,
+  `batches_go_where_they_were_sent`, `every_choice_reads_back`, `a_tighter_limit_only_leaves_out_what_costs_more`.
+- 2026-12-26 17:00 IST (Claude, same spot thread), FEAT-20261226-S2: the owner's first try on a real phone could not connect to a Windows PC. Cause: the
+  Windows firewall's question had been declined, and Windows doesn't ask twice. Two weak spots found meanwhile: the address was the system's way out, which a VPN takes over, and the page said little. Now the Wi-Fi comes first, another connection can be chosen, and
+  the page warns about the firewall beforehand, shows how far the phone got and what to try. Proof: `phone::tests`, `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on`, and the web
+  check "A phone that can't connect gets help". After allowing the app, a recording made on the
+  owner's phone (model not known) arrived on their Windows PC.
+- 2026-12-26 19:20 IST (Claude, thread "Add plane-finding with 2-3 mics"), FEAT-20261225-07 in the app: `ACCEPTED` and `DONE` in `7564b99` (engine) and `07b9829` (page). The owner gave the go-ahead on
+  26 December. "Find a plane" takes 2 or 3 recordings with their places, lined up by a clap or, with three, by start times. It says that it was **only tried on simulated planes**; real recordings are still to come, and
+  there is no capture app or network. No solver threshold changed. 100 simulated passes per row: 3 microphones by clap 100 % placed, 9 / 25 m; 2 by clap 87 %, always with a mirror image, 13 / 40 m on the
+  right side; 3 by start times 0.5 s off 100 %, 15 / 35 m. Weakest case: 2 microphones and a wrong clap, 12 % plainly wrong ([tables and limits](docs/research/plane_from_microphones_2026-12-25.md#in-the-app-26-december-2026)).
+  Proof: `app::plane` tests, `plane_from_mics`, `recordings_of_one_plane_arrive_apart_and_are_not_kept`, and the web check "Find a plane".
+- 2026-12-26 18:35 IST (Claude, thread "Build the newly listed features"), FEAT-20261226-04, shareable result card, picked by the owner on the reviewer's list at 18:24 IST: `ACCEPTED`. A screenshot of the page
+  leaves out how sure the answer is, and the map, the picture of the sound and the wording already exist for the report, so it is small. The bugs open on the mirror are being fixed in the thread
+  "Prepare the first beta release", so this doesn't hold them up.
+- 2026-12-26 18:35 IST (Claude, same thread), FEAT-20261226-05, video input, picked by the owner at the same time: `ACCEPTED`. The decoder already opens the containers phones use, so most of the work is
+  picking the sound track, the start time and what the page says. Following a plane in the picture stays out, as the entry says.
+- 2026-12-26 18:50 IST (Claude, same thread), FEAT-20261226-04: `DONE` in the commit that adds this line. "Save a picture" on a result shows the card first, with a warning that it gives the place away. The entry
+  asks for the date and time on every card; a card that can't tell leaves them out, because with the time others could go on searching (the point of BUG-20261226-28). It doesn't name a claimed place either.
+  Drawn with the browser's own canvas from the report's map and sound, so no outside code was added. Proof: the web check with this number, which reads what is written on a found, a can't-tell and a claim-check card.
+- 2026-12-26 19:35 IST (Claude, same thread), FEAT-20261226-05: `DONE` in the commit that adds this line. The decoder already read the sound of MP4, MOV, WebM and MKV videos. New: the page takes the sound track
+  out before sending, so size limits, playback and storage work as for a voice memo, and the start time follows FEAT-20261225-14. An iPhone's own date with its UTC offset comes first. The other date in a video
+  counts only when an iPhone or Android phone made it, because many cameras write local time there; otherwise the start stays unknown. Before, such a video's time was believed. Reuse considered: mediabunny (MPL-2.0)
+  and mp4box.js (BSD) take tracks out as well, but write a new index without the video's own dates, and add hundreds of kilobytes. ffmpeg would have to be shipped. Measured: a made-up flyover as a video, as its sound
+  alone and as cut by the page gave the same spot, score and region. **Not tried on a video from a real phone.** Not covered: AVI, and 3GP with AMR sound. Proof: `a_video_gives_its_time_only_when_its_zone_is_known`,
+  `every_kind_of_recording_keeps_its_length_and_pitch`, and the web check with this number.
+
 
 ## Reviewer notes preserved from mirror (pre-13:45)
 

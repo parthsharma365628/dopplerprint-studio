@@ -22,6 +22,8 @@ decode_band ─► log-f STFT (wins 0.5/1/2 s) ─► whiten ─► combine_max 
   - The number trimmed is reported as `AudioInfo::trimmed_samples`. `events/measure/decode_align.rs` checks the lag against ffmpeg: 0 samples for AAC, Opus/Ogg, Opus/WebM and MP3. Opus end padding is not trimmed, so the output is about 650 samples longer than ffmpeg's at the tail.
 - Channels are averaged to mono f32. Where they cancel each other out, as when one of two was wired the wrong way round, the loudest one is used alone (the
   mean is 20 dB below it). `mono` in `web/trim.js` does the same for the page's own picture and cuts.
+- Frames without any sound (90 dB below the mean power: a muted part, or one filled with zeros) are left out of every running level and median, and are 0 in
+  the whitened image. Otherwise more silence than sound becomes the usual level and no plane stands out (BUG-20261227-03).
 - A corrupt packet becomes silence of the same length, so that later sound keeps its time, and is counted in `AudioInfo::skipped_packets`. With more
   of them than good ones, the recording is refused as too damaged. A file cut short gives the sound it has, unless what is missing is the
   index an M4A keeps at its end. A decoder that panics ends in a message, not a crash. A sample-rate change in mid-stream is an error.

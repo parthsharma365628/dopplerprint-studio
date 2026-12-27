@@ -141,7 +141,9 @@ fn tags(path: &Path) -> Vec<Written> {
         .filter_map(|t| {
             let date = matches!(t.std_key, Some(StandardTagKey::Date | StandardTagKey::OriginalDate | StandardTagKey::EncodingDate))
                 || DATE_KEYS.contains(&t.key.as_str());
-            (date || t.std_key == Some(StandardTagKey::Comment) || t.key == "ICMT").then(|| Written { date, key: t.key.clone(), value: t.value.to_string() })
+            // Texts in a WAV file end in a zero byte, which is no part of the date.
+            let value = || t.value.to_string().split('\0').next().unwrap_or_default().trim().to_string();
+            (date || t.std_key == Some(StandardTagKey::Comment) || t.key == "ICMT").then(|| Written { date, key: t.key.clone(), value: value() })
         })
         .collect()
 }
@@ -372,6 +374,17 @@ mod tests {
         let f = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
         std::fs::write(f.path(), chunk(b"RIFF", &body)).unwrap();
         f
+    }
+
+    #[test]
+    fn wav_date_ending_in_a_zero_byte_is_read() {
+        let made = |s: &str| [b"INFOICRD".to_vec(), (s.len() as u32).to_le_bytes().to_vec(), s.as_bytes().to_vec(), vec![0; s.len() % 2]].concat();
+        let read = |s: &str| recording_time(wav(&[(b"LIST", made(s))]).path());
+        let plain = read("2026-09-08T09:23:32-04:00");
+        assert!(matches!(plain, FileTime::Found(t, _) if t == 1_788_873_812.0), "{plain:?}");
+        assert_eq!(read("2026-09-08T09:23:32-04:00\0"), plain);
+        assert_eq!(read("2026-09-08T09:23:32-04:00\0\0\0"), plain);
+        assert_eq!(read("2026-09-08T09:23:32\0"), read("2026-09-08T09:23:32"));
     }
 
     #[test]

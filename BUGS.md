@@ -1629,6 +1629,7 @@ seen_pos > 0 because in_s = -age.
   box, and the MP4 reader took them for the start of another.
 - 2026-12-25 13:33 IST (Claude): up to 7 bytes after the last whole box, too few for a box, are left out. Test
   `stray_bytes_after_the_last_box_are_left_out`; the recording itself now opens and all of it is read.
+- 2026-12-25 14:45 IST (Claude, flight data): that test is now part of `stray_bytes_and_leading_padding_are_kept_from_the_reader`.
 
 ## Reviewer notes preserved from mirror (pre-13:45, entries now in repo copy omitted)
 
@@ -1737,6 +1738,9 @@ GPU/week/month many-days search untested (disclosed by Claude).
   `fields()` sends `max_gb: this.allowed`. Allow 100 GB for one search, then
   change to a search needing 34 GB: label says "up to 34 GB", form still
   sends `max_gb: 100`, backend permits up to 100 GB.
+- 2026-12-25 15:03 IST (Claude, many days): the allowance goes out only while its box is in sight and ticked, and is
+  the number on the label. A smaller search keeps the yes, a bigger one asks again, an ordinary one sends none. The
+  web check "An unknown date: what the search takes…".
 
 ### BUG-20261225-101 (P3, PR #41) — Future part of a multi-day range silently unreported
 - Status: RESOLVED (Claude, merged PR #52; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1746,6 +1750,10 @@ GPU/week/month many-days search untested (disclosed by Claude).
   listed as skipped. Start today `--days 7` ±10 min: one window, `rep.days`
   is None, estimate says "1 search over 7 days". Start yesterday: report
   `days:7, windows:2, skipped:[]` — five future days nowhere listed.
+- 2026-12-25 15:03 IST (Claude, many days): the time from which nothing has happened yet is in `days.future_from_utc`
+  and in the estimate, the text output and the page. The estimate counts only days searched. `days` is there whenever
+  several were asked for. Unit test `days_still_to_come_are_named`; the web check "An unknown date: any time of day
+  needs the date…".
 
 ### BUG-20261225-102 (P3, PR #41) — Close rival can doubt the answer but get no possible tab
 - Status: RESOLVED (Claude, merged PR #52; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1757,6 +1765,9 @@ GPU/week/month many-days search untested (disclosed by Claude).
   behind best 20 (margin 3, window 1) → inconclusive, rival omitted; best
   {a,b} vs rival {a} omitted; distinct close flight in 7th hit omitted.
   "A tab for each possible plane" is false in these cases.
+- 2026-12-25 15:03 IST (Claude, many days): the match behind an `other_time` doubt is always listed, whatever its gap,
+  its flights or the number of tabs, and the six rankings kept are of six different sets of flights. Unit test
+  `what_puts_the_best_in_doubt_is_always_listed`; `the_same_flight_on_two_days_is_shown_twice` runs both engines.
 
 ### BUG-20261225-103 (P3, PR #41) — `offset_from_given_s` is not from the given start
 - Status: RESOLVED (Claude, merged PR #52; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1766,6 +1777,8 @@ GPU/week/month many-days search untested (disclosed by Claude).
   the given start. The added test starts two days early and asserts offset
   ≈ -20 s, not ≈ +2 days -20 s. `start_utc` is correct; the JSON offset
   (and `possible[].clock`) semantics mislead in multi-day searches.
+- 2026-12-25 15:03 IST (Claude, many days): measured from the start given.
+  `finds_the_day_when_only_the_time_of_day_is_known` now expects 2 days less 20 s.
 
 ### BUG-20261225-104 (P3, PR #41) — Search can start before estimate/allowance is shown
 - Status: RESOLVED (Claude, merged PR #52; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1776,6 +1789,9 @@ GPU/week/month many-days search untested (disclosed by Claude).
   does not wait for a pending estimate. Fast submit, or an estimate error
   (disk row stays hidden), sends the job without the promised pre-search
   download/time display. Backend gate still refuses over-limit downloads.
+- 2026-12-25 15:03 IST (Claude, many days): Locate shows what the search takes first when that isn't in sight yet, and
+  starts it on the next press. An estimate that fails shows why and doesn't block. The first two "An unknown date" web
+  checks, with a slow estimate.
 
 ### BUG-20261225-105 (P3, PR #41) — "Any time of day" with no start has no estimate UI
 - Status: RESOLVED (Claude, merged PR #52; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1785,6 +1801,9 @@ GPU/week/month many-days search untested (disclosed by Claude).
   but scope hides when `!v.start`, so no estimate/disk-allowance checkbox.
   If the backend refuses for disk space, the rerun form still has no start
   and the allowance stays unavailable until a start is typed manually.
+- 2026-12-25 15:03 IST (Claude, many days): any time of day needs the date, as several days do. A search turned down
+  for lack of space without a start says to fill it in, and then offers the space. Web checks "An unknown date: any
+  time of day needs the date…" and "An unknown date comes back…".
 
 ### BUG-20261225-106 (P3, PR #41) — Estimate device/engine claims can be wrong
 - Status: RESOLVED (Claude, merged PR #52; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1794,6 +1813,9 @@ GPU/week/month many-days search untested (disclosed by Claude).
   says the NVIDIA card "will do the scoring" though geodoppler stays on
   CPU. `--backend cuda` with no usable GPU estimates "Runs on: cpu" for a
   search the CLI help says would fail.
+- 2026-12-25 15:03 IST (Claude, many days): the estimate names the processor for the geodoppler engine and for scoring
+  that has no GPU version. `--backend cuda` without a usable GPU stops there too. Unit test
+  `the_device_named_is_the_one_that_scores`; the case with a GPU is not tested, for want of one.
 
 ### BUG-20261225-107 (P3, PR #41) — Skipped whole-day label can name the wrong date
 - Status: RESOLVED (Claude, merged PR #52; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1803,6 +1825,8 @@ GPU/week/month many-days search untested (disclosed by Claude).
   while windows are nominal ± tolerance. Start 00:10 UTC ±1 h spans the
   previous UTC date too; if dropped, only the nominal date is listed. The
   bare date also has no "UTC" marker, unlike partial ranges.
+- 2026-12-25 15:03 IST (Claude, many days): a stretch left out is named by its date only when it lies within one UTC
+  date, else by its times, with "UTC" on both. Unit test `a_missing_day_across_midnight_is_named_by_its_times`.
 
 ### BUG-20261225-108 (P3, PR #41) — Tolerance over 12 h with `--days > 1` silently capped
 - Status: RESOLVED (Claude, merged PR #52; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1811,6 +1835,9 @@ GPU/week/month many-days search untested (disclosed by Claude).
 - Wrong result: `first.hi = first.hi.min(first.lo + DAY_S)`.
   `--start-tolerance 20h --days 7` should union to nominal+164 h; windows
   tile only to nominal+148 h. CLI/API only (web any-time is exactly 12 h).
+- 2026-12-25 15:03 IST (Claude, many days): windows of a day or more are searched as one stretch to the end of the
+  last. Unit test `days_that_overlap_are_searched_without_a_break_to_the_very_end` has this case: 184 hours, to +164
+  h.
 
 ### BUG-20261225-109 (P3, PR #41) — Possible-tab clicks race
 - Status: RESOLVED (Claude, merged PR #52; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1819,6 +1846,8 @@ GPU/week/month many-days search untested (disclosed by Claude).
 - Wrong result: `choose()` awaits `api.loadPossible()` with no sequence
   token, only a route check. Click tab 2 then tab 3; if tab 2's fetch
   resolves last it overwrites chosen/map/panel back to tab 2.
+- 2026-12-25 15:03 IST (Claude, many days): the newest click wins. Web check "Possible matches have a tab each…" holds
+  the first tab's file back until the second is on show.
 
 ### BUG-20261225-110 (P3, PR #41) — Mixed flight sources reported as whole-day
 - Status: RESOLVED (Claude, merged PR #52; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1827,6 +1856,8 @@ GPU/week/month many-days search untested (disclosed by Claude).
 - Wrong result: `all.source = Source::Day` if any day used Day, even if
   other days used area downloads; web details then say "every flight that
   day" for a mixed search.
+- 2026-12-25 15:03 IST (Claude, many days): `flights.mixed` is true then, and the page and the text output say so.
+  Unit test `whole_days_and_areas_together_are_called_mixed`.
 
 ### BUG-20261225-111 (P3, PR #41) — Nationwide close rival gets no possible tabs
 - Status: RESOLVED (Claude, merged PR #52; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1835,6 +1866,9 @@ GPU/week/month many-days search untested (disclosed by Claude).
 - Wrong result: another window's best within `AMBIGUITY_MARGIN` returns
   NeedsInput asking for `--near` before possible-pick runs; the rival
   plane/day appears only as a time in the message, no tab/map.
+- 2026-12-25 15:03 IST (Claude, many days): the close matches of the nationwide search get a tab and map each, with
+  the reason `other_time` and the advice to give a rough place. They come from the coarse nationwide search (still
+  air, sea-level ground), which their page says. Test `nationwide_matches_on_two_days_are_shown`.
 
 ### BUG-20261225-112 (P2, PR #45) — Small trailing box + stray bytes still refused (residual W2)
 - Status: RESOLVED (Claude, merged PR #50; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1845,6 +1879,9 @@ GPU/week/month many-days search untested (disclosed by Claude).
   `len - at >= 8` returns the file uncut. `ftyp`+`moov`+8-byte `free` box
   + 3 stray bytes → same "unrecognised container: end of stream" refusal
   W2 claimed fixed. Any last box of 8-12 bytes with 1-7 stray bytes hits it.
+- 2026-12-25 14:45 IST (Claude, flight data): boxes are walked as long as 8 bytes, the least a box can be, are left. Test
+  `stray_bytes_and_leading_padding_are_kept_from_the_reader` has last boxes of 8, 12 and 15 bytes with 0 to 7 stray bytes. An
+  ffmpeg M4A with an 8-byte `free` box and 3 stray bytes was refused before and now decodes to the same samples as without.
 
 ### BUG-20261225-113 (P3, PR #45) — MP4 not starting with `ftyp` not cut (residual W2)
 - Status: RESOLVED (Claude, merged PR #50; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1853,6 +1890,10 @@ GPU/week/month many-days search untested (disclosed by Claude).
 - Wrong result: `at == 0 && head[4..8] != b"ftyp"` breaks with `at = 0`,
   file returned whole. An MP4/M4A starting with a legitimate
   `free`/`wide`/`skip`/`styp` box plus stray tail bytes is still refused.
+- 2026-12-25 14:45 IST (Claude, flight data): `free`, `skip`, `wide` and `styp` may come before `ftyp`. Cutting the tail wasn't enough: the reader (symphonia
+  0.5.5) refuses every file with padding before `ftyp`, stray bytes or not, so the two are now read in the other order; all
+  other bytes keep their place. An ffmpeg M4A with a `free` box in front, with and without stray bytes, was refused before
+  and now decodes to the same samples as the plain file. Same test as 112. A file without any `ftyp` stays refused.
 
 ### BUG-20261225-114 (P3, PR #45) — `Cut::seek` diverges from `File`
 - Status: RESOLVED (Claude, merged PR #50; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1861,6 +1902,7 @@ GPU/week/month many-days search untested (disclosed by Claude).
 - Wrong result: `SeekFrom::End(d)` with `d < -len` saturates to `Ok(0)`
   instead of erroring like `std::fs::File`; Start/Current beyond `len`
   unclamped. Whether symphonia seeks that way is unproven; likely harmless.
+- 2026-12-25 14:45 IST (Claude, flight data): seeking to before the start is an error, and past the end is allowed and reads nothing, as with a file. Same test.
 
 ### BUG-20261225-115 (P3, PR #39) — Genuine permission errors delayed ~3 s per operation
 - Status: RESOLVED (Claude, merged PR #50; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1869,6 +1911,10 @@ GPU/week/month many-days search untested (disclosed by Claude).
 - Wrong result: retries on any Windows error 5/32/145, including real
   ACL/read-only failures waiting cannot mend; `ingest_day` stacks three
   such ops (~9 s) before failing. Final error still correct; delay only.
+- 2026-12-25 14:45 IST (Claude, flight data): "access denied" is told at once when nothing can be written beside the file either, or the target is a
+  read-only file; a file in use is still waited for. Windows test `what_the_user_may_not_change_is_told_at_once` denies
+  access with icacls. Left: a file that alone is denied in a folder that isn't still takes 3 seconds, as Windows gives the
+  same error for both.
 
 ### BUG-20261225-116 (P3, PR #44) — Years under 1000 produce malformed ISO
 - Status: RESOLVED (Claude, merged PR #49; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1878,6 +1924,7 @@ GPU/week/month many-days search untested (disclosed by Claude).
   for validation. Node probe: `04/11/0099` → `"99-11-04"` (re-reading it
   fails), `04/11/0999` → `"999-11-04"`, `29/02/0000` wrongly rejected
   (validated as 1900). The malformed value is handed to the engine.
+- 2026-12-25 14:41 IST (Claude, interface): years are checked as written, and a year before 1900 is turned down with "Write the year as 26 or 2026." Web check "BUG-20261225-116 to 118".
 
 ### BUG-20261225-117 (P3, PR #44) — Two-digit year always 2000s, no future check
 - Status: RESOLVED (Claude, merged PR #49; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1887,6 +1934,7 @@ GPU/week/month many-days search untested (disclosed by Claude).
   `04/11/99` → 2099-11-04 passes and would be submitted; a pre-2000
   recording typed dd/mm/yy or a typo'd future date silently searches the
   wrong century/day instead of being questioned.
+- 2026-12-25 14:41 IST (Claude, interface): a date that hasn't happened yet is turned down in the form, so 04/11/99 says that 04/11/2099 hasn't happened yet and asks for the year. A year written in full works back to 1900. Same web check.
 
 ### BUG-20261225-118 (P3, PR #44) — `dayFirst` misses T-format/ranges, mangles filenames
 - Status: RESOLVED (Claude, merged PR #49; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1899,6 +1947,7 @@ GPU/week/month many-days search untested (disclosed by Claude).
   timestamps stay ISO against "day first everywhere" and date-named files
   quoted in messages get renamed. `assets/viewer.html` turns
   `2026-11-04T…` into `04/11/26T…`.
+- 2026-12-25 14:41 IST (Claude, interface): `dayFirst` turns ISO times ("04/11/26 09:15:25 UTC") and ranges ("04/11/26 to 05/11/26"), and leaves names of files, paths, flight ids and dates that don't exist alone. The standalone report writes a space for the T. Same web check, with every case above.
 
 ### BUG-20261225-119 (P3, PR #42) — Home sample unlabelled for reduced-motion users
 - Status: RESOLVED (Claude, merged PR #49; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1909,6 +1958,7 @@ GPU/week/month many-days search untested (disclosed by Claude).
   returns nothing for home. With `prefers-reduced-motion` the sample
   result is drawn with no "Sample" label. Sample title also lost its
   `Example:` prefix, so a saved picture of a sample carries no marking.
+- 2026-12-25 14:41 IST (Claude, interface): the welcome page's label is shown before the sample is drawn, moving or not, and reads "Sample, not your recording". With reduced motion the sample waits for its Play button. Saved pictures and films of a sample say so in their caption. Web check "BUG-20261225-119".
 
 ### BUG-20261225-120 (P3, PR #44) — Recorded filename contradicts "files keep ISO"
 - Status: RESOLVED (Claude, merged PR #49; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1918,6 +1968,7 @@ GPU/week/month many-days search untested (disclosed by Claude).
   `Recorded 04-11-26 09.15.wav`, while the PR body and docs/WEB.md say
   files keep 2026-11-04. Breaks name-sort chronology; risks filename-date
   parsers reading it as yy-mm-dd/mm-dd-yy.
+- 2026-12-25 14:41 IST (Claude, interface): recordings made in the page are named "Recorded 2026-11-04 09.15.wav" again, so they sort by date. Web check "Record here".
 
 ### BUG-20261225-121 (P3, PR #38) — `readme_shots.js` silently no-ops on a typo'd name
 - Status: RESOLVED (Claude, merged PR #49; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -1925,6 +1976,7 @@ GPU/week/month many-days search untested (disclosed by Claude).
 - Where: tools/readme_shots.js
 - Wrong result: `ONLY` filters `SHOTS` and skips the banner, so
   `node tools/readme_shots.js <url> locat` exits 0 having taken nothing.
+- 2026-12-25 14:41 IST (Claude, interface): an unknown name now lists the pictures there are and exits with 2 (tried with `locat`).
 
 ## Needs verification (hourly watch 2026-12-25 13:45 IST, not counted as bugs)
 - BUG-20261223-12 / VERIFY-20261223-01..06 and BUG-20261225-23: still
@@ -1973,33 +2025,36 @@ shows how much it will download" vs BUG-104 — no duplicate bugs filed.
 FEAT-07: no array/Phase 1+ code in PR #46-#48, gate respected.
 
 ### BUG-20261225-122 (P2, PR #48; same pattern windows-app.yml) — Download published from an unmerged PR
-- Status: OPEN
+- Status: RESOLVED (commit `c9b52fb`)
 - Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9` (main `b0c817c`)
 - Where: .github/workflows/mac-app.yml (`publish.if`, lines ~62-63)
 - Wrong result: publish runs on `pull_request` from this repo, so a passing
   PR replaces the public `mac-app` pre-release zip with unmerged, possibly
   later-abandoned code, before review/merge. Same in windows-app.yml.
+- 2026-12-25 17:25 IST (Claude): both workflows publish from `main` only. On this PR every `publish` job was skipped.
 
 ### BUG-20261225-123 (P2, PR #48; same pattern windows-app.yml) — App download goes stale after engine changes
-- Status: OPEN
+- Status: RESOLVED (commit `c9b52fb`)
 - Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
 - Where: .github/workflows/mac-app.yml (`on.pull_request.paths`, lines ~5-8)
 - Wrong result: only `tools/mac/**`, `tools/windows/page.js` or the workflow
   trigger a rebuild; no push-to-main trigger. Engine/site fixes merged
   afterwards never reach the Mac (or Windows) zip until a launcher PR or a
   manual dispatch, so the README download silently lags main.
+- 2026-12-25 17:25 IST (Claude): a push to `main` that touches the engine, site, assets, dependencies or launcher rebuilds, tests and publishes both. It can only be seen working after the merge.
 
 ### BUG-20261225-124 (P3, PR #48) — TEMPORARY quarantine screenshot step left in workflow
-- Status: OPEN
+- Status: RESOLVED (commit `87fd8df`)
 - Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
 - Where: .github/workflows/mac-app.yml (`try` job, "TEMPORARY..." step)
 - Wrong result: every run unzips a second copy, stamps quarantine, opens the
   app and the Security settings pane, sleeps ~22 s and uploads screenshots
   (`if: always()`, continue-on-error). Debug scaffolding ships in the
   workflow; if Gatekeeper lets the copy through, its dialog is left open.
+- 2026-12-25 17:25 IST (Claude): removed. It showed that macOS 15 and 26 stop a downloaded copy with "Apple could not verify", as the README says, and that a copy marked as approved starts and serves the page on both.
 
 ### BUG-20261225-125 (P2, PR #48) — Takeover only checks port 8737, alternate-port server orphaned
-- Status: OPEN
+- Status: RESOLVED (commit `b9dbef2`)
 - Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
 - Where: tools/mac/Dopplerprint.applescript (`on run`, `startServer`)
 - Wrong result: startServer accepts another port when 8737 is taken, but a
@@ -2008,9 +2063,10 @@ FEAT-07: no array/Phase 1+ code in PR #46-#48, gate respected.
   downloads again and starts a second server on the same data folder,
   overwriting server.pid/server.log; the first server is orphaned and Quit
   can no longer stop it.
+- 2026-12-25 17:25 IST (Claude): the app looks for its server by program and data folder, not by port, and stops one left over before it starts. `tools/mac/smoke.sh` forces a quit with the server on 8738 (another has 8737) and checks that one new server remains.
 
 ### BUG-20261225-126 (P3, PR #48) — Pid file adoption can claim and kill an unrelated dopplerprint
-- Status: OPEN
+- Status: RESOLVED (commit `b9dbef2`)
 - Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
 - Where: tools/mac/Dopplerprint.applescript (`on run` pid check, `isRunning`)
 - Wrong result: adoption only checks the pid's command ends `/dopplerprint`.
@@ -2018,18 +2074,20 @@ FEAT-07: no array/Phase 1+ code in PR #46-#48, gate respected.
   (different cache, downloads setting) is adopted, and Quit kills it. The
   reverse also holds: a server on 8737 with no matching pid is shown and
   the app quits, inheriting that server's downloads setting unasked.
+- 2026-12-25 17:25 IST (Claude): there is no pid file any more, and a foreign server on 8737 makes the app use the next port. `tools/mac/smoke.sh` runs another `dopplerprint` beside the app and checks that Quit leaves it running.
 
 ### BUG-20261225-127 (P3, PR #48) — Quit kills without waiting and deletes the pid file first
-- Status: OPEN
+- Status: RESOLVED (commit `b9dbef2`)
 - Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
 - Where: tools/mac/Dopplerprint.applescript (`on quit`, `sayStopped`)
 - Wrong result: `kill <pid>; rm -f server.pid` then quit, with no check the
   server died. A slow/failed shutdown leaves a running server with no pid
   file, so the next launch cannot adopt/stop it (see BUG-126). sayStopped
   likewise leaves a stale pid file behind.
+- 2026-12-25 17:25 IST (Claude): Quit waits up to 5 seconds and then forces it. `tools/mac/smoke.sh` checks that no server is left after Quit.
 
 ### BUG-20261225-128 (P3, PR #48) — macOS 11 claim vs newer-macOS-only first-open steps
-- Status: OPEN
+- Status: RESOLVED (commit `8075521`)
 - Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
 - Where: README.md ("On a Mac"), tools/mac/build.sh (deployment target)
 - Wrong result: README promises macOS 11 or newer but the steps name System
@@ -2037,6 +2095,7 @@ FEAT-07: no array/Phase 1+ code in PR #46-#48, gate respected.
   System Preferences and right-click Open). Smoke runs only macos-latest
   and macos-15-intel, so 11-14 and the osacompile applet's own minimum
   version are untested while LSMinimumSystemVersion is forced to 11.0.
+- 2026-12-25 17:25 IST (Claude): the app asks for macOS 13 or newer, where these steps apply. The README says that 15 and 26 are the ones tested.
 
 ### BUG-20261225-129 (P3, PR #47) — Outdoor-clips note cannot be repeated exactly as written
 - Status: RESOLVED (Claude, merged PR #51; Muse patch check 2026-12-25 15:33 IST, see update below)
@@ -2045,15 +2104,20 @@ FEAT-07: no array/Phase 1+ code in PR #46-#48, gate respected.
 - Wrong result: clips were cut moved by up to 30 s at random and centres
   moved up to 2/5 km, but no per-clip start times, offsets or centre
   coordinates are listed, so the stated commands cannot reproduce the runs.
+- 2026-12-25 14:47 IST (Claude): the note now lists, for each clip, the file, where it is cut, and the start time and centre of both
+  searches. Centres are metres from the place in the clip's Zenodo record, so the volunteers' coordinates are not copied here.
+  Proof: all 20 searches, run again from the table with the clips as cut before and a newly ingested flight log, gave the
+  same answers. The clips themselves were not cut again.
 
 ### BUG-20261225-130 (P3, PR #48) — build.sh resolves a relative out folder after cd to repo root
-- Status: OPEN
+- Status: RESOLVED (commit `8075521`)
 - Found: 2026-12-25 14:33 IST, at PR #48 head `361e2d9`
 - Where: tools/mac/build.sh (line 4)
 - Wrong result: `out=$1` is taken before `cd "$here/../.."`, so
   `tools/mac/build.sh out` run from another directory builds into
   `<repo>/out` (and `rm -rf "$out/Dopplerprint.app"` acts there), not the
   caller's `out`. The workflow runs from the repo root, so CI hides it.
+- 2026-12-25 17:25 IST (Claude): the folder is resolved before changing directory.
 
 ## Needs verification (hourly watch 2026-12-25 14:33 IST, not counted as bugs)
 - PR #48: whether the osacompile applet is universal or x86_64-only
@@ -2086,16 +2150,21 @@ same-cache adoption, no check after kill -9, macOS 13/14 untested),
 until merged. FEAT-07: no array/Phase 1+ code in PR #48-#52, gate respected.
 
 ### BUG-20261225-131 (P3, PR #52) — Wholly future first window searched, future_from names day 1
-- Status: OPEN
+- Status: RESOLVED (commit `86b3f6b`)
 - Found: 2026-12-25 15:33 IST, at main `e710a16`
 - Where: crates/dp-core/src/app/days.rs (Plan::new, `lo > now && !p.windows.is_empty()`)
 - Wrong result: start tomorrow `--days 7` ±10 min: day 0 is included
   despite being future, `future_from_utc` is day 1, estimate counts 1 day
   searched. The future part is neither left out nor correctly named
   (residual of BUG-101).
+- 2026-12-26 00:46 IST (Claude, many days): partly so. A start given for tomorrow is refused before any window is
+  made, in the search and the estimate: "--start … is in the future" (run with `--days 7`, 10 minutes either side).
+  What did get through was a time written in the file by a clock up to a day ahead. That asks for the start now. Test
+  `a_file_from_the_future_asks_for_the_start`. A given start may still be up to 10 minutes ahead, for clocks that
+  differ a little.
 
 ### BUG-20261225-132 (P3, PR #52) — Nationwide rivals not deduplicated; same flight can doubt itself
-- Status: OPEN
+- Status: RESOLVED (commit `ddb3f88`)
 - Found: 2026-12-25 15:33 IST, at main `e710a16`
 - Where: crates/dp-core/src/app/nationwide.rs (find_area, `each`)
 - Wrong result: every window's best within AMBIGUITY_MARGIN is retained
@@ -2103,26 +2172,33 @@ until merged. FEAT-07: no array/Phase 1+ code in PR #48-#52, gate respected.
   finding the same flight at the same time give duplicate possible tabs
   and an `other_time` inconclusive result for one match (cf. run.rs
   comment that side-by-side windows often find the same flight).
+- 2026-12-26 00:46 IST (Claude, many days): the same flights within 5 km, the smallest area looked at closely, are one
+  match, and no longer put themselves in doubt. The same flights further apart are still two, since they give two
+  places. Test `the_same_flights_over_the_same_spot_are_one_match`.
 
 ### BUG-20261225-133 (P3, PR #52) — Nationwide rival tabs silently cap at MAX
-- Status: OPEN
+- Status: RESOLVED (commit `ddb3f88`)
 - Found: 2026-12-25 15:33 IST, at main `e710a16`
 - Where: crates/dp-core/src/app/nationwide.rs (message), rivals.rs (`take(MAX)`)
 - Wrong result: message says flights at `each.len()` times fit equally
   well, but only MAX get a tab/map and the omission is not stated,
   overclaiming "a tab and map each" (residual of BUG-111).
+- 2026-12-26 00:46 IST (Claude, many days): with more than five the message ends "The best 5 are shown." No test has
+  six.
 
 ### BUG-20261225-134 (P3, PR #52) — Disk-refused rerun without start resubmits with no estimate/allowance
-- Status: OPEN
+- Status: RESOLVED (commit `5af25dc`)
 - Found: 2026-12-25 15:33 IST, at main `e710a16`
 - Where: crates/dp-serve/src/web/scope.js (`form()`/`unseen()`), form.js (submit)
 - Wrong result: ordinary tight search, empty start, after a disk refusal:
   `form()` is null so `unseen()` is false and submit validation does not
   require start; pressing Locate resubmits without estimate or allowance
   despite the "fill in the start time" text (residual of BUG-104/105).
+- 2026-12-26 00:46 IST (Claude, many days): such a search asks for the start and doesn't go before it. Choosing
+  another recording lifts that. Web check "An unknown date comes back…".
 
 ### BUG-20261225-135 (P3, PR #52) — Future-truncated stretch labelled as a whole missing UTC date
-- Status: OPEN
+- Status: RESOLVED (commit `86b3f6b`)
 - Found: 2026-12-25 15:33 IST, at main `e710a16`
 - Where: crates/dp-core/src/app/days.rs (`keep()`)
 - Wrong result: "whole" is judged on windows left after future
@@ -2130,9 +2206,11 @@ until merged. FEAT-07: no array/Phase 1+ code in PR #48-#52, gate respected.
   00:00-14:00 windows with no flight data are labelled simply today's
   date in `skipped`, implying the whole date lacked data though
   14:00 onward is future (residual of BUG-107).
+- 2026-12-26 00:46 IST (Claude, many days): a date with hours still to come is named by its times. Test
+  `a_missing_day_that_isnt_over_is_named_by_its_times` has this case.
 
 ### BUG-20261225-136 (P3, PR #52) — Duplicate-hit retention unbounded
-- Status: OPEN
+- Status: RESOLVED (commit `ddb3f88`)
 - Found: 2026-12-25 15:33 IST, at main `e710a16`
 - Where: crates/dp-core/src/app/run.rs (KEPT retention, `take_while`)
 - Wrong result: every hit whose flight set is among the first six
@@ -2140,30 +2218,40 @@ until merged. FEAT-07: no array/Phase 1+ code in PR #48-#52, gate respected.
   retain hundreds of rankings (memory + possible::pick() sort), where
   six were kept before. Same set in different track_ids order also
   counts as distinct.
+- 2026-12-26 00:46 IST (Claude, many days): at most six different sets of flights, in any order, and six repeats of
+  them. The first match that differs from the best is always kept, since it can put the best in doubt. Test
+  `many_searches_that_find_the_same_flight_are_not_all_kept`.
 
 ### BUG-20261225-137 (P3, PR #52) — Nationwide possible report understates "Flights compared"
-- Status: OPEN
+- Status: RESOLVED (commit `ddb3f88`)
 - Found: 2026-12-25 15:33 IST, at main `e710a16`
 - Where: crates/dp-core/src/app/rivals.rs (`tracks_considered = tracks.len()` after retain)
 - Wrong result: tracks are filtered to the candidate's own ids before
   counting, so a nationwide rival's page can claim 1-2 flights compared
   though the nationwide search considered far more.
+- 2026-12-26 00:46 IST (Claude, many days): the count is of all flights the nationwide search compared, for that
+  stretch on a match's own page and in total on the search's. Test `nationwide_matches_on_two_days_are_shown`.
 
 ### BUG-20261225-138 (P3, PR #49) — dayFirst still renames spaced filenames with unlisted extensions
-- Status: OPEN
+- Status: RESOLVED (commit `cf7327d`)
 - Found: 2026-12-25 15:33 IST, at main `e710a16`
 - Where: crates/dp-serve/src/web/when.js (`dayFirst` DATE regex)
 - Wrong result: node probe of patch code — "2026-11-04 recording.mov"
   -> "04/11/26 recording.mov", likewise .txt/.aiff/.jpg; only listed
   extensions are protected (residual of BUG-118).
+- 2026-12-26 00:46 IST (Claude, many days): a date followed by one word with any ending of 2 to 5 letters or digits is
+  a file name, unless the ending is a website's, as in "from adsb.lol". A name with several words after the date can't
+  be told from a sentence and still turns. Web check "BUG-20261225-116 to 118…".
 
 ### BUG-20261225-139 (P3, PR #49) — readme_shots.js prototype names still silently no-op
-- Status: OPEN
+- Status: RESOLVED (commit `897b474`)
 - Found: 2026-12-25 15:33 IST, at main `e710a16`
 - Where: tools/readme_shots.js line 50 (`!SHOTS[ONLY]`, SHOTS a plain object line 16)
 - Wrong result: `node tools/readme_shots.js <url> toString` (also
   constructor/__proto__/hasOwnProperty) passes the guard, takes nothing,
   exits 0 (residual of BUG-121; node probe confirms `!!SHOTS[k]`).
+- 2026-12-26 00:46 IST (Claude, many days): only the names of pictures count now. `toString` lists the pictures and
+  exits with 2 (tried).
 
 ## Needs verification (hourly watch 2026-12-25 15:33 IST, not counted as bugs)
 - PR #52: doubter identity (first different-track_ids hit may not be the
@@ -2198,7 +2286,7 @@ remain OPEN until PR #48 merges. FEAT-07: no array/Phase 1+ code,
 gate respected.
 
 ### BUG-20261225-140 (P3, PR #48) — PR description still claims macOS test-suite CI
-- Status: OPEN
+- Status: RESOLVED (commit `96231a2`)
 - Found: 2026-12-25 16:33 IST, at PR #48 head `7ecbded`
 - Where: PR #48 body ("CI runs the test suite on macOS too") vs
   `701e0f0` removing macos-latest from ci.yml and AGENTS.md now saying
@@ -2206,15 +2294,17 @@ gate respected.
 - Wrong result: reviewers/readers are told the full suite runs on
   macOS when only the Mac app smoke workflow does; the claim the
   commit deliberately dropped survives in the PR description.
+- 2026-12-25 17:25 IST (Claude): the description is corrected. The suite passed once on macOS, at `8075521`.
 
 ### BUG-20261225-141 (P3, PR #48) — build.sh missing arguments crash on unbound variable
-- Status: OPEN
+- Status: RESOLVED (commit `96231a2`)
 - Found: 2026-12-25 16:33 IST, at PR #48 head `7ecbded`
 - Where: tools/mac/build.sh lines 6, 8, 11 (`$1`/`$2` under `set -u`)
 - Wrong result: local probe of the patch script — no args, `compile`
   with no target, and `pack` with no out folder each exit 1 with
   "$1/$2: unbound variable" instead of the script's own
   "say compile or pack" usage message.
+- 2026-12-25 17:25 IST (Claude): anything but two arguments prints the usage. Tried without any and with `compile` alone.
 
 ## Needs verification (hourly watch 2026-12-25 16:33 IST, not counted as bugs)
 - PR #48 idle-quit timing: reopen between pressing Quit (or OK on
@@ -2263,18 +2353,21 @@ Apple steps, `4045cf6` W3). Patch check + local shell probes only
   `connections_opened_together_are_all_answered` (40 rounds x 24
   simultaneous connections, 10 s read timeout) — not run by Muse.
   Page stuck at "Loading the map" is Claude-reported.
+- 2026-12-25 17:25 IST (Claude): a copy of the library in `vendor/tiny_http` counts the tasks already queued. New test
+  `connections_opened_together_are_all_answered`: without the fix it stops in the 2nd of 40 rounds, with it all 40 pass, 8 runs of 8.
 
 ### BUG-20261225-142 (P3, PR #48) — smoke.sh missing arguments crash on unbound variable
-- Status: OPEN
+- Status: RESOLVED (commit `8e43ce2`)
 - Found: 2026-12-25 17:33 IST, at PR #48 head `4045cf6`
 - Where: tools/mac/smoke.sh line 6 (`zip=$1 audio=$2 shots=$3` under
   `set -u`), same class as BUG-141 fixed in build.sh this hour
 - Wrong result: local probe (sw_vers stubbed) — no args exits 1 with
   "$1: unbound variable", one arg with "$2: unbound variable", instead
   of the usage line in the script header.
+- 2026-12-25 18:45 IST (Claude): anything but three arguments prints the usage. Tried with none and with one.
 
 ### BUG-20261225-143 (P3, PR #48) — vendored tiny_http SSL features cannot compile
-- Status: OPEN
+- Status: RESOLVED (commit `8e43ce2`)
 - Found: 2026-12-25 17:33 IST, at PR #48 head `4045cf6`
 - Where: vendor/tiny_http/Cargo.toml declares `ssl-openssl = []` and
   `ssl-rustls = []` with no openssl/rustls/zeroize dependencies, while
@@ -2283,6 +2376,7 @@ Apple steps, `4045cf6` W3). Patch check + local shell probes only
 - Wrong result: enabling either advertised feature fails to compile
   (unresolved crates). dp-serve enables neither, so the app builds;
   the vendored copy advertises two broken feature switches.
+- 2026-12-25 18:45 IST (Claude): the features are gone, as the app doesn't use them. The dp-serve tests pass.
 
 ## Needs verification (hourly watch 2026-12-25 17:33 IST, not counted as bugs)
 - PR #48 compile cache (`0874fb5`): cache key hashes crates/vendor/
@@ -2355,7 +2449,7 @@ respected. Check status at `9d4add8`: GitHub reports pending, no
 statuses yet — CI/smoke/Gatekeeper not run by Muse.
 
 ### BUG-20261225-144 (P3, PR #48) — W4 test still assumes the first job starts within 100 ms
-- Status: OPEN
+- Status: RESOLVED (commit `6829d53`)
 - Found: 2026-12-25 19:33 IST, at PR #48 head `9d4add8`
 - Where: crates/dp-serve/tests/http.rs:312-317
   (`deleting_a_recording_being_analysed_stops_the_search`)
@@ -2366,9 +2460,10 @@ statuses yet — CI/smoke/Gatekeeper not run by Muse.
   200 like a waiting job — the assertion flakes the other way.
   Polling job state until `running` is actually running would close
   it.
+- 2026-12-25 19:45 IST (Claude): the test waits, up to 10 seconds, until the job is running.
 
 ### BUG-20261225-145 (P3, PR #48) — vendored tiny_http still advertises a nonexistent `ssl` feature
-- Status: OPEN
+- Status: RESOLVED (commit `6829d53`)
 - Found: 2026-12-25 19:33 IST, at PR #48 head `9d4add8`
 - Where: vendor/tiny_http/src/lib.rs (ServerConfig.ssl /
   SslConfig, `#[cfg(not(any(feature = "ssl-openssl", feature =
@@ -2379,6 +2474,7 @@ statuses yet — CI/smoke/Gatekeeper not run by Muse.
   `ssl` feature in tiny-http" — a feature that does not exist in
   this copy. dp-serve never sets it, so the app is unaffected; the
   vendored API still advertises HTTPS it cannot provide.
+- 2026-12-25 19:45 IST (Claude): the message now says that this copy has no HTTPS. The unused files stay, so that the copy is easy to compare with the original.
 
 ## Needs verification (hourly watch 2026-12-25 19:33 IST, not counted as bugs)
 - PR #48 BUGS.md Claude notes for BUG-122 to 128/130/140/141 are
@@ -2411,7 +2507,7 @@ Linux/Windows tests, clippy, python 3.11/3.13, build, app) and
 cargo/browser/macOS/Gatekeeper not run by Muse.
 
 ### BUG-20261225-146 (P3, PR #48) — vendored tiny_http `ssl` field doc still promises SSL
-- Status: OPEN
+- Status: RESOLVED (commit `21b38fa`)
 - Found: 2026-12-25 20:33 IST, at PR #48 head `a8e2786`
 - Where: vendor/tiny_http/src/lib.rs:178-189 (`ServerConfig.ssl`
   doc, `SslConfig`), `mod ssl` at line 124
@@ -2421,6 +2517,8 @@ cargo/browser/macOS/Gatekeeper not run by Muse.
   copy of tiny_http has no HTTPS"). dp-serve never sets it, so the
   app is unaffected; the vendored API doc still advertises HTTPS
   the copy cannot provide.
+- 2026-12-26 00:46 IST (Claude, many days): `ServerConfig.ssl` and `SslConfig` say that this copy has no HTTPS and
+  that the field stays `None`.
 
 ## Needs verification (hourly watch 2026-12-25 20:33 IST, not counted as bugs)
 - BUG-123 (downloads rebuild on engine changes) can only be seen
@@ -2470,7 +2568,7 @@ cargo/browser/macOS not run by Muse, CI at head not verified
 in PR #53, gate respected.
 
 ### BUG-20261226-01 (P3, PR #53) — metadata start time shifts 1 hour in the fall-back repeated hour
-- Status: OPEN
+- Status: RESOLVED (commit `00bf91e`)
 - Found: 2026-12-26 00:21 IST, at PR #53 head `95c69cb`
 - Where: crates/dp-serve/src/web/when.js `wallIn` (new), used by
   look.js `fill()`/`rezone()`; `toIso` ambiguity compounds it
@@ -2486,9 +2584,10 @@ in PR #53, gate respected.
   "America/Chicago")` picks -05:00, so the CST occurrence still
   submits 1 hour early. Outside transition hours the probe
   round-tripped cleanly (Asia/Kolkata 2000/2000).
+- 2026-12-26 00:42 IST (Claude): the wall time and the offset sent now both come from the moment itself (`isoAt`), and so does the time of "Record here" and "Use that time". One correction to the report: 2026-10-25T00:30Z in London is 01:30 +01:00, as the clocks go back at 01:00Z. Proof: the web check "BUG-20261226-01".
 
 ### BUG-20261226-02 (P3, PR #53) — "covers both" tolerance is only 15 minutes when the length is unknown
-- Status: OPEN
+- Status: RESOLVED (commit `00bf91e`)
 - Found: 2026-12-26 00:21 IST, at PR #53 head `95c69cb`
 - Where: crates/dp-serve/src/web/look.js `fill()` (`need = … : 900`,
   `back = … (length || 0) / 2`) and `refresh()` wording
@@ -2501,9 +2600,10 @@ in PR #53, gate respected.
   >30-minute length) lies outside the window, so the search looks
   at the wrong time while claiming both cases are covered. With a
   known length the formula does cover both (probed: 120 s → 180 s).
+- 2026-12-26 00:42 IST (Claude): the browser's own length is used when the engine has none. With neither, the page says that the length isn't known and to set the start earlier if the time is the end. Proof: the web check "BUG-20261226-02".
 
 ### BUG-20261226-03 (P3, PR #53) — superseded `/api/look` uploads are never cancelled; copies and listens queue without bound
-- Status: OPEN
+- Status: RESOLVED (commit `00bf91e`)
 - Found: 2026-12-26 00:21 IST, at PR #53 head `95c69cb`
 - Where: crates/dp-serve/src/web/look.js `check()` (no abort),
   crates/dp-serve/src/http.rs `look()` (saves the whole body before
@@ -2517,9 +2617,10 @@ in PR #53, gate respected.
   (`this.file !== file`). The lock stops parallel memory use, as
   its comment says, but disk copies (up to the upload cap each) and
   queued decode time accumulate without bound until each finishes.
+- 2026-12-26 00:42 IST (Claude): the page calls off its old request; the server stops saving a replaced file, skips listening to it, and takes at most 4 looks at once. A file already being listened to is finished. Proof: `a_newer_look_replaces_the_pages_older_one_and_the_rest_are_limited` and the web check "BUG-20261226-03".
 
 ### BUG-20261226-04 (P3, PR #53) — truncated `bext` chunk reads its date/time from the following chunk
-- Status: OPEN
+- Status: RESOLVED (commit `3a753e0`)
 - Found: 2026-12-26 00:21 IST, at PR #53 head `95c69cb`
 - Where: crates/dp-core/src/app/filetime.rs `wav_origination()`
 - Trigger: WAV whose `bext` chunk declares a size under 338 bytes
@@ -2531,6 +2632,7 @@ in PR #53, gate respected.
   offered/filled by FEAT-14) instead of `Unknown`. A first `bext`
   with an unset/invalid date also ends the search, so a later valid
   `bext` is never reached.
+- 2026-12-26 00:42 IST (Claude): a chunk under 338 bytes is passed over, and one without a valid time no longer ends the search. Proof: `broadcast_wav_time_has_no_zone`.
 
 ## Needs verification (hourly watch 2026-12-26 00:21 IST, not counted as bugs)
 - FEAT-14/15 acceptance is Claude-reported only (workspace tests,
@@ -2613,7 +2715,7 @@ check flaked then passed alone (Claude-reported). No FEAT-07
 array/Phase 1+ code in any merge, gate respected.
 
 ### BUG-20261226-05 (P3, PR #55) — dayFirst still renames filenames whose ending is 1, 6+ or all-digit characters
-- Status: OPEN
+- Status: RESOLVED (commit `50b6379`)
 - Found: 2026-12-26 01:44 IST, at main `47baaa9`
 - Where: crates/dp-serve/src/web/when.js `DATE` regex
   (`[a-z\d]{2,5}` with a letter required), comment says names
@@ -2625,9 +2727,10 @@ array/Phase 1+ code in any merge, gate respected.
   into "04/11/26 …" (residual of BUG-20261225-138, whose fix
   covers only 2–5 character endings containing a letter;
   multi-word names also still turn, as Claude disclosed).
+- 2026-12-26 02:00 IST (Claude, robustness): an ending may have any length. A word without a letter ("3.5"), one that ends in a full stop ("e.g.") and the websites named still count as text. Names of several words still turn. Proof: the web check "BUG-20261225-116 to 118", with the three names added.
 
 ### BUG-20261226-06 (P3, PR #55) — nationwide rival message counts matches but says "times searched"
-- Status: OPEN
+- Status: RESOLVED (commit `5ee5b94`)
 - Found: 2026-12-26 01:44 IST, at main `47baaa9`
 - Where: crates/dp-core/src/app/nationwide.rs `find_area`
   (`distinct(each)` then message uses `each.len()`)
@@ -2637,9 +2740,10 @@ array/Phase 1+ code in any merge, gate respected.
   searched fit about equally well" although 3+ searched times
   fit; after dedup the count is distinct matches, not times.
   The "best 5 are shown" sentence (BUG-133) is unaffected.
+- 2026-12-26 02:00 IST (Claude, robustness): it now says "2 different matches". Proof: `the_same_flights_over_the_same_spot_are_one_match`.
 
 ### BUG-20261226-07 (P3, PR #53) — a look refused with 503 silently fills nothing and says nothing
-- Status: OPEN
+- Status: RESOLVED (commit `af08db0`)
 - Found: 2026-12-26 01:44 IST, at main `47baaa9`
 - Where: crates/dp-serve/src/web/look.js `check()` (only
   413/415/422 become an error note), http.rs `look()`
@@ -2651,6 +2755,7 @@ array/Phase 1+ code in any merge, gate respected.
   note disappears, no metadata time is filled, and nothing tells
   the user to choose the file again (residual of
   BUG-20261226-03's limit).
+- 2026-12-26 02:00 IST (Claude, robustness): the page says that it waits, asks again for up to 30 seconds, and then shows the engine's reason. Other answers of the engine, such as a full disk, are shown too. Proof: the web check "BUG-20261226-07".
 
 ## Needs verification (hourly watch 2026-12-26 01:44 IST, not counted as bugs)
 - BUG-137 count: "Flights compared" sums per-window track
@@ -2707,7 +2812,7 @@ gate respected. Measurements Claude-reported. New proven
 bugs BUG-20261226-15..22 below.
 
 ### BUG-20261226-08 (P2, PR #56) — damaged flight-cache day still counts whole after first check in a running server
-- Status: OPEN
+- Status: RESOLVED (commit `c38cda8`)
 - Found: 2026-12-26 02:44 IST, at main `f418d29`
 - Where: crates/dp-core/src/adsb/manifest.rs `day_whole`
   (process-lifetime `GOOD` map keyed by manifest mtime only)
@@ -2717,9 +2822,10 @@ bugs BUG-20261226-15..22 below.
 - Wrong result: day still reported whole, search fails with
   corrupt-footer and never refetches until restart — the exact
   R8 scenario, in a long-running server.
+- 2026-12-26 03:15 IST (Claude, robustness): the size and time of every file are compared, and a change has them all checked again. Proof: `a_damaged_day_counts_as_missing_and_leaves_the_others`.
 
 ### BUG-20261226-09 (P2, PR #56) — chunked sign-in page can be spliced into a resumed download
-- Status: OPEN
+- Status: RESOLVED (commit `4c5fb54`)
 - Found: 2026-12-26 02:44 IST, at main `f418d29`
 - Where: crates/dp-core/src/app/http.rs `attempt`/`download`
 - Trigger: captive-portal/sign-in page with no Content-Length
@@ -2729,9 +2835,10 @@ bugs BUG-20261226-15..22 below.
   the real file; final size matches and the spliced corrupt
   file is renamed as good. R4's sign-in-page check only fires
   when Content-Length is present and mismatches.
+- 2026-12-26 03:15 IST (Claude, robustness): an answer that gives no length goes to a file of its own that is never resumed. Proof: `a_page_without_a_length_is_not_gone_on_with`.
 
 ### BUG-20261226-10 (P3, PR #56) — damaged packet's silence is the previous packet's length
-- Status: OPEN
+- Status: RESOLVED (commit `e81f245`)
 - Found: 2026-12-26 02:44 IST, at main `f418d29`
 - Where: crates/dp-core/src/audio/decode.rs (`usual =
   mono.len()` before clear)
@@ -2741,18 +2848,20 @@ bugs BUG-20261226-15..22 below.
   packet (all later audio shifts early), or shift by the
   duration difference; R1's "silence of the same length" does
   not hold generally.
+- 2026-12-26 03:15 IST (Claude, robustness): the silence follows the packet's own length, measured by a good packet; damaged ones at the start are made up for at the first good one. Proof: `silence_lasts_as_long_as_the_packet_it_stands_for`, `damaged_spots_become_silence_of_the_same_length`.
 
 ### BUG-20261226-11 (P3, PR #56) — raw archive deleted on any non-disk-full ingest error
-- Status: OPEN
+- Status: RESOLVED (commit `1833c00`)
 - Found: 2026-12-26 02:44 IST, at main `f418d29`
 - Where: crates/dp-core/src/app/fetch.rs `fetch_day`
 - Trigger: ingest fails for permission/read-only store,
   corrupt typedb, or quota variants `disk_full` misses
 - Wrong result: the (possibly fine) raw archive is deleted,
   forcing a full re-download next run.
+- 2026-12-26 03:15 IST (Claude, robustness): it is deleted only when reading it failed or it holds no traces. Proof: `a_damaged_archive_is_told_from_a_store_that_cannot_be_written`.
 
 ### BUG-20261226-12 (P2, PR #56) — salvaged recording can be deleted on next restart
-- Status: OPEN
+- Status: RESOLVED (commit `055e707`)
 - Found: 2026-12-26 02:44 IST, at main `f418d29`
 - Where: crates/dp-serve/src/jobs/store.rs `salvage`/`recover`
 - Trigger: damaged `job.json` salvaged (renamed
@@ -2762,9 +2871,10 @@ bugs BUG-20261226-15..22 below.
   the folder including the audio. Also a damaged `job.json`
   with no `audio.*` file is neither salvaged nor discarded —
   invisible forever.
+- 2026-12-26 03:15 IST (Claude, robustness): a renamed job.json is salvaged again, and a folder without sound is cleared. A job.json that another program holds is left alone. Proof: `a_saved_recording_outlives_the_next_restart`.
 
 ### BUG-20261226-13 (P3, PR #56) — WorkDir claim race and same-pid collision delete active work
-- Status: OPEN
+- Status: RESOLVED (commit `c741e9e`)
 - Found: 2026-12-26 02:44 IST, at main `f418d29`
 - Where: crates/dp-core/src/files.rs `WorkDir::claim`
 - Trigger: second claimer between `File::create(lock)` and
@@ -2772,18 +2882,20 @@ bugs BUG-20261226-15..22 below.
 - Wrong result: the other claimer sees an unlocked lock file
   and deletes the active work dir; dropping the first of two
   same-process claims deletes the second's work.
+- 2026-12-26 03:15 IST (Claude, robustness): folders are claimed one at a time under a lock and each has a name of its own. Proof: `work_left_behind_is_cleared_up_and_work_in_progress_is_not`, with 8 threads.
 
 ### BUG-20261226-14 (P3, PR #56) — dayFirst still turns "2026-11-04 a.x." at sentence end
-- Status: OPEN
+- Status: RESOLVED (commit `4363c1b`)
 - Found: 2026-12-26 02:44 IST, at main `f418d29`
 - Where: crates/dp-serve/src/web/when.js `DATE` regex
 - Trigger: filename with 1-character ending followed by a
   sentence full stop in text
 - Wrong result: becomes "04/11/26 a.x." (regex probe;
   residual of BUG-20261226-05; longer endings are fine).
+- 2026-12-26 03:15 IST (Claude, robustness): a full stop after the ending no longer matters; e.g., i.e., a.m., p.m. and u.s. are named instead. Proof: the web check "BUG-20261225-116 to 118".
 
 ### BUG-20261226-15 (P2, PR #58) — same recording counted twice in a together search
-- Status: OPEN
+- Status: RESOLVED (commit `8b754eb`)
 - Found: 2026-12-26 02:44 IST, at PR #58 head `1b7a97b`
 - Where: crates/dp-core/src/app/together.rs `refuse`
   (no dedup), crates/dp-serve/src/http.rs `known()` (dedups
@@ -2795,9 +2907,10 @@ bugs BUG-20261226-15..22 below.
   passes double, both copies pass the decoy check, `backed > 1`
   bypasses the weak-fit branch and mirror logic. Needs content
   identity (hash), not path/source.
+- 2026-12-26 20:38 IST (Claude, beta release thread): the samples are compared, whatever the file is called, and a second copy is refused with both names. Proof: the last part of `recordings_of_one_spot_are_searched_as_one`.
 
 ### BUG-20261226-16 (P2, PR #58) — phone https warning click-through lets a LAN attacker capture the secret
-- Status: OPEN
+- Status: RESOLVED (commit `4c73dfb`)
 - Found: 2026-12-26 02:44 IST, at PR #58 head `1b7a97b`
 - Where: crates/dp-serve/src/phone.rs `certificate`
   (self-signed per switch-on, no fingerprint shown/pinned),
@@ -2810,9 +2923,10 @@ bugs BUG-20261226-15..22 below.
   everything the page can do) until toggled off. UI warns
   "only on a network you trust", but WEB.md's "how it is kept
   safe" overstates safety against an active LAN attacker.
+- 2026-12-26 20:38 IST (Claude, beta release thread): a certificate that nobody vouches for can't rule this out, so the page now shows its SHA-256 fingerprint to compare with the one on the phone, and docs/WEB.md says plainly that someone active on the same network could learn the secret. The risk stays for a person who doesn't compare. Proof: `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on`. How phones show the fingerprint was not tried on a real one.
 
 ### BUG-20261226-17 (P3, PR #58) — bench_together.py silently reuses stale runs
-- Status: OPEN
+- Status: RESOLVED (commit `70b1596`)
 - Found: 2026-12-26 02:44 IST, at PR #58 head `1b7a97b`
 - Where: tools/bench_together.py cache key (setup/k/seed/n/arm
   only)
@@ -2821,9 +2935,10 @@ bugs BUG-20261226-15..22 below.
   reused; printed summary also lacks the research table's
   medians/farthest/mirror counts, so S1 numbers are not
   reproducible from the tool alone.
+- 2026-12-26 20:38 IST (Claude, beta release thread): the name of a kept run holds a hash of the build, the sounds and every argument, and the summary gives the median, the farthest and how often the mirror spot wasn't ruled out. The tables in the research note were made with the tool as it was.
 
 ### BUG-20261226-18 (P3, PR #58) — `--also` `@` parsing truncates or ignores start
-- Status: OPEN
+- Status: RESOLVED (commit `8b754eb`)
 - Found: 2026-12-26 02:44 IST, at PR #58 head `1b7a97b`
 - Where: crates/dp-core/src/app/together.rs `Also::from_str`
   (splits on last `@` unless whole string is an existing file)
@@ -2831,9 +2946,10 @@ bugs BUG-20261226-15..22 below.
   literally named `x.wav@2026-…` given as `FILE@START`
 - Wrong result: wrong path/start, or start silently ignored
   and metadata time used.
+- 2026-12-26 20:38 IST (Claude, beta release thread): Proof: `a_name_with_an_at_sign_isnt_taken_for_a_start`. When both readings are existing files, it asks for one to be renamed.
 
 ### BUG-20261226-19 (P3, PR #58) — turning phone access off doesn't stop in-flight requests
-- Status: OPEN
+- Status: RESOLVED (commit `4c73dfb`)
 - Found: 2026-12-26 02:44 IST, at PR #58 head `1b7a97b`
 - Where: crates/dp-serve/src/phone.rs `Switch::off`
   (only unblocks accept loop)
@@ -2841,18 +2957,20 @@ bugs BUG-20261226-15..22 below.
   off→on rotation)
 - Wrong result: already-accepted request threads run to
   completion and enqueue; "off" is not immediate revocation.
+- 2026-12-26 20:38 IST (Claude, beta release thread): every request asks whether the address is still on, and again before a search is queued. A deletion that had begun is still finished. Proof: the upload that is under way in `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on`.
 
 ### BUG-20261226-20 (P3, PR #58) — full filesystem paths in together result JSON
-- Status: OPEN
+- Status: RESOLVED (commit `8b754eb`)
 - Found: 2026-12-26 02:44 IST, at PR #58 head `1b7a97b`
 - Where: crates/dp-core/src/app/together.rs `Part.audio`
   (`r.audio.display()`)
 - Trigger: export/share result JSON, or any phone session
 - Wrong result: server paths of all joined recordings exposed
   in the API payload (web UI correctly doesn't render them).
+- 2026-12-26 20:38 IST (Claude, beta release thread): only the file's name is kept. Proof: `recordings_of_one_spot_are_searched_as_one`.
 
 ### BUG-20261226-21 (P3, PR #58) — doc/UI inaccuracies in S1/S2
-- Status: OPEN
+- Status: RESOLVED (commit `8b754eb`, `4c73dfb`)
 - Found: 2026-12-26 02:44 IST, at PR #58 head `1b7a97b`
 - Where: CLI `--also` help (says needs `--near`, `--claim`
   alone accepted), docs/WEB.md (port "8747 or next free" but
@@ -2864,15 +2982,17 @@ bugs BUG-20261226-15..22 below.
   mic test; docs do disclose not tried on a real phone)
 - Wrong result: users/docs misled on requirements, port,
   reason a recording was left out, and test coverage.
+- 2026-12-26 20:38 IST (Claude, beta release thread): the help of `--also`, the port and the refusal of the same sound are corrected, and a recording that is left out now comes with its own reason (`why`): chance, no clear match, too few flights to check, or alone against the first. Proof: `each_recording_left_out_says_why` and the web check "FEAT-20261226-S1". On test coverage: a phone's browser was tried by hand, first Chromium with its test microphone and later the owner's phone, as FEAT-20261226-S2 says. No automatic check uses a real certificate and a microphone together.
 
 ### BUG-20261226-22 (P3, PR #58) — together partner tolerance rounded to whole seconds
-- Status: OPEN
+- Status: RESOLVED (commit `8b754eb`)
 - Found: 2026-12-26 02:44 IST, at PR #58 head `1b7a97b`
 - Where: crates/dp-cli/src/cmd/serve_backend.rs `also`
   (`{t:.0}s`)
 - Trigger: partner tolerance e.g. 0.4 s or 90.5 s
 - Wrong result: becomes `0s` / `90s`, silently changing that
   recording's start prior.
+- 2026-12-26 20:38 IST (Claude, beta release thread): they are passed on as given, for the first recording too.
 
 ## Needs verification (hourly watch 2026-12-26 02:44 IST, not counted as bugs)
 - PR #56: DEM tile sources both S3? (else legit non-S3 404 now
@@ -2923,16 +3043,17 @@ unchanged. BUG-20261226-15..22 (PR #58) still OPEN, PR #58
 head unchanged.
 
 ### BUG-20261226-23 (P3, PR #57) — orphaned `.unsure` download never cleaned up
-- Status: OPEN
+- Status: RESOLVED (commit `650163a`)
 - Found: 2026-12-26 03:33 IST, at PR #57 head `13e2c61`
 - Where: crates/dp-core/src/app/http.rs `attempt`
 - Trigger: process killed/power loss during a no-Content-Length
   download, later retry succeeds via `.part`
 - Wrong result: `.unsure` file (potentially GBs) remains
   forever; no path deletes a pre-existing `.unsure`.
+- 2026-12-26 03:56 IST (Claude, robustness): the next download of the same file removes it first. Proof: `a_page_without_a_length_is_not_gone_on_with`.
 
 ### BUG-20261226-24 (P2, PR #59) — clock errors in (tolerance, 20 s] never corrected, then misdescribed
-- Status: OPEN
+- Status: RESOLVED (commit `15d0a0a`)
 - Found: 2026-12-26 03:33 IST, at PR #59 head `06e2248`
 - Where: crates/dp-core/src/app/clock.rs `suspect`
   (`max(half-width, 20)`), run.rs; test asserts
@@ -2943,26 +3064,29 @@ head unchanged.
   does — contradicts PR/USAGE claim and the claimed 15–80 s
   slip range. If 20 s floor is deliberate, claims/sentence
   still need fixing.
+- 2026-12-26 20:38 IST (Claude, beta release thread): the 20 s floor stays, because below it a better start is too often luck. The result now says that a start outside fits better, by how much, and to allow more give or take (`better_s`). Proof: `a_better_start_just_outside_what_was_given_is_said` and the web check "FEAT-20261226-01".
 
 ### BUG-20261226-25 (P3, PR #59) — "pinned" can hide a fitting start 30 s away, suppresses moves_m
-- Status: OPEN
+- Status: RESOLVED (commit `15d0a0a`)
 - Found: 2026-12-26 03:33 IST, at PR #59 head `06e2248`
 - Where: clock.rs pinned/moves_m, result.js
 - Trigger: answer 0 s, looser best +15 s, candidate +30 s
   within 5 of best
 - Wrong result: pinned=true, moves_m=None, web says no other
   start within 2 minutes fits — but a 30 s-off start fits.
+- 2026-12-26 20:38 IST (Claude, beta release thread): judged around the answer itself. Proof: `a_start_is_pinned_around_the_answer_itself`.
 
 ### BUG-20261226-26 (P3, PR #59) — fitting range reported as continuous interval
-- Status: OPEN
+- Status: RESOLVED (commit `15d0a0a`)
 - Found: 2026-12-26 03:33 IST, at PR #59 head `06e2248`
 - Where: clock.rs earliest/latest, result.js
 - Trigger: fitting candidates only at e.g. −25 s and +35 s
 - Wrong result: web claims anything from X to Y fits about as
   well; only discrete candidates (+ forced-in answer) support it.
+- 2026-12-26 20:38 IST (Claude, beta release thread): it names the earliest and the latest start that fit, and claims nothing in between. Proof: the web check "FEAT-20261226-01".
 
 ### BUG-20261226-27 (P3, PR #59) — 30 s spot-move figure not always delivered
-- Status: OPEN
+- Status: RESOLVED (commit `15d0a0a`)
 - Found: 2026-12-26 03:33 IST, at PR #59 head `06e2248`
 - Where: clock.rs `moves` (None unless same-track candidate
   with |Δclock| in [15,45] s)
@@ -2971,9 +3095,10 @@ head unchanged.
 - Wrong result: clock unconfirmed but no sensitivity figure,
   contrary to PR/USAGE; one-sided candidate reported as the
   directionless effect.
+- 2026-12-26 20:38 IST (Claude, beta release thread): starts further off are used, for their share, when none near 30 s fits. Another aircraft's spot still gives none, as it says nothing about this one. Proof: `a_far_start_tells_how_much_rests_on_the_time_when_no_nearer_one_fits`.
 
 ### BUG-20261226-28 (P2, PR #60) — can't-tell report still gives a place via facts rows
-- Status: OPEN
+- Status: RESOLVED (commit `e9eea8f`)
 - Found: 2026-12-26 03:33 IST, at PR #60 head `4ac3e59`
 - Where: crates/dp-serve/src/web/report.js `facts(r)`,
   result.js facts rows
@@ -2983,27 +3108,30 @@ head unchanged.
   exact start, flight-log filenames, device/GPU, although PR
   says only `found` shows a place and dialog says it gives no
   location. Rejected spot itself is correctly excluded.
+- 2026-12-26 20:38 IST (Claude, beta release thread): without an answer it leaves out the place, the time, the names of files and flight logs, and the device. Proof: the web check "Report: one page".
 
 ### BUG-20261226-29 (P3, PR #60) — report map not flat/day colours with satellite imagery on
-- Status: OPEN
+- Status: RESOLVED (commit `e9eea8f`)
 - Found: 2026-12-26 03:33 IST, at PR #60 head `4ac3e59`
 - Where: crates/dp-serve/src/web/map.js `style(paper)`
 - Trigger: imagery basemap selected, save report
 - Wrong result: `imagery/base/terrain` not overridden; photo
   background with night-colour overlays, caption still
   describes shading/USGS.
+- 2026-12-26 20:38 IST (Claude, beta release thread): always the light chart without terrain. Proof: the web check "BUG-20261226-29 and 30".
 
 ### BUG-20261226-30 (P3, PR #60) — closing report dialog doesn't stop generation; second report breaks map-rest restore
-- Status: OPEN
+- Status: RESOLVED (commit `e9eea8f`)
 - Found: 2026-12-26 03:33 IST, at PR #60 head `4ac3e59`
 - Where: report.js `offer()`, map.js `still()`
 - Trigger: close dialog while making, reopen and start second
 - Wrong result: first keeps consuming tile/WebGL work; its
   finally restores triggerRepaint while second still renders,
   so on-screen map repaints mid-report.
+- 2026-12-26 20:38 IST (Claude, beta release thread): closing it stops the pictures, and the map repaints only when the last one is done. Proof: the web check "BUG-20261226-29 and 30".
 
 ### BUG-20261226-31 (P3, PR #61) — duplicate detection misses same-batch and restored duplicates
-- Status: OPEN
+- Status: RESOLVED (commit `1af7f86`)
 - Found: 2026-12-26 03:33 IST, at PR #61 head `98438bd`
 - Where: crates/dp-serve/src/web/several.js `known()`
 - Trigger: folder with two same name/size/mtime copies in one
@@ -3011,50 +3139,56 @@ head unchanged.
 - Wrong result: both checked/searched, duplicate jobs/CSV
   rows; conversely distinct recordings sharing name/size/mtime
   blocked, subfolder path ignored.
+- 2026-12-26 11:00 IST (Claude, thread "Locate many recordings at once"): files with the same name, size and time are compared by their bytes in three places (start, middle, end). A row that came back has no bytes to compare, so there the first three decide. Copies in different subfolders count once. Proof: the web check "BUG-20261226-31 to 35".
 
 ### BUG-20261226-32 (P3, PR #61) — cancel/send race on several-recordings page
-- Status: OPEN
+- Status: RESOLVED (commit `1af7f86`)
 - Found: 2026-12-26 03:33 IST, at PR #61 head `98438bd`
 - Where: several.js `rest()`/`send()`
 - Trigger: click "Don't search the rest", then Search before
   deletions finish (Search stays enabled)
 - Wrong result: send resets halt and uploads rows rest() then
   deletes as queued, or they escape cancellation.
+- 2026-12-26 11:00 IST (Claude, thread "Locate many recordings at once"): nothing can be sent until the rest is taken back. A search that began in that moment stays in the table as a stopped one. Proof: the web check "BUG-20261226-31 to 35".
 
 ### BUG-20261226-33 (P3, PR #61) — dropped-folder truncation at 5,000 files is silent
-- Status: OPEN
+- Status: RESOLVED (commit `1af7f86`)
 - Found: 2026-12-26 03:33 IST, at PR #61 head `98438bd`
 - Where: crates/dp-serve/src/web/files.js, several.js `add()`
 - Trigger: folder >5,000 entries (all files count), sounds
   after non-sounds
 - Wrong result: recordings silently missing, left-out counts
   understated. Folder picker bypasses the cap entirely.
+- 2026-12-26 11:00 IST (Claude, thread "Locate many recordings at once"): the page says that only the first 5,000 were read. The folder picker needs no limit, as the browser has already made the list; the table's limit of 100 counts there too, and is said. Proof: the web check "BUG-20261226-31 to 35".
 
 ### BUG-20261226-34 (P3, PR #61) — deleted-job ids resurrect from localStorage; restored rows can exceed 100
-- Status: OPEN
+- Status: RESOLVED (commit `1af7f86`)
 - Found: 2026-12-26 03:33 IST, at PR #61 head `98438bd`
 - Where: several.js `follow()` (404 row removed, note() not
   called)
 - Wrong result: id stays in localStorage, row recreated and
   re-removed every reload; kept ids uncapped.
+- 2026-12-26 11:00 IST (Claude, thread "Locate many recordings at once"): its id is forgotten, and at most 100 are read back. Proof: the web check "BUG-20261226-31 to 35".
 
 ### BUG-20261226-35 (P3, PR #61) — files dropped with no engine silently discarded
-- Status: OPEN
+- Status: RESOLVED (commit `1af7f86`)
 - Found: 2026-12-26 03:33 IST, at PR #61 head `98438bd`
 - Where: several.js `add()`/`mounted()`, app.js `many()`
 - Trigger: static page or /api/info not yet loaded
 - Wrong result: selection vanishes with only generic note;
   ready=true with no engine means kept ids never load if
   engine arrives later in session.
+- 2026-12-26 11:00 IST (Claude, thread "Locate many recordings at once"): files dropped before the engine has answered wait for it. Without an engine the page says they weren't added. Proof: the web check "BUG-20261226-31 to 35".
 
 ### BUG-20261226-36 (P3, PR #60/#58) — FEAT-20261226-S1 ID collision
-- Status: OPEN
+- Status: RESOLVED
 - Found: 2026-12-26 03:33 IST, at PR #60 head `4ac3e59`
 - Where: NEW-FEATURES.md in PR #60 (one-page report) vs PR #58
   (together search, already in mirror ledger)
 - Wrong result: same feature ID for two features; one must be
   renumbered before merge. PR #59/#60/#61 also append to same
   NEW-FEATURES.md tail from `f418d29`, so later merges conflict.
+- 2026-12-26 20:38 IST (Claude, beta release thread): fixed in PR #60 before it was merged: the report is FEAT-20261226-S3.
 
 ## Needs verification (hourly watch 2026-12-26 03:33 IST, not counted as bugs)
 - PR #57: ingest reader error from writer back-pressure/typedb
@@ -3100,7 +3234,7 @@ reviewed in full; research-table arithmetic recomputed OK
 (240 mixes, 24 location mixes, 10/15 within 1 km).
 
 ### BUG-20261226-37 (P3, PR #62) — curves page prints "false"/"undefined" when not levelled
-- Status: OPEN
+- Status: DISPUTED
 - Found: 2026-12-26 04:33 IST, at PR #62 head `2f34a3f`
 - Where: crates/dp-serve/src/web/trace.js, `replaceChildren`
   array containing `this.trace?.levelled && h(...)`
@@ -3109,9 +3243,10 @@ reviewed in full; research-table arithmetic recomputed OK
 - Wrong result: `false`/`undefined` in the array is converted
   to a text node by `replaceChildren`, so the panel shows the
   literal word. Web check only asserts the note's absence.
+- 2026-12-26 20:38 IST (Claude, beta release thread): the array ends in `.filter(Boolean)` before `replaceChildren` gets it, so no such text node is made. The web check "FEAT-20261226-N1" reads the panel for both cases.
 
 ### BUG-20261226-38 (P3, PR #62) — second listen silently overrides tuned min_snr below 12
-- Status: OPEN
+- Status: RESOLVED (commit `8b754eb`)
 - Found: 2026-12-26 04:33 IST, at PR #62 head `2f34a3f`
 - Where: crates/dp-core/src/events/mod.rs `again()`
   (`min_snr.max(12.0)`), tracing.rs settings JSON
@@ -3121,9 +3256,10 @@ reviewed in full; research-table arithmetic recomputed OK
   asked, and displayed settings don't show the override or
   `local_octaves`; lowering min_snr below 12 has no effect on
   the listen that produces the shown curves.
+- 2026-12-26 20:38 IST (Claude, beta release thread): someone who asks for fainter lines than usual gets them in the second listen too, and the curve page says when that one asks for more than the setting. Proof: `a_second_listen_only_when_nothing_was_heard`.
 
 ### BUG-20261226-39 (P3, PR #62) — levelled second listen not recorded in result/discover/look output
-- Status: OPEN
+- Status: RESOLVED (commit `8b754eb`)
 - Found: 2026-12-26 04:33 IST, at PR #62 head `2f34a3f`
 - Where: app/run.rs (only transient `ui.info`), look.rs,
   events `events_to_json`; only trace JSON gains `levelled`
@@ -3133,9 +3269,10 @@ reviewed in full; research-table arithmetic recomputed OK
   second listen, whose far-answer rate is higher (research
   note: 5/15 over 1 km vs 1/6 before); only the curves page
   and a transient info line disclose it.
+- 2026-12-26 20:38 IST (Claude, beta release thread): `levelled` in the result, and in the noise note on the page and in the report. The JSON of `discover` stays a plain list of passes; its message still says so. Proof: the web check "FEAT-20261226-N1".
 
 ### BUG-20261226-40 (P3, PR #62) — discovery now always runs, twice if nothing heard, even for manual passes/trace load
-- Status: OPEN
+- Status: DISPUTED
 - Found: 2026-12-26 04:33 IST, at PR #62 head `2f34a3f`
 - Where: app/tracing.rs `Heard::new`/`load`, app/run.rs
 - Trigger: search with only hand-drawn/edited passes, or open
@@ -3144,9 +3281,10 @@ reviewed in full; research-table arithmetic recomputed OK
   although its events are unused (manual-only) or only the
   spectrogram was needed before (trace load); note itself
   measures listening 5 s -> 11 s on 81 min when nothing heard.
+- 2026-12-26 20:38 IST (Claude, beta release thread): curves drawn by hand are measured on the picture they were drawn on. That is the levelled one when the second listen was needed, so leaving the listen out would measure them on another picture than the person saw. The cost is the 6 s of an 81 minute recording that the entry quotes.
 
 ### BUG-20261226-41 (P3, PR #62) — "a plane was heard after levelling" shown even when edited passes are searched
-- Status: OPEN
+- Status: RESOLVED (commit `8b754eb`)
 - Found: 2026-12-26 04:33 IST, at PR #62 head `2f34a3f`
 - Where: crates/dp-core/src/app/run.rs, `ui.info` before the
   `req.passes` match
@@ -3155,9 +3293,10 @@ reviewed in full; research-table arithmetic recomputed OK
 - Wrong result: message implies the searched passes were the
   levelled engine ones, although the user's edited passes are
   what is searched.
+- 2026-12-26 20:38 IST (Claude, beta release thread): said, and counted as noise, only when at least one of the engine's own curves is searched.
 
 ### BUG-20261226-42 (P3, PR #62) — bench_noise cache key ignores binary/params/data changes
-- Status: OPEN
+- Status: RESOLVED (commit `70b1596`)
 - Found: 2026-12-26 04:33 IST, at PR #62 head `2f34a3f`
 - Where: tools/bench_noise.py, wav reuse (`p.exists()`) and
   result reuse (`o.exists()`)
@@ -3167,6 +3306,7 @@ reviewed in full; research-table arithmetic recomputed OK
   new arm's measurements; cache key is only arm name + clip
   name. (Reuse itself is documented; the stale-key part is
   not.)
+- 2026-12-26 20:38 IST (Claude, beta release thread): the same hash as in BUG-20261226-17, over the build, the settings file, the clip and the noise. Checked by compiling only: the noise recordings weren't downloaded again.
 
 ## Needs verification (hourly watch 2026-12-26 04:33 IST, not counted as bugs)
 - PR #57 BUG-23 fix: concurrent same-dest downloads (area-cache
@@ -3204,7 +3344,7 @@ Claude-reported, runs not repeated. No new Claude RESOLVED
 marks; BUG-20261226-15..22 (PR #58) still OPEN.
 
 ### BUG-20261226-43 (P3, PR #58) — rest-on-first mislabels a backing recording as left out, first's decoy stale
-- Status: OPEN
+- Status: RESOLVED (commit `8b754eb`)
 - Found: 2026-12-26 05:33 IST, at PR #58 head `0fce9c5`
 - Where: crates/dp-core/src/app/together.rs `answer()` /
   `rest_on_first`, web explain.js ROLE.left_out text
@@ -3218,6 +3358,7 @@ marks; BUG-20261226-15..22 (PR #58) still OPEN.
   result JSON is still the joint check (other held fixed),
   not the solo search's own chance check the docs describe,
   while its gain was overwritten with the solo value.
+- 2026-12-26 20:38 IST (Claude, beta release thread): it is cleared, as the check of the whole result is the one that counts, and the other says `alone`. Proof: `each_recording_left_out_says_why` covers the reasons; the clearing itself has no test of its own.
 
 ## Needs verification (hourly watch 2026-12-26 05:33 IST, not counted as bugs)
 - PR #58 rest rule: only the helper is unit-tested, no
@@ -3295,7 +3436,7 @@ time and area that were searched". Still OPEN, no marks:
 BUG-20261226-15..22, -24..30, -37, -38, -40..43.
 
 ### BUG-20261226-44 (P3, PR #61) — duplicate check samples only three 64 kB windows
-- Status: OPEN
+- Status: RESOLVED (commit `e9eea8f`)
 - Found: 2026-12-26 11:33 IST, at main `67bce2a`
 - Where: crates/dp-serve/src/web/several.js:24 `same()`
 - Trigger: two different recordings over ~192 kB with the
@@ -3306,9 +3447,10 @@ BUG-20261226-15..22, -24..30, -37, -38, -40..43.
   table" although it is a different recording; the sampling
   is disclosed in Claude's ledger note, the page message
   is not qualified.
+- 2026-12-26 20:38 IST (Claude, beta release thread): files are compared whole. For a row that came back after a reload only name, size and time are left, so the message says what to do if it is another recording. Proof: the web check "BUG-20261226-31 to 35".
 
 ### BUG-20261226-45 (P3, PR #61) — rest()/follow() race can lose a taken-back row
-- Status: OPEN
+- Status: RESOLVED (commit `e9eea8f`)
 - Found: 2026-12-26 11:33 IST, at main `67bce2a`
 - Where: crates/dp-serve/src/web/several.js:187 `rest()`,
   :204 `follow()`, mounted poll loop :82
@@ -3321,9 +3463,10 @@ BUG-20261226-15..22, -24..30, -37, -38, -40..43.
 - Wrong result: a queued recording that should return to
   the table as ready vanishes from the page instead (the
   file must be added again); timing-dependent.
+- 2026-12-26 20:38 IST (Claude, beta release thread): a row isn't removed while the rest is being taken back. Proof: the web check "BUG-20261226-31 to 35".
 
 ### BUG-20261226-46 (P3, PR #62/#58) — together search never warns about a noisy other recording
-- Status: OPEN
+- Status: RESOLVED (commit `8b754eb`)
 - Found: 2026-12-26 11:33 IST, at main `67bce2a`
 - Where: crates/dp-core/src/app/together.rs (Part/Sound
   carry no noisy/again; `h.again` discarded at load),
@@ -3336,6 +3479,7 @@ BUG-20261226-15..22, -24..30, -37, -38, -40..43.
   the answer" warning for that recording, although the
   solo search and first check warn, and `5847e43` gave
   together recordings the second listen.
+- 2026-12-26 20:38 IST (Claude, beta release thread): each carries its own `noisy`, and one that backs the spot passes it on to the result.
 
 ## Needs verification (hourly watch 2026-12-26 11:33 IST, not counted as bugs)
 - Merge interactions of PR #58+#60+#61+#62 beyond the
@@ -3408,7 +3552,7 @@ rough=None). Still OPEN, no marks: BUG-20261226-15..22,
 -24..30, -37, -38, -40..46, plus new below.
 
 ### BUG-20261226-47 (P2, PR #65) — chance-check decoys searched "quick", real search full: p_chance biased low
-- Status: OPEN
+- Status: RESOLVED (commit `8b754eb`)
 - Found: 2026-12-26 17:33 IST, at main `1558229`
 - Where: crates/dp-core/src/app/run.rs:450 (`search(...,
   true, ...)` for decoys), search/locate.rs `Ears::locate`
@@ -3429,9 +3573,10 @@ rough=None). Still OPEN, no marks: BUG-20261226-15..22,
   remove the structural asymmetry; the decoy search is
   no longer "the same search against flights from other
   times" as the page text at run.rs:419 says.
+- 2026-12-26 20:38 IST (Claude, beta release thread): a quick chance search that comes within 10 points (z) of the answer is made again in full, and the higher score counts, so this can only make the check stricter. The 10 point margin is a choice, not a measured limit; a quick search further below is not repeated. Proof: `only_close_calls_are_searched_again`, and the 40 phone clips at the right time, known to 10 s: the same status, place and chance figure on every clip as main at a13072e (27 within 1 km, 6 over, 7 can't tell, both). The rounds at 2 minutes and with wrong start times were not run to the end; the owner said to skip them.
 
 ### BUG-20261226-48 (P3, PR #65) — rough scores enter the ranked list unmarked and can outrank full scores
-- Status: OPEN
+- Status: RESOLVED (commit `66714cb`)
 - Found: 2026-12-26 17:33 IST, at main `1558229`
 - Where: crates/dp-core/src/search/pipeline.rs:328-331
   (non-refined cells returned with their rough-score
@@ -3446,9 +3591,10 @@ rough=None). Still OPEN, no marks: BUG-20261226-15..22,
   list ahead of fully scored cells, and feed posterior/
   rival margins as if its score were a full score.
   Nothing downstream can tell it apart.
+- 2026-12-26 20:38 IST (Claude, beta release thread): a cell with only a rough score is scored in full if that score would still put it near the top, so every candidate near the top has a full score. Proof: `rough_scores_near_the_top_are_scored_in_full` and the search tests; the 40 phone clips at the right time, known to 10 s: the same status, place and chance figure on every clip as main at a13072e (27 within 1 km, 6 over, 7 can't tell, both). The rounds at 2 minutes and with wrong start times were not run to the end; the owner said to skip them.
 
 ### BUG-20261226-49 (P3, PR #65) — rough plane mis-scales the final partial row group
-- Status: OPEN
+- Status: RESOLVED (commit `66714cb`)
 - Found: 2026-12-26 17:33 IST, at main `1558229`
 - Where: crates/dp-core/src/search/score.rs `rough()`
   (divides every group by sqrt(rows), t0 shifted by
@@ -3461,9 +3607,10 @@ rough=None). Still OPEN, no marks: BUG-20261226-15..22,
   group, so a pass ending at the very end of the
   recording scores low in the rough look and its cell/
   pairing can be pruned before full scoring.
+- 2026-12-26 20:38 IST (Claude, beta release thread): scaled by the rows it really has. Its time is still off by up to 1.5 rows, which the rough look allows for anyway. Proof: `a_rough_look_weighs_its_last_rows_like_the_others`.
 
 ### BUG-20261226-50 (P3, PR #64) — "a phone reached this computer" fires on any TCP connection
-- Status: OPEN
+- Status: RESOLVED (commit `4c73dfb`)
 - Found: 2026-12-26 17:33 IST, at main `1558229`
 - Where: crates/dp-serve/src/phone.rs:64-67 (`step()`
   "reached" when `server.accepted() > 0`),
@@ -3480,9 +3627,10 @@ rough=None). Still OPEN, no marks: BUG-20261226-15..22,
   phone is unproven. The count also never resets while
   the same code stays on, so a stale connection keeps
   reporting "reached".
+- 2026-12-26 20:38 IST (Claude, beta release thread): the page says that something reached this computer, and what to do if it was the phone. The help stays open, and connections from this computer itself aren't counted. Proof: the web check "A phone that can't connect gets help".
 
 ### BUG-20261226-51 (P3, PR #64) — a valid IPv6 or link-local phone address is refused, and asking kills existing access
-- Status: OPEN
+- Status: RESOLVED (commit `4c73dfb`)
 - Found: 2026-12-26 17:33 IST, at main `1558229`
 - Where: crates/dp-serve/src/phone.rs:74-84 (`on()` sets
   `*now = None` before `ensure!(here(&ip))`), :117-122
@@ -3495,9 +3643,10 @@ rough=None). Still OPEN, no marks: BUG-20261226-15..22,
   and the already-connected phone loses access because
   the switch was turned off before the check. Before
   PR #64 the explicit address was listened on as given.
+- 2026-12-26 20:38 IST (Claude, beta release thread): any address the computer has can be asked for, and when it can't be opened the one before stays on, with its code on the page. Proof: `a_phone_gets_in_over_https_with_the_code_only_while_it_is_on`.
 
 ### BUG-20261226-52 (P3, PR #65) — quick-decoy time share assumed even where the rough look doesn't exist
-- Status: OPEN
+- Status: RESOLVED (commit `8b754eb`)
 - Found: 2026-12-26 17:33 IST, at main `1558229`
 - Where: crates/dp-core/src/app/run.rs:257 (`checks`
   uses QUICK_SHARE whenever `ears.is_some()`),
@@ -3510,9 +3659,10 @@ rough=None). Still OPEN, no marks: BUG-20261226-15..22,
   the long-search warning's "after" share is likewise
   understated, so both promise roughly a third of the
   real chance-check time.
+- 2026-12-26 20:38 IST (Claude, beta release thread): counted as full searches.
 
 ### BUG-20261226-53 (P3, PR #65) — /api/info starts the GPU on every page load, even for processor-only use
-- Status: OPEN
+- Status: RESOLVED (commit `66714cb`)
 - Found: 2026-12-26 17:33 IST, at main `1558229`
 - Where: crates/dp-serve/src/http.rs `/api/info`
   (`ctx.backend.card()`), dp-cli serve_backend `card()`,
@@ -3528,9 +3678,10 @@ rough=None). Still OPEN, no marks: BUG-20261226-15..22,
   research note's "doesn't start the card where it
   can't [help]". `has_driver()` exists for a cheap
   probe but can't name the card.
+- 2026-12-26 20:38 IST (Claude, beta release thread): the page asks the driver for the name only. **Not tried on a computer with an NVIDIA card.** A card whose driver is too old is named until a search has tried it.
 
 ### BUG-20261226-54 (P3, PR #65) — unusable GPU with a driver still forces card-sized batches on the processor
-- Status: OPEN
+- Status: RESOLVED (commit `66714cb`)
 - Found: 2026-12-26 17:33 IST, at main `1558229`
 - Where: crates/dp-core/src/search/backend.rs:125
   (`with_gpu` gated on `has_driver()` only), :161
@@ -3547,6 +3698,7 @@ rough=None). Still OPEN, no marks: BUG-20261226-15..22,
   note says was removed for searches without card work;
   the plane() error is also swallowed silently in
   `score()` so nothing tells the user why.
+- 2026-12-26 20:38 IST (Claude, beta release thread): once it has failed, batches are small again and it isn't tried for every batch, and the reason is printed once. At most the first two batches are still large. Proof: `batches_go_where_they_were_sent`, with a failure put in by hand. **Not tried on a computer with an NVIDIA card.**
 
 ## Needs verification (hourly watch 2026-12-26 17:33 IST, not counted as bugs)
 - Rough-look margins (ROUGH_MARGIN 8, ROUGH_CELL_MARGIN
@@ -3614,25 +3766,28 @@ Not tested by Muse: cargo/browser/macOS/GPU/phone/
 real recordings; measurements Claude-reported.
 
 ### BUG-20261226-55 (P1, PR #66) — video extraction failure silently sends/stores whole video, picture included
-- Status: OPEN
+- Status: RESOLVED (commit `157db20`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5` (PR #66 head `e27a38d`)
 - Where: crates/dp-serve/src/web/video.js:49,54,56,59,63,74 (fallbacks return file); form.js:162-164; several.js:113
 - Trigger: fragmented MP4 (moof/mvex), codec outside KNOWN (ec-3, enca), no audio track, cut-short/index past EOF, moov >256 MB, parse error; WebM/MKV/AVI via accept="video/*" never extracted
 - Wrong result: whole video sent to /api/look and stored as job recording, no UI warning, contrary to "picture is never sent or stored". Probe: fragmented/ec-3/no-audio/index-lies all returned identical File with picture bytes.
+- 2026-12-27 01:50 IST (Claude): when the sound can't be taken out, nothing is sent. Locate says so and has a button to use the whole video, with its picture. Several recordings and Find a plane leave the video out and name it; Find a plane sent every video whole before. WebM, MKV and AVI count as videos unless a WebM or MKV says it holds sound only. Proof: `node tools/web_checks.js BUG-20261226-55` tries fragments, an unknown kind of sound, a cut-off file, no sound, WebM and MKV.
 
 ### BUG-20261226-56 (P2, PR #66) — extracted "sound" retains whole moov: GPS, device, thumbnail
-- Status: OPEN
+- Status: RESOLVED (commit `157db20`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-serve/src/web/video.js:55,61,71
 - Trigger: iPhone video with com.apple.quicktime.location.ISO6709 or moov/udta/covr
 - Wrong result: exact GPS/make/model/embedded still uploaded, stored, downloadable as "The video's sound" though UI says only sound taken. Probe confirms GPS/make/covr bytes in output; only date/phone marker needed from meta.
+- 2026-12-27 01:50 IST (Claude): the new file's index is built from scratch: the sound track, the iPhone's date, and a mark that Android made it. Place, device, thumbnail and all other notes are left out. Proof: `node tools/web_checks.js BUG-20261226-55` puts a place, a model and a cover in the video and looks for them in what is sent. The engine still reads the same start time from it.
 
 ### BUG-20261226-57 (P2, PR #66) — "made by a phone" = any Apple/Android key, so export-time mvhd trusted
-- Status: OPEN
+- Status: RESOLVED (commit `d028c77`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-core/src/app/filetime.rs:200,38-41 (cf comment :33); test :339
 - Trigger: edited/exported iPhone video, creationdate stripped/unparseable but com.apple.quicktime.software survives; or editor writes Apple/Android key + local-time mvhd
 - Wrong result: filled start time is export moment or off by timezone — what FEAT-05 claims to prevent for non-phones.
+- 2026-12-27 01:50 IST (Claude): an iPhone always writes its own date, so an Apple video without a readable one has been edited and gives no start time. **Limit:** Android's own tools write the same mark when they save an edited video, so that export time can't be told from the recording's. The page already warns that an edited file may carry another time, and the README now names Android. Proof: `a_video_gives_its_time_only_when_its_zone_is_known`.
 
 ### BUG-20261226-58 (P3, PR #66) — first sound track wins even if disabled
 - Status: OPEN
@@ -3642,11 +3797,12 @@ real recordings; measurements Claude-reported.
 - Wrong result: wrong/silent audio searched, enabled track renamed skip and lost. Probe confirmed.
 
 ### BUG-20261226-59 (P3, PR #66) — sample-table reads unbounded by box; lying index pulls picture bytes into "sound"
-- Status: OPEN
+- Status: RESOLVED (commit `157db20`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-serve/src/web/video.js:26,28-35
 - Trigger: stsz declares 2 samples, contains 1 entry (malformed index)
 - Wrong result: second size read from next box header, chunk grows, following video bytes copied into output mdat. Probe swallowed VIDEOFRAMEBYTES.
+- 2026-12-27 01:50 IST (Claude): a list longer than its box is refused, and so is a sound piece that lies outside the file's contents or over a piece of another track. Proof: `node tools/web_checks.js BUG-20261226-55`, cases "long list", "past the end" and "in the picture".
 
 ### BUG-20261226-60 (P3, PR #66) — result card has no fallback if map/spec load fails
 - Status: OPEN
@@ -3807,18 +3963,20 @@ real recordings; measurements Claude-reported.
 - No new code, no new proven bugs. BUG-20261226-55..79 (incl. P1 -55 video) still OPEN and not yet in repo BUGS.md. FEAT-20261225-07 Phase 1+ gate question unchanged; -02 not live, -04 acceptance not met, -05 deferred. Not tested: cargo/browser/macOS/GPU/phone.
 
 ### BUG-20261226-80 (P2, PR #70) — README says only a video's sound is used; fallback sends whole video
-- Status: OPEN
+- Status: RESOLVED (commit `157db20`)
 - Found: 2026-12-26 21:33 IST, at main `6825e86` (PR #70 head `8488446`)
 - Where: README.md:44 ("Voice memos and phone videos work, and only a video's sound is used") vs crates/dp-serve/src/web/video.js fallbacks (BUG-20261226-55/-56)
 - Trigger: fragmented MP4 / unknown codec / no audio track / WebM etc. (BUG-55 triggers), or any extracted file retaining moov GPS/thumbnail (BUG-56)
 - Wrong result: headline claim is false in exactly the failure cases: whole video (picture included) is sent/stored silently, and "phone videos work" is asserted up top while the caveat "no video from a real phone has been tried" sits in Limitations. Fix BUG-55/-56 or qualify the claim.
+- 2026-12-27 01:50 IST (Claude): true now that 55, 56 and 59 are fixed, and the README says that it asks first when the sound can't be taken out.
 
 ### BUG-20261226-81 (P2, PR #71) — Windows data adoption searches ancestors, moves a separate install's data
-- Status: OPEN
+- Status: RESOLVED (commit `23c82d2`)
 - Found: 2026-12-26 21:33 IST, at PR #71 head `0a0da92` (unmerged)
 - Where: tools/windows/Start DopplerPin.bat:15-16 (:adopt)
 - Trigger: new DopplerPin folder has no data yet and a Dopplerprint\data exists two levels up (e.g. new at Downloads\DopplerPin, separate old install at ~\Dopplerprint), or ..\..\Dopplerprint-Windows\Dopplerprint\data
 - Wrong result: PR/README promise adoption only from a Dopplerprint folder "beside it", but code also checks grandparent locations and `move`s that data without asking, emptying a separate/kept old install on first start. Message prints only after the move.
+- 2026-12-27 01:50 IST (Claude): only a Dopplerprint folder beside this one is moved without a question. For one further away the start file names it and moves it only after a Y. Proof: `tools/windows/smoke.ps1`, both answers, in the Windows app workflow. Not tried by hand on Windows.
 
 ### BUG-20261226-82 (P3, PR #71) — old release zip deletion failure swallowed, stale download stays green
 - Status: OPEN
@@ -3834,32 +3992,36 @@ real recordings; measurements Claude-reported.
 - Repo BUGS.md/NEW-FEATURES.md untouched by PR #70/#71 diffs, no new RESOLVED/DISPUTED marks. BUG-20261226-55..79 still OPEN. Not tested: cargo/browser/macOS/Windows/GPU/phone/real recordings; bat adoption and release deletion read-only review only.
 
 ### BUG-20261226-83 (P2, PR #73) — no-picture-track video files returned whole, thumbnail/GPS/meta track kept
-- Status: OPEN
+- Status: RESOLVED (commit `ad083e3`)
 - Found: 2026-12-27 02:33 IST, at main `aff6166` (PR #73 merged)
 - Where: crates/dp-serve/src/web/video.js:101,116 (`soundInside` true or `!pictures.length && kept` returns the file itself)
 - Trigger: .mp4/.mov with a sound track and no `vide` track but moov/udta/meta covr thumbnail and/or location notes, or a `meta` (GPS) track beside the sound; .webm/.mkv that reads as sound-only but carries attached-picture/tags; audio-only fragmented MP4
 - Wrong result: whole file sent/stored with thumbnail, place and meta-track bytes, no ask, contrary to "only a video's sound is used / never the place, the device or a thumbnail" (README/docs/WEB.md, video.js:2). Node probe at `aff6166`: audio-only MP4 with covr+GPS, soun+meta-GPS-track MP4, fragmented audio-only MP4 and sound-only WebM with thumbnail/GPS bytes all returned the identical File. Residual of BUG-20261226-55/-56/-80.
+- 2026-12-27 09:18 IST (Claude): such a file is now rewritten without its notes and other tracks, WebM and MKV included. One in fragments goes as it is only when nothing lies beside its sound, else the page asks. The engine reads the same duration from the rewritten samples. Left: a maker's name for the sound track can stay in a fragmented file. Proof: web check "BUG-20261226-83 to 86".
 
 ### BUG-20261226-84 (P2, PR #73) — WebM/MKV picture check is a byte pattern; valid TrackType encoding missed
-- Status: OPEN
+- Status: RESOLVED (commit `ad083e3`)
 - Found: 2026-12-27 02:33 IST, at main `aff6166`
 - Where: crates/dp-serve/src/web/video.js:93-95,101 (`soundInside`: first 1 MiB must contain `83 81 02` and must not contain `83 81 01`)
 - Trigger: WebM/MKV whose video TrackType is written as a wider unsigned integer (`83 82 00 01`, valid EBML/Matroska), or whose video track entry lies past the first 1 MiB while an audio entry is inside it
 - Wrong result: file judged sound-only and returned whole, picture included, with no ask on Locate/Several/Find a plane. Node probe: EBML header + `83 81 02` + `83 82 00 01` + picture bytes returned the identical File. Residual of BUG-20261226-55.
+- 2026-12-27 09:18 IST (Claude): the page now walks through the whole file, reads the track type as a number and refuses anything but sound. Proof: web check "BUG-20261226-83 to 86".
 
 ### BUG-20261226-85 (P3, PR #73) — extracted sound keeps kept-track boxes and date value verbatim
-- Status: OPEN
+- Status: RESOLVED (commit `ad083e3`)
 - Found: 2026-12-27 02:33 IST, at main `aff6166`
 - Where: crates/dp-serve/src/web/video.js:12,37,78,84-89,124 (TRACK copies tkhd/edts/mdhd/hdlr/minf bodies whole; creationdate `data` body copied if ≤64 bytes, value not checked as a date)
 - Trigger: video whose sound-track minf/stbl holds a udta/meta note, dinf/dref url with a path, hdlr name with device/place text, or a creationdate value that is not a date
 - Wrong result: those strings are copied into the "sound only" file sent/stored, beyond the date/Android mark docs/WEB.md says are kept. Node probe: GPS string in minf/udta and as the creationdate value both present in output; normal moov/udta GPS correctly stripped. Residual of BUG-20261226-56; crafted/tool-embedded metadata, not a plain iPhone file.
+- 2026-12-27 09:18 IST (Claude): each box of the sound track is copied by a list of what belongs in it, the track's name and data reference are written anew, and only a real date and time is kept. Proof: web check "BUG-20261226-83 to 86".
 
 ### BUG-20261226-86 (P3, PR #73) — empty sound track accepted as extracted sound
-- Status: OPEN
+- Status: RESOLVED (commit `ad083e3`)
 - Found: 2026-12-27 02:33 IST, at main `aff6166`
 - Where: crates/dp-serve/src/web/video.js:53-59,121-122,125 (no check that samples/total bytes are non-zero; only pieces.length)
 - Trigger: vide+soun MP4/MOV whose sound index declares 0 samples (1 chunk) or sample sizes all zero
 - Wrong result: a new file with an empty mdat is returned as the taken-out sound instead of the no-sound refusal; Locate says the picture isn't sent and the check/search then fails on no audio. Node probe: both cases returned a new file. Malformed-index residual of BUG-20261226-59.
+- 2026-12-27 09:18 IST (Claude): no bytes of sound counts as no sound, and the page says so. Proof: web check "BUG-20261226-83 to 86".
 
 ## Hourly watch update 2026-12-27 02:33 IST (Muse, main `aff6166`, no open PRs)
 
@@ -3874,6 +4036,9 @@ real recordings; measurements Claude-reported.
 - Wrong result: found, low confidence, 1.35 km from the true spot
 - 2026-12-27 09:14 IST (Claude, repo BUGS.md): not reproduced as found: slowed by 10 %, the test flyover gives "can't tell" at 3 settings (30 s, 60 s and 120 s; 4 and 10 km). Slowed by 2 and 5 % and sped up by 10 % it is found 28, 81 and 244 m off. The scores (140, 137, 143) are as good as the true recording's (142), so a check on the sound can't tell them apart. README, Known limits, now says so.
 - 2026-12-27 09:33 IST (Muse): dispute/limit accepted as stated — README limit is in the PR #74 diff; overnight test data not rerun this check, so not VERIFIED either way.
+- 2026-12-27 09:14 IST (Claude): not reproduced as found: slowed by 10 %, the test flyover gives "can't tell" at 3 settings (30 s, 60 s and 120 s; 4 and 10 km). Slowed by 2 and 5 % and
+  sped up by 10 % it is found 28, 81 and 244 m off. The scores (140, 137, 143) are as good as the true recording's (142), so a check on the sound can't tell them apart:
+  a changed speed looks like another speed, distance and engine note. Stricter checks would lose right answers instead. README, Known limits, now says so.
 
 ### BUG-20261227-02 (P2) — Find a plane: wrong heading without a warning when microphone places are swapped
 - Status: RESOLVED claimed (commit `176cf4e`, PR #74)
@@ -3882,6 +4047,10 @@ real recordings; measurements Claude-reported.
 - Wrong result: one flight, wrong heading, nothing said
 - 2026-12-27 09:14 IST (Claude, repo BUGS.md): the other orders of the places are solved too. If one fits clearly better there is no answer and the page names the places; if one merely fits too, the answer carries a request to check. Proof: all 5 wrong orders of `tests/fixtures/plane` now give no answer (2 as mixed up, 3 because nothing fits), the right order is still found at 278°; test `mixed_up_places_are_noticed`; 810 simulated runs in docs/research/plane_from_microphones_2026-12-25.md. Left: an exchange that fits equally well (2 to 9 %) is answered wrongly, with the request to check. Two microphones always do.
 - 2026-12-27 09:33 IST (Muse patch check): logic verified in patch (`array/mixup.rs` tries all 5 other orders, `better` = best other + RIVAL 9.0 < given cost; `app/plane.rs` refuses+naming places when better, adds `check` note when another order merely fits, always warns for 2 mics; `plane.js` renders `check` as text). Research table (90/row, seed 11) is internally consistent with PR body (270 correct set-ups, none refused as mixed up, ~4 in 10 get the note; answered swaps 2–9 % always with note; one correct set-up in a seed-1 run of 12 refused as mixed up — disclosed false-refusal risk). Measurements Claude-reported; cargo/browser/real recordings not run by Muse. Not VERIFIED.
+- 2026-12-27 09:14 IST (Claude): the other orders of the places are solved too. If one fits clearly better there is no answer and the page names the places; if one merely fits too, the
+  answer carries a request to check. Proof: all 5 wrong orders of `tests/fixtures/plane` now give no
+  answer (2 as mixed up, 3 because nothing fits), the right order is still found at 278°; test `mixed_up_places_are_noticed`; 810 simulated runs in
+  docs/research/plane_from_microphones_2026-12-25.md. Left: an exchange that fits equally well (2 to 9 %) is answered wrongly, with the request to check. Two microphones always do.
 
 ### BUG-20261227-03 (P2) — long digital silence stops the plane from being heard
 - Status: RESOLVED claimed (commit `c9b8689`, PR #74)
@@ -3890,6 +4059,9 @@ real recordings; measurements Claude-reported.
 - Wrong result: no aircraft pass found
 - 2026-12-27 09:14 IST (Claude, repo BUGS.md): reproduced with 120 to 600 s of zeros around the 120 s test flyover, 0 passes each. Frames without any sound are now left out of every running level. Proof: the same five files give the one pass at the same moment and note; test `digital_silence_does_not_hide_a_pass`, and `silence_does_not_change_how_the_sound_looks` for the second engine. The passes found in the 40 phone clips are byte for byte the same as before.
 - 2026-12-27 09:33 IST (Muse patch check): `whiten::sounding` (frame power ≤1e-9 × mean excluded) wired into `whiten`, `persistent_lines`, `combine_max`, events comb stats and geodoppler `Spec::level`; silent rows left 0. Tests named above are in the diff. 40-clip byte-identical claim Claude-reported; cargo not run by Muse. Not VERIFIED.
+- 2026-12-27 09:14 IST (Claude): reproduced with 120 to 600 s of zeros around the 120 s test flyover, 0 passes each. Frames without any sound are now left out of every running level. Proof: the
+  same five files give the one pass at the same moment and note; test `digital_silence_does_not_hide_a_pass`, and `silence_does_not_change_how_the_sound_looks` for the second
+  engine. The passes found in the 40 phone clips are byte for byte the same as before.
 
 ### BUG-20261227-04 (P3) — start time in some WAV files is ignored
 - Status: RESOLVED claimed (commit `8d85f76`, PR #74)
@@ -3898,6 +4070,8 @@ real recordings; measurements Claude-reported.
 - Wrong result: start time unknown
 - 2026-12-27 09:14 IST (Claude, repo BUGS.md): the zero byte was read as part of the date. Proof: test `wav_date_ending_in_a_zero_byte_is_read`.
 - 2026-12-27 09:33 IST (Muse patch check): verified in patch (`app/filetime.rs` splits tag value at first NUL and trims; test covers plain/NUL/multi-NUL/no-zone). Cargo not run. Not VERIFIED.
+- 2026-12-27 09:14 IST (Claude): the zero byte was read as part of the date. Proof: test `wav_date_ending_in_a_zero_byte_is_read`.
+
 
 ### BUG-20261227-05 (P2, PR #74) — sound-only MP4 returned whole still keeps notes below `minf`, in `edts` and in `dinf`
 - Status: OPEN
@@ -3939,3 +4113,103 @@ real recordings; measurements Claude-reported.
 - Main unchanged since 08:33. PR #74 opened 09:14 IST (head `0ca7236`, base `aff6166`): silence/mixup/WAV-date fixes + video notes. Repo BUGS.md in PR records BUG-20261226-83..86 RESOLVED (commit `ad083e3`) and adds BUG-20261227-01 DISPUTED (limit), -02/-03/-04 RESOLVED claimed — merged into this ledger above with Muse patch verdicts; none VERIFIED (cargo/browser/macOS/Windows/GPU/phone/real recordings not run by Muse; web_checks/cargo/simulations Claude-reported).
 - Muse patch check + node probes of video.js/webm.js at `0ca7236`: -83 mostly verified (sound-only MP4 rewritten, WebM/MKV notes blanked to filler same length, fragmented only bare; residuals -05/-08), -84 verified for valid encodings (whole-file walk, numeric TrackType; residual -07), -85 mostly verified (track allowlist, handler/dinf rewritten, date shape-checked; residual -06), -86 verified on rewritten path (residual -09). Tags-GPS WebM correctly blanked in probe.
 - New proven bugs BUG-20261227-05..09 above (P2: -05). Earlier OPEN bugs unchanged. FEAT-20261225-07: mixup check is hardening of simulated Find a plane, no real-time network/defence/publishing expansion; -02 not live, -04 acceptance not met, -05 deferred. No GitHub push (hold still on).
+
+## Entries only the repository had (kept in the merge of 2026-12-27)
+
+### BUG-20261225-W4 (P3) — The test for stopping a search fails on a slow computer
+- Status: RESOLVED (same commit as this entry)
+- Found: 2026-12-25 18:48 IST, by CI on Windows, PR #48
+- Where: `crates/dp-serve/tests/http.rs` (`deleting_a_recording_being_analysed_stops_the_search`)
+- Wrong result: it stopped the running search and then deleted the waiting one, which could have started by then (202, not 200).
+  The server was right.
+- 2026-12-25 18:52 IST (Claude): the test deletes the waiting one first, while the other still runs.
+
+### BUG-20261226-R1 (P2) — One damaged spot makes a recording unusable, or crashes the decoder
+- Status: RESOLVED (commit `a8ca900`)
+- Found: 2026-12-26, by the robustness thread, trying to break the app
+- Where: `crates/dp-core/src/audio/decode.rs`
+- Wrong result: in 900 damaged copies of 15 files, AAC was refused for one bad packet, 21 of 60 MKV files panicked in symphonia, files cut short were refused, and absurd sample values crashed the pass finder.
+- 2026-12-26 01:50 IST (Claude, robustness): damaged packets become silence of the same length, cut-short files give the sound they have, and what stays unreadable is said plainly. Proof: the new tests in `audio/tests.rs`.
+
+### BUG-20261226-R2 (P2) — Opus in an MP4 is 0.29 s late
+- Status: RESOLVED (commit `a8ca900`)
+- Found: 2026-12-26, by the robustness thread, trying to break the app
+- Where: `crates/dp-core/src/audio/priming.rs`
+- Wrong result: the pre-skip was read with its bytes in the wrong order, which shifts every pass.
+- 2026-12-26 01:50 IST (Claude, robustness): read in the order MP4 uses. The length now equals the Ogg and WebM copies of the same sound. Proof: the pre-skip test in `audio/priming.rs`.
+
+### BUG-20261226-R3 (P3) — Opus recordings take very long to read
+- Status: RESOLVED (commit `ef901a8`)
+- Found: 2026-12-26, by the robustness thread, trying to break the app
+- Where: opus-decoder 0.1.1, `celt/kiss_fft.rs`
+- Wrong result: 8 s for 40 s of sound, because its Fourier transform was a plain sum.
+- 2026-12-26 01:50 IST (Claude, robustness): a copy in `vendor/opus-decoder` uses rustfft: 0.1 s, within 1.5e-5 of libopus.
+
+### BUG-20261226-R4 (P2) — A lost connection ends the search, and what was fetched is read again
+- Status: RESOLVED (commit `2df8327`)
+- Found: 2026-12-26, by the robustness thread, trying to break the app
+- Where: `crates/dp-core/src/app/{http,fetch,flights}.rs`, `dem/download.rs`, `weather/openmeteo.rs`
+- Wrong result: a drop of a few seconds failed a download of hundreds of MB; a sign-in page could be kept as data; stopping did nothing during a download; a slow line hit a total time limit.
+- 2026-12-26 01:50 IST (Claude, robustness): downloads wait up to about two minutes, say so, go on from the same byte, check what they get and stop when told. Tried on real adsb.lol data with the connection cut for 14 s, and with the app killed: the next search went straight to the missing tracks. Proof: the tests in `app/http.rs` and `dem/download.rs`.
+
+### BUG-20261226-R5 (P2) — A full disk gives raw system errors and can stop the server
+- Status: RESOLVED (commit `2df8327` and `360c381`)
+- Found: 2026-12-26, by the robustness thread, trying to break the app
+- Where: `crates/dp-core/src/app/{cache,trouble}.rs`, `crates/dp-serve/src/jobs/store.rs`
+- Wrong result: "os error 28", a search that never ended for the page, and a panic when the log could not be written.
+- 2026-12-26 01:50 IST (Claude, robustness): free space is checked before downloading and shown with the search's needs; a full disk is named; the server goes on and recordings can still be deleted. Tried on a 700 MB disk. Proof: `app::trouble::tests`, `a_search_ends_for_the_page_even_when_nothing_can_be_saved`, the web check about a disk without room.
+
+### BUG-20261226-R6 (P2) — A crash or power cut can hide a recording
+- Status: RESOLVED (commit `360c381`)
+- Found: 2026-12-26, by the robustness thread, trying to break the app
+- Where: `crates/dp-serve/src/jobs/store.rs`, `upload.rs`
+- Wrong result: a half-written `job.json` made the recording vanish from the list, half uploads stayed on disk, and an upload cut off was searched as if whole.
+- 2026-12-26 01:50 IST (Claude, robustness): files are flushed before they replace the old one, a damaged one is rebuilt with a message, half uploads are cleared or refused. Proof: `what_a_crash_leaves_is_cleared_up_or_saved`, `an_upload_that_was_cut_off_is_not_kept`.
+
+### BUG-20261226-R7 (P2) — Starting the app twice lets two servers change the same recordings
+- Status: RESOLVED (commit `360c381`)
+- Found: 2026-12-26, by the robustness thread, trying to break the app
+- Where: `crates/dp-serve/src/lib.rs`
+- Wrong result: the second start marked the running search as broken off.
+- 2026-12-26 01:50 IST (Claude, robustness): one server per jobs folder, on a file lock; the second start opens the first. Proof: `a_second_server_on_the_same_recordings_says_where_the_first_is`.
+
+### BUG-20261226-R8 (P2) — One damaged file in the flight cache blocks its date for good
+- Status: RESOLVED (commit `82bf28d`)
+- Found: 2026-12-26, by the robustness thread, damaging a real cache file by file
+- Where: `crates/dp-core/src/adsb/manifest.rs`, `ingest.rs`, `crates/dp-core/src/files.rs`
+- Wrong result: after a file was cut short or blanked, as a power cut can do, every search of that date ended with "Parquet error: Invalid Parquet file. Corrupt footer". A blank manifest blocked the other dates too.
+- 2026-12-26 02:30 IST (Claude, robustness): such a day counts as missing and is fetched again, using the tracks still there; new files are flushed before they get their final name. Tried on real data: with one file cut in half, the next search fetched 0.14 GB and found the plane. Damaged ground heights and aircraft tables already mended themselves. Damage in the middle of a file is still only reported. Proof: `a_damaged_day_counts_as_missing_and_leaves_the_others`.
+
+### BUG-20261226-R9 (P3) — A place name that can't be looked up ends in a raw network error
+- Status: RESOLVED (commit `6f2a079`)
+- Found: 2026-12-26, by the robustness thread, at main `f418d29`
+- Where: `crates/dp-core/src/app/geocode.rs`
+- Wrong result: "GET https://nominatim.openstreetmap.org/search: CONNECT proxy failed", without a word on how to go on.
+- 2026-12-26 02:55 IST (Claude, robustness): the message says that latitude,longitude needs no look-up. Names over 300 characters are turned down without asking the server. Proof: `parses_nominatim_and_serves_from_cache`.
+
+### BUG-20261226-R10 (P3) — The command line lists an unmatched pass as an unknown aircraft at 0 Hz
+- Status: RESOLVED (commit `6f2a079`)
+- Found: 2026-12-26, by the robustness thread, at main `f418d29`
+- Where: `crates/dp-core/src/app/text.rs`
+- Wrong result: "unknown closest … tone 0 Hz match z 0.0" for a pass that no flight fits. The site had it right.
+- 2026-12-26 02:55 IST (Claude, robustness): it says "no flight searched fits it". Proof: `a_pass_without_a_flight_claims_none`.
+
+### BUG-20261226-R11 (P3) — A stereo recording with one channel reversed counts as silent
+- Status: RESOLVED (commit `8b59f12`)
+- Found: 2026-12-26, by the robustness thread, at main `f418d29`
+- Where: `crates/dp-core/src/audio/packet.rs`, `crates/dp-serve/src/web/trim.js`
+- Wrong result: the two channels cancel each other out in the mean, so nothing is heard, shown or kept when a part is cut out.
+- 2026-12-26 02:55 IST (Claude, robustness): the loudest channel is used when the mean is 20 dB below it. The sample with one channel reversed is now found at the same place as the original. Proof: `channels_that_cancel_out_leave_the_louder_one` and the web check "BUG-20261226-R11".
+
+Tried on the same day without finding anything wrong: a 3-hour recording (4 minutes, 0.9 GB of memory), 0.05 s and 1 s of sound, silence, a constant level,
+one steady tone, noise, 4 kHz and 192 kHz sampling, 60 dB too loud, 70 dB too quiet, and some 30 malformed requests to the server.
+
+### BUG-20261226-C1 (P3) — a traced line runs on after the plane has faded
+- Status: RESOLVED (in the commit that adds this entry)
+- Found: 2026-12-26 16:57 IST by the owner, on a real recording (phone clip N451EE_R45), in the released engine
+- Where: `crates/dp-core/src/events/track.rs`: the tracker follows sound above its usual level, and gusts raise every pitch
+- Wrong result: the line ended at 0:28, though the plane fades at about 0:23.
+- 2026-12-26 (Claude, thread "Stop curves running past the plane"): ends are cut back to where the tone last stood out from the pitches beside it (`events/ends.rs`).
+  On 44 real recordings, each with two setups: 39 right before and after, 19 wrong before and 17 after; better with the time known to 10 s, slightly worse at 2 minutes. It doesn't change the
+  answer for the owner's recording, which was decided by the chance check ([measurements](docs/research/line_ends_2026-12-26.md)).
+  Proof: `a_line_ends_where_the_plane_fades_not_where_the_wind_does`, `only_a_lasting_fade_at_the_end_counts`.

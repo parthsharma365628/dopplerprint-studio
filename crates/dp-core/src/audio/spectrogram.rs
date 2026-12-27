@@ -1,7 +1,7 @@
 use super::Audio;
 use super::resample::decimate_for;
 use super::stft::{Grid, log_power, log_taps, nfft_for};
-use super::whiten::{WhitenParams, median, whiten};
+use super::whiten::{WhitenParams, blank, median, whiten};
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -140,11 +140,15 @@ pub fn combine_max(specs: &[LogSpectrogram]) -> Option<LogSpectrogram> {
     if specs.len() > 1 {
         let (lo, hi) = (-3.0f32, out.data.iter().copied().fold(f32::MIN, f32::max));
         let mut scratch = Vec::new();
-        let sample: Vec<f32> = out.data.iter().step_by(7).copied().collect();
+        // `whiten` leaves frames without any sound at 0. They say nothing about the noise, and stay 0.
+        let silent = blank(&out.data, out.n_f);
+        let sounds = |i: usize| !silent[i / out.n_f];
+        let sample: Vec<f32> = out.data.iter().enumerate().filter(|(i, _)| sounds(*i)).map(|(_, x)| *x).step_by(7).collect();
         let m = median(&sample, &mut scratch);
         let dev: Vec<f32> = sample.iter().map(|x| (x - m).abs()).collect();
         let s = (1.4826 * median(&dev, &mut scratch)).max(1e-6);
-        out.data.iter_mut().for_each(|x| *x = ((*x - m) / s).clamp(lo, hi));
+        let rows = out.data.chunks_exact_mut(out.n_f.max(1)).zip(&silent).filter(|(_, quiet)| !**quiet);
+        rows.for_each(|(row, _)| row.iter_mut().for_each(|x| *x = ((*x - m) / s).clamp(lo, hi)));
     }
     Some(out)
 }

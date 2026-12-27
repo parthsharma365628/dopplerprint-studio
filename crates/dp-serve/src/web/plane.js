@@ -157,6 +157,7 @@ export function planePanel({ result: r, example }, which, choose) {
   return [example && h("p", { className: "file" }, "A simulated plane and three simulated recordings"),
     h("h1", {}, one ? `A plane flying ${compass(f.heading_deg, true)}` : `${r.flights.length} flights fit, and it can't tell which`),
     h("p", { className: "lead" }, r.message), untested(),
+    r.check && h("p", { id: "plane-check" }, r.check),
     !one && h("div", { className: "seg", role: "group", "aria-label": "Possible flights" }, r.flights.map((_, i) => h("button", { type: "button", id: `plane-flight-${i}`, "aria-pressed": String(i === which), onclick: () => choose(i) }, `Flight ${i + 1}`))),
     h("dl", { id: "plane-values" },
       row("Speed", speedText(f.speed_mps), pm(speedText(f.speed_pm))),

@@ -1,0 +1,72 @@
+// A WebM or MKV that holds only sound, without its notes. Nothing moves: what is left out becomes empty filler of the same length.
+
+const EBML = 0x1a45dfa3, SEGMENT = 0x18538067, INFO = 0x1549a966, TRACKS = 0x1654ae6b, TRACK = 0xae, TYPE = 0x83, CLUSTER = 0x1f43b675, SOUND = 2;
+/** What stays in each part. All else (tags, attached files, chapters, titles, names, filler) goes. */
+const KEEP = {
+  [SEGMENT]: [0x114d9b74, INFO, TRACKS, CLUSTER, 0x1c53bb6b],
+  [INFO]: [0x2ad7b1, 0x4489, 0x4461, 0x4d80, 0x5741],
+  [TRACKS]: [TRACK],
+  // Number, uid, type, flags, durations, packing, codec and its set-up, sound.
+  [TRACK]: [0xd7, 0x73c5, TYPE, 0xb9, 0x88, 0x55aa, 0x9c, 0x6de7, 0x6df8, 0x23e383, 0x55ee, 0x22b59c, 0x6d80, 0x86, 0x63a2, 0x56aa, 0x56bb, 0xe1],
+};
+const OPEN = [SEGMENT, CLUSTER], no = (why) => { throw new Error(why); };
+
+/** Reads a file a stretch at a time, so that a long recording isn't held whole. */
+function reader(file) {
+  let from = 0, held = new Uint8Array(0);
+  return async (at, n) => {
+    if (at < from || at + n > from + held.length) { from = at; held = new Uint8Array(await file.slice(at, at + Math.max(n, 1 << 20)).arrayBuffer()); }
+    return held.subarray(at - from, at - from + n);
+  };
+}
+
+/** The element at `at`: {id, body, end}. `end` is null when it doesn't say how long it is, as in a live recording. */
+async function element(bytes, at, limit) {
+  const b = await bytes(at, 12), idLength = Math.clz32(b[0] || 0) - 23, sizeLength = Math.clz32(b[idLength] || 0) - 23;
+  if (!(idLength <= 4) || !(sizeLength <= 8) || b.length < idLength + sizeLength) no("an element can't be read");
+  const number = (from, n, first) => { let x = first; for (let i = 1; i < n; i++) x = x * 256 + b[from + i]; return x; };
+  const id = number(0, idLength, b[0]), low = b[idLength] & (0xff >> sizeLength), size = number(idLength, sizeLength, low), body = at + idLength + sizeLength;
+  const open = low === (0xff >> sizeLength) && b.subarray(idLength + 1, idLength + sizeLength).every((x) => x === 255);
+  if (open ? !OPEN.includes(id) : body + size > limit) no("an element doesn't fit");
+  return { id, body, end: open ? null : body + size };
+}
+
+/** Filler `n` bytes long. */
+function filler(n) {
+  const out = new Uint8Array(n); out[0] = 0xec;
+  if (n < 9) out[1] = 0x80 | (n - 2); else { out[1] = 1; let left = n - 9; for (let i = 8; i > 1; i--) { out[i] = left % 256; left = Math.floor(left / 256); } }
+  return out;
+}
+
+/** The file without its notes, or the file itself when it has none. Throws when it holds anything but sound, or can't be read through. */
+export async function webmSound(file) {
+  const bytes = reader(file), types = [], out = [];
+  const inside = async (part, from, limit) => {
+    let type = null;
+    for (let at = from; at < limit;) {
+      const e = await element(bytes, at, limit), known = KEEP[part].includes(e.id);
+      if (!known) { if (e.end === null) no("an element doesn't end"); out.push([at, e.end]); }
+      else if (e.id === CLUSTER && e.end === null) { at = await past(e.body, limit); continue; }
+      else if (e.id === TYPE) type = (await bytes(e.body, e.end - e.body)).reduce((x, y) => x * 256 + y, 0);
+      else if (KEEP[e.id]) await inside(e.id, e.body, e.end);
+      at = e.end;
+    }
+    if (part === TRACK) types.push(type);
+  };
+  // A cluster without a length lasts until something that can't be in one.
+  const past = async (from, limit) => {
+    for (let at = from; at < limit;) { const e = await element(bytes, at, limit); if (e.id > 0xffffff) return at; at = e.end; }
+    return limit;
+  };
+  const head = await element(bytes, 0, file.size); if (head.id !== EBML) no("this kind of video can't be taken apart here");
+  for (let at = head.end; at < file.size;) {
+    const e = await element(bytes, at, file.size), end = e.end ?? file.size;
+    if (e.id === SEGMENT) await inside(SEGMENT, e.body, end); else out.push([at, end]);
+    at = end;
+  }
+  if (!types.length || types.some((t) => t !== SOUND)) no("it doesn't hold sound alone");
+  if (!out.length) return file;
+  const parts = []; let at = 0;
+  for (const [from, to] of out) { parts.push(file.slice(at, from), filler(to - from)); at = to; }
+  return new File([...parts, file.slice(at)], file.name, { type: file.type, lastModified: file.lastModified });
+}

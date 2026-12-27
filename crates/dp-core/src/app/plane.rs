@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use super::tracing::{Heard, Tuning};
-use crate::array::{CHI2_90_2, Curve, Flight, Outcome, Recording, Trust, Why, solve::locate};
+use crate::array::{CHI2_90_2, Curve, Flight, Outcome, Recording, Trust, Why, mixup::mixup, solve::locate};
 use crate::audio::Audio;
 use crate::events::{Event, select, usable};
 use crate::geo::radii_of_curvature;
@@ -91,10 +91,20 @@ pub fn find(mics: &[Mic], clocks: Clocks) -> Result<Value> {
         Outcome::Several(f) => ("several", "More than one flight fits these recordings. That happens when the microphones are nearly in a line.".into(), f),
         Outcome::CantTell(why, _) => return Ok(unknown(reason(why))),
     };
+    let names: Vec<&str> = mics.iter().map(|m| m.name.as_str()).collect();
+    let cost = flights.iter().map(|f| f.cost).fold(f64::MAX, f64::min);
+    let check = match mixup(&rec, &clocks.trust(), cost) {
+        _ if mics.len() == 2 => Some("If the places of the two recordings were exchanged, the sound can't show it, and the plane would be drawn in the wrong place and heading. Check that each place belongs to its recording.".to_string()),
+        Some(m) if m.better => return Ok(unknown(&format!("The places look mixed up: the sound fits much better if {}. Check which place belongs to which recording, and try again.", moved(&names, m.order)))),
+        Some(m) => Some(format!("Check that each place belongs to its recording. A different flight would fit too if {}.", moved(&names, m.order))),
+        None => None,
+    };
     let span = rec.curves.iter().flat_map(|c| [c.t[0], c.t[c.t.len() - 1]]).fold((f64::MAX, f64::MIN), |s, t| (s.0.min(t), s.1.max(t)));
     Ok(json!({
         "status": status,
         "message": message,
+        // What the sound can't rule out and the person can.
+        "check": check,
         "clocks": clocks,
         "duration_s": mics[0].audio.duration_s(),
         "recordings": mics.iter().enumerate().map(|(i, m)| json!({
@@ -104,6 +114,15 @@ pub fn find(mics: &[Mic], clocks: Clocks) -> Result<Value> {
         "curve": { "harmonic": picked[0].ridge_harmonic.max(1), "fit": picked[0].ridge.t.iter().zip(&picked[0].ridge.f_hz).step_by(picked[0].ridge.t.len().div_ceil(160)).map(|(t, f)| [*t, *f]).collect::<Vec<_>>() },
         "flights": flights.iter().map(|f| flight(f, origin, &places, starts[0], span)).collect::<Vec<_>>(),
     }))
+}
+
+/// Which places an order of three moves, in words.
+fn moved(names: &[&str], order: [usize; 3]) -> String {
+    let off: Vec<usize> = (0..3).filter(|&i| order[i] != i).collect();
+    match off[..] {
+        [a, b] => format!("the places of “{}” and “{}” are exchanged", names[a], names[b]),
+        _ => (0..3).map(|i| format!("“{}” was made at the place given for “{}”", names[i], names[order[i]])).collect::<Vec<_>>().join(", and "),
+    }
 }
 
 fn unknown(message: &str) -> Value {
@@ -267,6 +286,12 @@ mod tests {
         }
         assert!(clap(&a, 8.0).unwrap_err().to_string().contains("no clap stands out"));
         assert!(clap(&a, 20.0).unwrap_err().to_string().contains("10.0 s long"));
+    }
+
+    #[test]
+    fn mixed_up_places_are_named() {
+        assert_eq!(moved(&["a", "b", "c"], [2, 1, 0]), "the places of “a” and “c” are exchanged");
+        assert_eq!(moved(&["a", "b", "c"], [1, 2, 0]), "“a” was made at the place given for “b”, and “b” was made at the place given for “c”, and “c” was made at the place given for “a”");
     }
 
     #[test]
