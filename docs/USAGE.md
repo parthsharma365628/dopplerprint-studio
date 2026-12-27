@@ -1,7 +1,10 @@
 # Using dopplerprint
 
+The `dopplerprint` package on PyPI is the upstream project, a different program. Install this one from its source, which
+needs [Rust](https://rustup.rs):
+
 ```bash
-pip install dopplerprint
+pip install "git+https://github.com/parthsharma365628/dopplerprint-studio"
 dopplerprint locate recording.mp3 --start "2026-05-14 10:02 -07:00" --near "Livermore, CA"
 ```
 

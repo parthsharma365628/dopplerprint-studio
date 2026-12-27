@@ -97,5 +97,5 @@ Approach from thunderprint's writer (MIT): hand-written GPKG 1.4 core tables and
 ## QGIS plugin
 
 `python/dopplerprint/qgis/` is a Processing provider skeleton. Install it by copying the directory into the QGIS
-plugins folder under a name other than `qgis` (e.g. `doppler_print_qgis`), and `pip install dopplerprint` into
+plugins folder under a name other than `qgis` (e.g. `doppler_print_qgis`), and installing the Python package of this repository ([how](USAGE.md)) into
 QGIS's Python. "Locate recording" calls `doppler_print.search(...)` (not implemented yet) and loads the GPKG layers.

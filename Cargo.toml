@@ -8,8 +8,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.90"
-repository = "https://github.com/Hexay/dopplerprint"
-homepage = "https://github.com/Hexay/dopplerprint"
+repository = "https://github.com/parthsharma365628/dopplerprint-studio"
 
 [workspace.dependencies]
 dp-core = { path = "crates/dp-core" }
