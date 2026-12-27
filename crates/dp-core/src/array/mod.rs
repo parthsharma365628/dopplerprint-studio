@@ -2,6 +2,7 @@
 //! Tried on simulated passes only, see docs/research/plane_from_microphones_2026-12-25.md. `app::plane` runs it on recordings. Units: metres in a local east/north/up frame, seconds, Hz.
 
 pub mod lm;
+pub mod mixup;
 pub mod model;
 pub mod simulate;
 pub mod solve;

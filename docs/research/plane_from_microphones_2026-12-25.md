@@ -222,6 +222,29 @@ Simulated passes, seed 21, 100 per row, without arrival times, columns as above.
   shows which moment it took for the clap in each recording and says that the result is wrong if that wasn't it.
 - Places that are 15 m off make the 90 % region too small (it held the truth in 78–95 %). The page asks for exact places.
 
+### Places given to the wrong recordings (27 December 2026)
+
+Three microphones that are nearly the same distance apart look alike when two places are exchanged, and then a wrong flight can fit.
+`array/mixup.rs` therefore solves the other five orders of the places as well. If one fits better by more than `RIVAL` (the solver's own limit for a real
+alternative), there is no answer and the page says which places look mixed up. If one merely fits too, the answer stays, with a request to check. Simulated passes,
+seed 11, 90 per row (`plane_from_mics -- 90 11 swaps`); no limit was tuned on them:
+
+| Condition | Places | Refused by the fit | Refused as mixed up | Answered with a note | Answered without one |
+|---|---|---|---|---|---|
+| clap | right | 0 % | 0 % | 37 % | 63 % |
+| clap | two exchanged | 88 % | 4 % | 8 % | 0 % |
+| clap | all three moved | 97 % | 1 % | 2 % | 0 % |
+| clap, places 15 m off | right | 1 % | 0 % | 38 % | 61 % |
+| clap, places 15 m off | two exchanged | 88 % | 3 % | 9 % | 0 % |
+| clap, places 15 m off | all three moved | 97 % | 1 % | 2 % | 0 % |
+| start times, 0.5 s off | right | 1 % | 0 % | 48 % | 51 % |
+| start times, 0.5 s off | two exchanged | 83 % | 8 % | 9 % | 0 % |
+| start times, 0.5 s off | all three moved | 91 % | 6 % | 3 % | 0 % |
+
+- An exchange that still gives an answer always came with the note here. The answer itself is then wrong: only the person can check the places.
+- About 4 in 10 correct set-ups get the note too. In a run of 12 passes with seed 1, one correct set-up with places 15 m off was refused as mixed up.
+- Two microphones with their places exchanged fit exactly as well, always. The page says so with every answer from two.
+
 Rendered sound through the whole chain (clap finder, note tracker, solver), still air, noise and exact places:
 
 | Lined up by | Mics | Passes | Placed | Can't tell | Place, worst | Truth in 90 % reach | Seeds |

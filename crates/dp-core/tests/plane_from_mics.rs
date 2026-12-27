@@ -1,5 +1,6 @@
 //! `array::locate` on simulated passes, and the trick cases it must not be sure about.
 
+use dp_core::array::mixup::mixup;
 use dp_core::array::simulate::{Faults, Path, record};
 use dp_core::array::{Curve, Outcome, Recording, Trust, Why, solve::locate};
 use dp_core::sim::noise::Pcg;
@@ -115,4 +116,29 @@ fn too_little_sound_is_no_answer() {
     let mut rec = heard(&[PASS], &THREE, &[], false);
     rec.curves.iter_mut().skip(1).for_each(|c| { c.t.truncate(5); c.f_hz.truncate(5) });
     assert!(matches!(locate(&rec, &Trust::default()), Outcome::CantTell(Why::TooLittleHeard, _)));
+}
+
+/// BUG-20261227-02: with two places exchanged, a wrong flight can fit.
+#[test]
+fn mixed_up_places_are_noticed() {
+    // Microphones 1 and 2 the same distance from 3: exchanging them mirrors the layout.
+    const EVEN: [[f64; 3]; 3] = [[-323.0, -216.0, 0.0], [323.0, -216.0, 0.0], [65.0, 432.0, 0.0]];
+    let answer = |rec: &Recording| match locate(rec, &checked()) {
+        Outcome::Located(f) => Some(f.cost),
+        Outcome::Several(f) => Some(f[0].cost),
+        Outcome::CantTell(..) => None,
+    };
+    let (mut fooled, mut seen) = (0, 0);
+    for heading_deg in [20.0, 75.0, 140.0, 215.0, 278.0, 330.0] {
+        let right = heard(&[Path { heading_deg, height_m: 380.0, offset_m: 200.0, ..PASS }], &EVEN, &[], false);
+        let cost = answer(&right).expect("the right places give an answer");
+        assert!(!mixup(&right, &checked(), cost).is_some_and(|m| m.better), "{heading_deg}°: right places called mixed up");
+        let mut wrong = right;
+        wrong.mics.swap(0, 1);
+        let Some(cost) = answer(&wrong) else { continue };
+        fooled += 1;
+        let said = mixup(&wrong, &checked(), cost).expect("an answer from exchanged places without a word");
+        seen += usize::from(said.order == [1, 0, 2]);
+    }
+    assert!(fooled > 0 && seen == fooled, "{seen} of {fooled}");
 }
