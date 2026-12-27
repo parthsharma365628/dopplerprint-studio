@@ -93,12 +93,16 @@ impl TypeDb {
 
     pub fn classify(&self, icao: u32, trace_type: Option<&str>, category: Option<&str>) -> Classification {
         let trace_type = trace_type.map(str::trim).filter(|s| !s.is_empty());
-        let (type_code, from) = match trace_type {
-            Some(t) => (Some(t.to_string()), EngineSource::TraceType),
-            None => (self.registry.get(&icao).cloned(), EngineSource::RegistryType),
+        let registered = self.registry.get(&icao).map(String::as_str);
+        let known = |t: &str| self.types.contains_key(t) || is_non_aircraft(t, None);
+        // A type the table doesn't know says nothing about the engine; the registered one may.
+        let (judged, from) = match trace_type {
+            Some(t) if known(t) || !registered.is_some_and(known) => (Some(t), EngineSource::TraceType),
+            _ => (registered, EngineSource::RegistryType),
         };
-        let desc = type_code.as_deref().and_then(|t| self.types.get(t)).map(String::as_str);
-        let non_aircraft = type_code.as_deref().is_some_and(|t| is_non_aircraft(t, desc));
+        let type_code = trace_type.or(registered).map(str::to_string);
+        let desc = judged.and_then(|t| self.types.get(t)).map(String::as_str);
+        let non_aircraft = judged.is_some_and(|t| is_non_aircraft(t, desc));
         let (engine, source) = match desc.map(engine_from_description) {
             Some(e) if e != EngineClass::Unknown => (e, from),
             _ => match category.and_then(engine_from_category) {
@@ -154,6 +158,8 @@ mod tests {
         let reg = db.classify(0xabcdef, None, None);
         assert_eq!((reg.engine, reg.source), (EngineClass::Helicopter, EngineSource::RegistryType));
         assert_eq!(db.classify(2, Some("KODI"), Some("A7")).source, EngineSource::Category);
+        let odd = db.classify(0xabcdef, Some("KODI"), None);
+        assert_eq!((odd.engine, odd.source, odd.type_code.as_deref()), (EngineClass::Helicopter, EngineSource::RegistryType, Some("KODI")), "a type the table lacks");
         let unk = db.classify(3, None, Some("A1"));
         assert_eq!((unk.engine, unk.type_code, unk.non_aircraft), (EngineClass::Unknown, None, false));
         db.types.insert("TWR".into(), "T0-".into());
