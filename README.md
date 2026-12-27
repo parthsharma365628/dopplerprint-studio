@@ -179,8 +179,9 @@ was known to 10 seconds and the place to 2 km, which is better than most people 
 | The same with the time known to 2 minutes and the place to 5 km | **1** | 1 | 38 |
 
 - With a start time that was wrong on purpose, 2 of the 40 clips still got an answer, in both rows. Every one of those is a mistake.
-- **Give the start to within seconds if you can.** With 2 minutes of doubt, places kilometres apart fit one straight pass equally well, and the app says that it can't tell.
-  Before it did, 5 of the 40 came out right and 11 wrong ([spots far apart](docs/research/far_spots_2026-12-27.md)).
+- **Give the start to within seconds if you can.** With 2 minutes of doubt, places kilometres apart fit one straight pass equally well, and the app says that it can't tell the spot.
+  It still shows the area, which held the true spot in 21 of 23 such results, with an unconfirmed guess in it.
+  Before this rule 5 of the 40 came out right and 11 wrong ([spots far apart](docs/research/far_spots_2026-12-27.md)).
 - Some of these clips were also used to tune the engine, so expect worse on new recordings.
 
 **On new recordings:** ten outdoor clips from NASA's Eclipse Soundscapes project, each from a different place and none used for tuning. All

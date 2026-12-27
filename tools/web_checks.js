@@ -208,6 +208,19 @@ const CHECKS = {
     }
   },
 
+  async "FEAT-20261227-01: a match without one spot shows its area and a guess, never an answer"(b, base) {
+    const d = sample("one-pass"), at = d.result.posterior.answer, reasons = [{ code: "far_spots", message: "the sound narrows it down to an area of 23 km², not to one spot." }];
+    const page = async (reasons) => { const r = { ...d.result, status: "inconclusive", location: null, confidence: null, reasons, rejected: { ...d.result.location } }; const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("inconclusive"), ...files({ ...d, result: r }) }); await go(p, base, `job-${ID}`); await p.waitForSelector("h1"); return p; };
+    let p = await page(reasons); await p.waitForSelector(".pin-guess");
+    assert.match(await p.textContent("h1"), /Can't tell the exact spot, only the area/); assert.equal(await p.$(".pin-best"), null);
+    const said = await p.textContent("#narrowed"); assert.match(said, /Best guess, not confirmed: /); assert.ok(said.includes(`${at.lat.toFixed(5)}, ${at.lon.toFixed(5)}`), said);
+    assert.equal(await p.evaluate(() => globalThis.dopplerprint.map.data.region.features?.length > 0), true, "the area is on the map at once");
+    assert.match(await p.textContent("#sharing"), /gives an area away/); assert.doesNotMatch(await p.textContent("body"), /Copy coordinates|Recorded near/);
+    if (process.env.SHOTS) { await sleep(1500); await p.screenshot({ path: `${process.env.SHOTS}/narrowed.png` }); } assert.deepEqual(p.problems, []); await p.close();
+    // With luck not ruled out as well there is no area to trust.
+    p = await page([...reasons, { code: "chance_match", message: "may be chance." }]); assert.equal(await p.$("#narrowed"), null); assert.equal(await p.$(".pin-guess"), null); await p.close();
+  },
+
   async "Advice before sharing fits the verdict and never repeats the place"(b, base) {
     const d = sample("one-pass"), advice = async (status, r) => {
       const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job(status), ...files({ ...d, result: { ...d.result, ...r } }) });

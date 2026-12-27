@@ -85,7 +85,7 @@ pub enum Code {
     ChanceMatch,
     /// Flights at another of the times searched fit nearly as well.
     OtherTime,
-    /// Spots more than a kilometre apart fit about as well.
+    /// The match beats chance, but spots more than a kilometre apart fit about as well: an area, not a spot.
     FarSpots,
     /// One of several possible matches, shown on its own.
     Possible,
@@ -203,6 +203,11 @@ impl Report {
             timing: Default::default(),
             engine: Engine::Standard,
         }
+    }
+
+    /// The area of a match that beat chance but fits spots far apart. Never an answer: its best spot is a guess.
+    pub fn narrowed(&self) -> Option<&super::posterior::Posterior> {
+        self.posterior.as_ref().filter(|_| self.status == Status::Inconclusive && self.reasons.len() == 1 && self.reasons[0].code == Code::FarSpots)
     }
 
     /// Marks the report inconclusive and moves any location to `rejected`.

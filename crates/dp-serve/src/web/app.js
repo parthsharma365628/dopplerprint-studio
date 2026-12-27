@@ -6,7 +6,7 @@ import { Timeline, clock } from "./timeline.js";
 import { Player } from "./player.js";
 import { fromEngine, fromFile } from "./spectrum.js";
 import { LocateForm, searched } from "./form.js";
-import { resultPanel, others, answer, guess } from "./result.js";
+import { resultPanel, others, answer, guess, narrowed } from "./result.js";
 import { guidePage } from "./how.js";
 import { SAMPLES, ON_PURPOSE, TOUR, TAB, NAMES, welcome, samplesPage, madeOf, strip } from "./pages.js";
 import { TraceView } from "./trace.js";
@@ -139,6 +139,7 @@ async function show(data) {
   if (maybe) (r.alternatives || []).slice(0, 1).forEach((m, i) => map.pin(`alt${i}`, "alt", [m.lon, m.lat], { label: "Same flight, other spot" }));
   if (at) map.pin(maybe ? "guess" : "best", maybe ? "guess" : "best", at, maybe ? { label: "Possible, not confirmed" } : undefined);
   $("legend").hidden = !at;
+  if (!at && narrowed(r)) considered(true);
   const none = !at && r?.status === "inconclusive" && r.area && !guess(r);
   $("blank").hidden = !none; if (none) $("blank").textContent = data.id === "wrong-hour" ? ON_PURPOSE : "No spot is marked, because nothing fitted well enough. The circle is the area that was searched.";
   frame();
@@ -215,6 +216,8 @@ function frame() {
     if (cur.plane) pts.push(...cur.plane);
     if (cur.truth) pts.push([cur.truth.lon, cur.truth.lat]);
     for (const f of cur.flights) for (let t = 0; t <= cur.result.duration_s; t += 5) { const p = f.at(cur.start + t); if (p && (!cur.plane || Math.abs(t - cur.events[0].t_cpa_s) <= 25)) pts.push([p[0], p[1]]); }
+  } else if (narrowed(cur.result) && regions().length) {
+    for (const f of regions()) pts.push(...(f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates).flat(2));
   } else if (a) {
     const d = a.radius_km / 111;
     pts.push([a.lon - d * 1.3, a.lat - d], [a.lon + d * 1.3, a.lat + d]);
@@ -225,7 +228,7 @@ function frame() {
 
 function considered(open) {
   const g = guess(cur.result);
-  if (g) map.pin("guess", "guess", open ? [g.lon, g.lat] : null, { label: "Turned down" });
+  if (g) map.pin("guess", "guess", open ? [g.lon, g.lat] : null, { label: narrowed(cur.result) ? "Best guess, not confirmed" : "Turned down" });
   if (cur.geojson) { if (open) { heat(); map.put("region", regions()); } else { map.put("heat", []); map.put("region", []); } $("legend").hidden = !open; }
 }
 
