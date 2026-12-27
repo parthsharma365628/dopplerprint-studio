@@ -19,7 +19,7 @@ pub fn run(a: Args) -> anyhow::Result<()> {
         opts.typedb_dir = a.typedb;
     }
     let mf = ingest_day(&a.archive, &a.out, &opts)?;
-    println!(
+    say!(
         "{}: {} traces, {} aircraft, {} tracks, {} points ({} in), {} segments, {} coverage rows in {:.1} s",
         mf.date,
         mf.trace_files,
@@ -31,7 +31,7 @@ pub fn run(a: Args) -> anyhow::Result<()> {
         mf.coverage_rows,
         mf.elapsed_s
     );
-    println!("dropped {:?}; parse errors {}; truncated {}", mf.dropped, mf.parse_errors, mf.truncated_archive);
-    println!("engines {:?}; altitude basis {:?}", mf.aircraft_by_engine, mf.alt_source_points);
+    say!("dropped {:?}; parse errors {}; truncated {}", mf.dropped, mf.parse_errors, mf.truncated_archive);
+    say!("engines {:?}; altitude basis {:?}", mf.aircraft_by_engine, mf.alt_source_points);
     Ok(())
 }

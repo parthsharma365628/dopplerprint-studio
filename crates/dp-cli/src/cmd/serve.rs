@@ -16,7 +16,7 @@ pub struct Args {
     #[arg(long, value_name = "DIR", help_heading = "Data")]
     pub cache: Option<PathBuf>,
     /// Refuse downloads that would grow the cache past this.
-    #[arg(long, value_name = "GB", default_value_t = app::DEFAULT_MAX_CACHE_GB, help_heading = "Data")]
+    #[arg(long, value_name = "GB", value_parser = super::gb, default_value_t = app::DEFAULT_MAX_CACHE_GB, help_heading = "Data")]
     pub max_cache_gb: f64,
     /// Experiment TOML overriding search defaults (see experiments/).
     #[arg(long, value_name = "FILE", help_heading = "Advanced")]

@@ -22,16 +22,16 @@ pub fn run(a: Args) -> anyhow::Result<()> {
     p.labelled_sr = Some(info.sample_rate);
     let r = analyse_hum(&audio, &p);
     if a.json {
-        println!("{}", r.to_json()?);
+        say!("{}", r.to_json()?);
         return Ok(());
     }
-    println!("{}: {:.0} s @ {} Hz ({})", a.audio.display(), audio.duration_s(), info.sample_rate, info.codec);
+    say!("{}: {:.0} s @ {} Hz ({})", a.audio.display(), audio.duration_s(), info.sample_rate, info.codec);
     if !r.present {
-        println!("  hum: absent ({})", r.notes.join("; "));
+        say!("  hum: absent ({})", r.notes.join("; "));
         return Ok(());
     }
     let ks: Vec<String> = r.harmonics.iter().map(|h| format!("{}×{:.0}dB", h.k, h.snr_db)).collect();
-    println!(
+    say!(
         "  hum: {:.0} Hz grid, f = {:.4} Hz, harmonics [{}], detectable {:.0}%, wander {:.3} Hz",
         r.nominal_hz.unwrap_or(0.0),
         r.fundamental_hz,
@@ -40,7 +40,7 @@ pub fn run(a: Args) -> anyhow::Result<()> {
         r.wander_hz
     );
     let q = &r.rate;
-    println!(
+    say!(
         "  rate: {:?}: implied {:.0} ± {:.0} Hz vs labelled {} ({:+.0} ppm){}; drift {:+.3} Hz{}",
         q.status,
         q.implied_sr,
@@ -52,7 +52,7 @@ pub fn run(a: Args) -> anyhow::Result<()> {
         if q.drift_flag { " (FLAG)" } else { "" }
     );
     for d in &r.discontinuities {
-        println!(
+        say!(
             "  {:?} at {:.2}-{:.2} s{}",
             d.kind,
             d.t_s,
@@ -61,7 +61,7 @@ pub fn run(a: Args) -> anyhow::Result<()> {
         );
     }
     for n in &r.notes {
-        println!("  note: {n}");
+        say!("  note: {n}");
     }
     Ok(())
 }

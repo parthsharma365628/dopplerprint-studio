@@ -245,6 +245,7 @@ pub struct Nearby {
 
 /// Flights near `req.near` for `hours` from `req.start`, fetched if need be, as `locate` would load them.
 pub fn nearby(req: &LocateRequest, hours: f64, ui: &dyn Ui) -> Result<(Nearby, (f64, f64))> {
+    req.check()?;
     let cache = Cache::resolve(req.cache.as_deref())?;
     let start = past_start(req.start.as_deref().unwrap_or_default())?.t;
     let area = resolve_area(req, &cache, ui)?;

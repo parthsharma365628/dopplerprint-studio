@@ -63,7 +63,7 @@ pub fn run(a: Args) -> anyhow::Result<()> {
     }
     match &a.out {
         Some(p) => std::fs::write(p, &md)?,
-        None => println!("{md}"),
+        None => say!("{md}"),
     }
     Ok(())
 }

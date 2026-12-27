@@ -41,7 +41,7 @@ pub struct Args {
     #[arg(long, value_name = "DIR")]
     pub cache: Option<PathBuf>,
     /// Refuse downloads that would grow the cache past this.
-    #[arg(long, value_name = "GB", default_value_t = app::DEFAULT_MAX_CACHE_GB)]
+    #[arg(long, value_name = "GB", value_parser = super::gb, default_value_t = app::DEFAULT_MAX_CACHE_GB)]
     pub max_cache_gb: f64,
 }
 
@@ -101,12 +101,12 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
         std::fs::write(&p, serde_json::to_vec(&tracks_geojson(&found.tracks))?)?;
     }
     if a.json {
-        println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "area": found.area, "flights": found.info, "passes": passes }))?);
+        say!("{}", serde_json::to_string_pretty(&serde_json::json!({ "area": found.area, "flights": found.info, "passes": passes }))?);
         return Ok(0);
     }
-    println!("{} flights within {:.0} km of {} from {}:", passes.len(), found.area.radius_km, found.area.label, fmt_utc(window.0));
+    say!("{} flights within {:.0} km of {} from {}:", passes.len(), found.area.radius_km, found.area.label, fmt_utc(window.0));
     for p in &passes {
-        println!(
+        say!(
             "  {:<24} {:<5} {:<10} {}  {:>6.1} km away, {:>5.0} m above sea level",
             p.track,
             p.type_code.as_deref().unwrap_or("-"),

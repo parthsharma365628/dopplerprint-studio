@@ -97,6 +97,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     cfg.search.backend = req.backend.unwrap_or(cfg.search.backend);
     let cfg = cfg;
     let given = given_start(req)?;
+    req.check()?;
     together::refuse(req)?;
     let mut near = req.near.is_some().then(|| resolve_area(req, &cache, ui)).transpose()?;
     rep.area = near.clone();

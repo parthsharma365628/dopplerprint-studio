@@ -193,6 +193,7 @@ const TYPICAL_S: f64 = 120.0;
 
 /// `req.audio` is not read, so the start has to be given.
 pub fn estimate(req: &LocateRequest, ui: &dyn Ui) -> Result<Estimate> {
+    req.check()?;
     let cache = Cache::resolve(req.cache.as_deref())?;
     let start = past_start(req.start.as_deref().ok_or_else(super::when::missing_start)?)?;
     let prior = start_prior(&Given::User(start), req.start_tolerance.as_deref(), TYPICAL_S)?;

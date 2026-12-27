@@ -25,6 +25,22 @@ impl Default for SpecParams {
     }
 }
 
+impl SpecParams {
+    /// Settings from outside that no image can be made with; some would panic or fill the memory.
+    pub fn check(&self) -> anyhow::Result<()> {
+        let within = |name: &str, v: f64, lo: f64, hi: f64| {
+            anyhow::ensure!((lo..=hi).contains(&v), "{name} must be from {lo} to {hi}, not {v}");
+            Ok(())
+        };
+        within("the window length (s)", self.win_s, 0.005, 60.0)?;
+        within("hop_s", self.hop_s, 0.001, 60.0)?;
+        within("f_min (Hz)", self.f_min, 1.0, 20_000.0)?;
+        within("f_max (Hz)", self.f_max, 1.0, 96_000.0)?;
+        anyhow::ensure!(self.f_max > self.f_min, "f_max ({}) must be above f_min ({})", self.f_max, self.f_min);
+        within("bins_per_octave", self.bins_per_octave.into(), 1.0, 1200.0)
+    }
+}
+
 /// Whitened (robust z-score) power on a log-frequency axis, row-major `[frame][bin]`.
 /// Log axis makes f0 and harmonic number pure vertical shifts.
 #[derive(Clone, Debug)]

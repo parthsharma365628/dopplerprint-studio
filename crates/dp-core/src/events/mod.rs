@@ -170,7 +170,15 @@ pub struct DiscoverConfig {
 
 impl DiscoverConfig {
     pub fn from_json(s: &str) -> anyhow::Result<Self> {
-        Ok(serde_json::from_str(s)?)
+        let given: serde_json::Value = serde_json::from_str(s)?;
+        // `flatten` lets a misspelled name pass, and the default would be used without a word.
+        let known = serde_json::to_value(Self::default())?;
+        if let Some(k) = given.as_object().and_then(|g| g.keys().find(|k| known.get(k).is_none())) {
+            anyhow::bail!("there is no setting called {k:?}");
+        }
+        let cfg: Self = serde_json::from_value(given)?;
+        cfg.front.check()?;
+        Ok(cfg)
     }
 }
 
