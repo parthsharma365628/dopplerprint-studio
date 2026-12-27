@@ -5,7 +5,7 @@
 
 use rayon::prelude::*;
 
-use super::whiten::median;
+use super::whiten::{median, only, sounding};
 
 /// 3 dB in natural-log power.
 const MIN_EXCESS: f32 = 0.69;
@@ -71,6 +71,9 @@ fn line_bins(e: &[f32]) -> Vec<bool> {
 /// shortest analysis window's main lobe is covered too.
 pub fn persistent_lines(power: &[f32], n_t: usize, freqs: &[f64], half_hz: f64) -> Vec<bool> {
     let n_f = freqs.len();
+    if let Some(on) = sounding(power, n_f) {
+        return persistent_lines(&only(power, n_f, &on), on.len(), freqs, half_hz);
+    }
     let mut mask = vec![false; n_f];
     if n_f < 3 || n_t < 8 * SEGMENTS {
         return mask;

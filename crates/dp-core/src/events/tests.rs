@@ -334,3 +334,23 @@ fn a_second_listen_only_when_nothing_was_heard() {
     fainter.params.min_snr = 3.0;
     assert_eq!(again(&fainter).unwrap().params.min_snr, 3.0, "asked for fainter tones: they are not dropped again");
 }
+
+/// A long muted part once became the usual level, and the pass beside it was lost (BUG-20261227-03).
+#[test]
+fn digital_silence_does_not_hide_a_pass() {
+    let sr = 2000;
+    let fly = flyover(110.0, 60.0, 800.0, 60.0, vec![(1, 1.0), (2, 0.6), (3, 0.4)]);
+    let samples = fly.render(sr, 120.0, 0.4, &mut Rng(9));
+    // The clearest pass: when it was nearest, counted from the start of the sound, and its note.
+    let heard = |before: usize, after: usize| {
+        let samples = [vec![0.0; before * sr as usize], samples.clone(), vec![0.0; after * sr as usize]].concat();
+        let spec = crate::audio::FrontEnd::default().spectrogram(&Audio { sample_rate: sr, samples });
+        let clearest = discover_with(&spec, &DiscoverParams::default()).into_iter().max_by(|a, b| a.snr.total_cmp(&b.snr));
+        clearest.map(|e| (e.fit.best.t_cpa_arrive - before as f64, e.fit.best.f0, e.snr))
+    };
+    let alone = heard(0, 0).expect("the pass is heard without silence");
+    for (before, after) in [(60, 60), (200, 10), (0, 300)] {
+        let padded = heard(before, after).expect("the pass is heard beside silence");
+        assert!((padded.0 - alone.0).abs() < 0.5 && (padded.1 / alone.1 - 1.0).abs() < 0.005 && padded.2 > 0.9 * alone.2, "{before} s and {after} s of silence: {padded:?} for {alone:?}");
+    }
+}

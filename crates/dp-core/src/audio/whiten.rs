@@ -44,9 +44,40 @@ impl Default for WhitenParams {
 const LOCAL_STRIDE: usize = 8;
 const MAD_TO_SIGMA: f32 = 1.4826;
 
-/// `power` is row-major `[frame][bin]`; returns z-scores in the same layout.
+/// A frame this far below the mean power (90 dB) holds no sound: the recorder was muted, or a cut was filled with zeros.
+/// The quietest real night is nowhere near it.
+const SILENT: f64 = 1e-9;
+
+/// Frames that hold sound, or `None` when all do. Statistics are taken over these alone: enough silence would
+/// otherwise be the median, and nothing recorded would stand out from it as it should.
+pub(crate) fn sounding(power: &[f32], n_f: usize) -> Option<Vec<usize>> {
+    let level: Vec<f64> = power.chunks_exact(n_f.max(1)).map(|r| r.iter().map(|&x| f64::from(x)).sum()).collect();
+    let least = SILENT * level.iter().sum::<f64>() / level.len().max(1) as f64;
+    let on: Vec<usize> = (0..level.len()).filter(|&t| level[t] > least).collect();
+    (!on.is_empty() && on.len() < level.len()).then_some(on)
+}
+
+/// The frames `on` of `power`, one after the other.
+pub(crate) fn only(power: &[f32], n_f: usize, on: &[usize]) -> Vec<f32> {
+    on.iter().flat_map(|&t| &power[t * n_f..(t + 1) * n_f]).copied().collect()
+}
+
+/// Rows of a whitened image that `whiten` left empty for want of any sound.
+pub(crate) fn blank(z: &[f32], n_f: usize) -> Vec<bool> {
+    z.chunks_exact(n_f.max(1)).map(|r| r.iter().all(|x| *x == 0.0)).collect()
+}
+
+/// `power` is row-major `[frame][bin]`; returns z-scores in the same layout, 0 where there is no sound at all.
 pub fn whiten(power: &[f32], n_t: usize, n_f: usize, dt: f64, freqs: &[f64], p: &WhitenParams) -> Vec<f32> {
     assert_eq!(power.len(), n_t * n_f);
+    let Some(on) = sounding(power, n_f) else { return whiten_all(power, n_t, n_f, dt, freqs, p) };
+    let z = whiten_all(&only(power, n_f, &on), on.len(), n_f, dt, freqs, p);
+    let mut out = vec![0f32; power.len()];
+    on.iter().zip(z.chunks_exact(n_f)).for_each(|(&t, row)| out[t * n_f..(t + 1) * n_f].copy_from_slice(row));
+    out
+}
+
+fn whiten_all(power: &[f32], n_t: usize, n_f: usize, dt: f64, freqs: &[f64], p: &WhitenParams) -> Vec<f32> {
     let mean = power.iter().map(|&x| x as f64).sum::<f64>() / power.len().max(1) as f64;
     // Relative floor keeps whitening exactly gain-invariant and digital silence finite.
     let floor = (1e-10 * mean).max(1e-30) as f32;
