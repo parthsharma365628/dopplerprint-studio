@@ -316,7 +316,7 @@ fn decode_mixed(path: &Path, f_max: Option<f64>, mix: &mut Mix) -> anyhow::Resul
             continue;
         }
         mono.clear();
-        let missing = unit.map_or(0, |u| gaps.missing(packet.ts(), u));
+        let missing = unit.map_or(0, |u| gaps.missing(packet.ts(), packet.dur(), u));
         match guarded(|| decoder.decode_mono(&packet, sr, mix, &mut mono)) {
             Ok(Decoded::Ok) => {
                 damage.passed();
@@ -381,8 +381,8 @@ struct Gaps {
     known: Option<(u64, usize)>,
     /// Lengths of the damaged packets before the first good one.
     waiting: Vec<u64>,
-    /// Time of the last packet in the container's units, and its samples.
-    last: Option<(u64, usize)>,
+    /// Time and length of the last packet in the container's units, and its samples.
+    last: Option<(u64, u64, usize)>,
     /// Shortest time from one packet to the next.
     step: u64,
 }
@@ -404,21 +404,23 @@ impl Gaps {
     }
 
     /// Samples of silence for a hole before the packet at `ts`: what the reader passed over as damaged, or a recorder left out.
-    /// `unit` is the length of the container's unit in samples.
-    fn missing(&mut self, ts: u64, unit: f64) -> usize {
-        let Some((at, n)) = self.last.replace((ts, 0)) else { return 0 };
+    /// `unit` is the length of the container's unit in samples, `dur` what the container says of the packet's own length.
+    fn missing(&mut self, ts: u64, dur: u64, unit: f64) -> usize {
+        let Some((at, lasted, n)) = self.last.replace((ts, dur, 0)) else { return 0 };
         let step = ts.saturating_sub(at);
         self.step = self.step.min(step.max(1));
         // Longer than its sound alone isn't enough: some files give a wrong rate, and then every packet is.
         let hole = step as f64 * unit - n as f64;
-        let real = n > 0 && step as f64 > 1.5 * self.step as f64 && hole > 0.5 * n as f64 && hole <= Self::LONGEST * n as f64;
+        // When its length and its sound agree the rate is right, and a hole is one even before any packet has followed closely.
+        let sure = n > 0 && (0.75..1.34).contains(&(lasted as f64 * unit / n as f64));
+        let real = n > 0 && (sure || step as f64 > 1.5 * self.step as f64) && hole > 0.5 * n as f64 && hole <= Self::LONGEST * n as f64;
         if real { hole as usize } else { 0 }
     }
 
     /// The packet last asked about gave this many samples, silence included.
     fn gave(&mut self, n: usize) {
         if let Some(l) = &mut self.last {
-            l.1 = n;
+            l.2 = n;
         }
     }
 
@@ -503,7 +505,7 @@ mod tests {
         let mut g = Gaps::default();
         // 20 ms packets at 48 kHz, in ms.
         let mut at = |ts, n| {
-            let hole = g.missing(ts, 48.0);
+            let hole = g.missing(ts, 0, 48.0);
             g.gave(n);
             hole
         };
@@ -512,7 +514,13 @@ mod tests {
         // A rate given twice too high isn't a hole behind every packet.
         let mut g = Gaps::default();
         for i in 0..5 {
-            assert_eq!(g.missing(20 * i, 96.0), 0);
+            assert_eq!(g.missing(20 * i, 20, 96.0), 0);
+            g.gave(960);
+        }
+        // BUG-20261228-52: holes from the first packet on, which no shorter step shows.
+        let mut g = Gaps::default();
+        for (ts, hole) in [(0, 0), (100, 80 * 48), (200, 80 * 48), (220, 0)] {
+            assert_eq!(g.missing(ts, 20, 48.0), hole, "{ts}");
             g.gave(960);
         }
     }
