@@ -15,6 +15,11 @@ use crate::search::surface::Surface;
 
 pub const NOMINAL: f64 = 0.9;
 const MAX_MODES: usize = 4;
+/// What counts as the right place when answers are measured (m).
+const NEAR_M: f64 = 1000.0;
+/// An answer needs at least this much of the probability within `NEAR_M` of it. Chosen on 40 phone clips, tried on other
+/// recordings: docs/research/far_spots_2026-12-27.md.
+const NEAR_LIKELY: f64 = 0.4;
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Posterior {
@@ -32,6 +37,8 @@ pub struct Posterior {
     /// Reported location: probability-weighted centre of the peak's core (`modes::answer`); the peak cell
     /// stays in the report's `location`.
     pub answer: Answer,
+    /// Share of the probability of the spots searched that lies within a kilometre of `answer`.
+    pub within_1km: f64,
     /// Heaviest first; `[0]` holds the best spot.
     pub modes: Vec<ModeReport>,
     /// False when every pass is one aircraft that did not turn, or that turned but whose mirror is still in the region: one straight pass cannot tell which side of its track the
@@ -66,6 +73,19 @@ pub struct Answer {
 }
 
 impl Posterior {
+    /// Too much of the probability lies more than a kilometre from the answer to call it found.
+    pub fn far_spots(&self) -> bool {
+        self.within_1km < NEAR_LIKELY
+    }
+
+    pub fn far_spots_message(&self) -> String {
+        format!(
+            "the sound narrows it down to an area of {:.0} km², not to one spot. Spots more than a kilometre apart in it fit about as well: only {:.0}% of the probability lies within a kilometre of the best one.",
+            self.area_km2.max(1.0),
+            100.0 * self.within_1km
+        )
+    }
+
     /// The same for several recordings of one spot. Two flights that flew along one line leave the mirror as open as one
     /// flight does, so the side only counts as settled when the mirror has dropped out of the region.
     pub fn of_several(mut self) -> Self {
@@ -124,6 +144,11 @@ pub fn posterior(ranked: &[Candidate], region: &Region, coarse_step_m: u32, n_ev
         })
         .collect();
     let (lat, lon) = answer(&s, &post, &m, cal.temperature)?;
+    // Of what was scored alone: the calibration's floor stands for places that were not.
+    let own = |i: usize| (post.density[i] - post.floor_density) * post.area[i];
+    let near = |i: usize| { let (a, o) = albers::inverse(s.leaves[i].cell.center()); distance_m(lat, lon, a, o) <= NEAR_M };
+    let all: f64 = (0..s.leaves.len()).map(own).sum();
+    let within_1km = if all > 0.0 { (0..s.leaves.len()).filter(|&i| near(i)).map(own).sum::<f64>() / all } else { 0.0 };
     let answer = Answer { lat, lon, osm_url: osm_url(lat, lon), from_peak_m: distance_m(lat, lon, ranked[0].lat_deg, ranked[0].lon_deg) };
     let p = Posterior {
         nominal: NOMINAL,
@@ -133,6 +158,7 @@ pub fn posterior(ranked: &[Candidate], region: &Region, coarse_step_m: u32, n_ev
         source: stratum.map_or_else(String::new, |s| s.source.clone()),
         area_km2: post.area_above(level),
         answer,
+        within_1km,
         modes: reports,
         side_resolved: flights.len() > 1 || turned && mirror.is_none_or(|k| m.modes[k].region_km2 == 0.0),
     };
@@ -201,6 +227,17 @@ mod tests {
         assert!(mirrored(30.0, true).side_resolved);
         let p = mirrored(0.5, true);
         assert!(p.modes.iter().any(|m| m.mirror) && !p.side_resolved, "{p:?}");
+    }
+
+    #[test]
+    fn far_apart_spots_that_fit_as_well_are_no_answer() {
+        let clear = mirrored(30.0, false);
+        assert!(clear.within_1km > 0.95 && !clear.far_spots(), "{clear:?}");
+        let even = mirrored(0.0, false);
+        assert!(even.within_1km < 0.55, "{even:?}");
+        let less = Posterior { within_1km: 0.39, ..even.clone() };
+        assert!(less.far_spots() && !Posterior { within_1km: NEAR_LIKELY, ..even }.far_spots());
+        assert!(less.far_spots_message().contains("only 39% of the probability"), "{}", less.far_spots_message());
     }
 
     #[test]

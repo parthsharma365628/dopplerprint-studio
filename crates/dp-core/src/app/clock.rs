@@ -19,6 +19,9 @@ const SAME_S: f64 = 15.0;
 /// The error the reader is told the effect of (s).
 pub const SLIP_S: f64 = 30.0;
 
+/// A clock that seems to be off by more than this is worth a warning (s).
+pub const WARN_S: f64 = 30.0;
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct ClockCheck {
     /// The recording started outside the times given; the answer is for the start that fits.
@@ -28,6 +31,12 @@ pub struct ClockCheck {
     /// Range of starts that fit about as well, in seconds after the time given.
     pub earliest_s: f64,
     pub latest_s: f64,
+    /// Start of the answer (s after the time given), so how far the clock seems to be off, and half the range of starts that
+    /// fit about as well: how well the sound knows it.
+    pub offset_s: f64,
+    pub uncertain_s: f64,
+    /// `offset_s` is more than `WARN_S`: the clock may be wrong.
+    pub far_off: bool,
     /// What was given, and how far to either side was looked (s).
     pub given_tolerance_s: f64,
     pub searched_s: f64,
@@ -40,6 +49,12 @@ pub struct ClockCheck {
 }
 
 impl ClockCheck {
+    /// The estimate in a few words, and a warning when it is far off.
+    pub fn estimate(&self) -> String {
+        let warn = if self.far_off { "; check that clock, it may be wrong" } else { "" };
+        format!("the clock seems off by {:+.0} s, give or take {:.0} s{warn}", self.offset_s, self.uncertain_s)
+    }
+
     /// One plain sentence or two for the text output.
     pub fn sentence(&self) -> String {
         let shift = |s: f64| if s.abs() < 1.0 { "the time given".into() } else { format!("{} {}", fmt_duration(s), if s < 0.0 { "earlier" } else { "later" }) };
@@ -82,14 +97,19 @@ pub fn wrong(looser: &[Candidate], within: Option<f64>) -> bool {
 /// What the looser search `ranked` says about the start of `answer`.
 pub fn describe(ranked: &[Candidate], answer: &Candidate, given: &StartPrior, corrected: bool) -> Option<ClockCheck> {
     let (lo, hi) = fitting(ranked).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), c| (lo.min(c.clock), hi.max(c.clock)));
+    let any = lo <= hi;
     // A start that another plane or another spot explains says nothing about this answer.
     let pinned = pinned(ranked) && fitting(ranked).all(|c| (c.clock - answer.clock).abs() <= SAME_S);
     let better_s = ranked.first().filter(|_| !corrected && fitting(ranked).all(|c| c.clock < given.lo || c.clock > given.hi)).map(|b| b.clock - given.nominal);
-    (lo <= hi).then(|| ClockCheck {
+    let (lo, hi, offset_s) = (lo.min(answer.clock) - given.nominal, hi.max(answer.clock) - given.nominal, answer.clock - given.nominal);
+    any.then(|| ClockCheck {
         corrected,
         pinned,
-        earliest_s: lo.min(answer.clock) - given.nominal,
-        latest_s: hi.max(answer.clock) - given.nominal,
+        earliest_s: lo,
+        latest_s: hi,
+        offset_s,
+        uncertain_s: 0.5 * (hi - lo),
+        far_off: offset_s.abs() > WARN_S,
         given_tolerance_s: 0.5 * (given.hi - given.lo),
         searched_s: REACH_S.max(0.5 * (given.hi - given.lo)),
         better_s,
@@ -165,6 +185,17 @@ mod tests {
         // Within what was given, or what can't be compared, nothing is wrong.
         assert!(!suspect(&[at(1018.0, 50.0, 0.0, "a")], &given(10.0)));
         assert!(!suspect(&[], &given(10.0)) && !wrong(&[], None) && describe(&[], &off[0], &given(10.0), false).is_none());
+    }
+
+    #[test]
+    fn the_clock_error_is_estimated_and_a_large_one_warned_of() {
+        let ranked = [at(1045.0, 40.0, 0.0, "a"), at(1065.0, 38.0, 1200.0, "a"), at(1025.0, 37.0, -1200.0, "a")];
+        let c = describe(&ranked, &ranked[0], &given(120.0), false).unwrap();
+        assert_eq!((c.offset_s, c.uncertain_s, c.far_off), (45.0, 20.0, true));
+        assert_eq!(c.estimate(), "the clock seems off by +45 s, give or take 20 s; check that clock, it may be wrong");
+        // Exactly 30 s, and less, is within what phones and people get wrong.
+        let c = describe(&ranked, &at(970.0, 36.0, 0.0, "a"), &given(120.0), false).unwrap();
+        assert!(!c.far_off && !c.estimate().contains("wrong"), "{c:?}");
     }
 
     #[test]

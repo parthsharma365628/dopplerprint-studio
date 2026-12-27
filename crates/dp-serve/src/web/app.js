@@ -6,7 +6,7 @@ import { Timeline, clock } from "./timeline.js";
 import { Player } from "./player.js";
 import { fromEngine, fromFile } from "./spectrum.js";
 import { LocateForm, searched } from "./form.js";
-import { resultPanel, others, answer, guess } from "./result.js";
+import { resultPanel, others, answer, guess, narrowed } from "./result.js";
 import { guidePage } from "./how.js";
 import { SAMPLES, ON_PURPOSE, TOUR, TAB, NAMES, welcome, samplesPage, madeOf, strip } from "./pages.js";
 import { TraceView } from "./trace.js";
@@ -85,10 +85,10 @@ function flyNow() {
   if (!at || !cur?.start) { $("live").textContent = ""; hud.show(null); $("callout").hidden = true; return; }
   const t = cur.start + player.t, flight = flightAt(player.t);
   const s = map.fly(flight, t, at, cur.ground);
-  $("live").textContent = !s ? "" : `Plane ${metresText(s.range)} away${s.delay === null ? "" : `, heard ${s.delay.toFixed(1)} s late`}${s.shift ? `, pitch ${Math.abs((s.shift - 1) * 100).toFixed(0)}% ${s.shift >= 1 ? "high" : "low"}` : ""}.`;
+  $("live").textContent = !s ? "" : cur.flat ? "How far away it was can't be told without its height." : `Plane ${metresText(s.range)} away${s.delay === null ? "" : `, heard ${s.delay.toFixed(1)} s late`}${s.shift ? `, pitch ${Math.abs((s.shift - 1) * 100).toFixed(0)}% ${s.shift >= 1 ? "high" : "low"}` : ""}.`;
   hud.show(cur.flat ? null : s); // a height nobody could tell isn't shown
   const reg = flight && cur.result.aircraft?.find((a) => a.icao24 && a.icao24 === flight.p.icao24)?.registration;
-  $("callout").textContent = s && cur.flat ? "Plane, height unknown" : s ? `${reg || flight.p.icao24?.toUpperCase() || "Plane"}, ${heightText(s.height)} ${s.sea ? "above the sea" : "up"}` : "";
+  $("callout").textContent = s && cur.flat ? `${cur.several ? "Possible plane" : "Plane"}, height unknown` : s ? `${cur.several ? "Possible plane" : reg || flight.p.icao24?.toUpperCase() || "Plane"}, ${heightText(s.height)} ${s.sea ? "above the sea" : "up"}` : "";
 }
 map.addEventListener("land", () => {
   if (!cur?.mic) return;
@@ -129,7 +129,7 @@ async function show(data) {
   map.put("tracks", tracks.map((f) => ({ ...f, properties: { hit: hit(f), id: f.properties.id } })));
   if (at) {
     heat(); map.put("region", regions());
-    map.paths(at, cur.ground, tracks.map((f) => ({ flight: new Flight(f), hit: hit(f) })).filter((x) => x.flight.usable), [cur.start, cur.start + r.duration_s], /^flat ground at the local geoid/.test(r.terrain || ""));
+    map.paths(at, cur.ground, tracks.map((f) => ({ flight: new Flight(f), hit: hit(f) })).filter((x) => x.flight.usable), [cur.start, cur.start + r.duration_s], /^flat ground/.test(r.terrain || ""));
   }
   viewable(at && cur.flights.length > 0);
   if (r?.area) map.area([r.area.lon, r.area.lat], r.area.radius_km * 1000);
@@ -139,6 +139,7 @@ async function show(data) {
   if (maybe) (r.alternatives || []).slice(0, 1).forEach((m, i) => map.pin(`alt${i}`, "alt", [m.lon, m.lat], { label: "Same flight, other spot" }));
   if (at) map.pin(maybe ? "guess" : "best", maybe ? "guess" : "best", at, maybe ? { label: "Possible, not confirmed" } : undefined);
   $("legend").hidden = !at;
+  if (!at && narrowed(r)) considered(true);
   const none = !at && r?.status === "inconclusive" && r.area && !guess(r);
   $("blank").hidden = !none; if (none) $("blank").textContent = data.id === "wrong-hour" ? ON_PURPOSE : "No spot is marked, because nothing fitted well enough. The circle is the area that was searched.";
   frame();
@@ -215,6 +216,8 @@ function frame() {
     if (cur.plane) pts.push(...cur.plane);
     if (cur.truth) pts.push([cur.truth.lon, cur.truth.lat]);
     for (const f of cur.flights) for (let t = 0; t <= cur.result.duration_s; t += 5) { const p = f.at(cur.start + t); if (p && (!cur.plane || Math.abs(t - cur.events[0].t_cpa_s) <= 25)) pts.push([p[0], p[1]]); }
+  } else if (narrowed(cur.result) && regions().length) {
+    for (const f of regions()) pts.push(...(f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates).flat(2));
   } else if (a) {
     const d = a.radius_km / 111;
     pts.push([a.lon - d * 1.3, a.lat - d], [a.lon + d * 1.3, a.lat + d]);
@@ -225,7 +228,7 @@ function frame() {
 
 function considered(open) {
   const g = guess(cur.result);
-  if (g) map.pin("guess", "guess", open ? [g.lon, g.lat] : null, { label: "Turned down" });
+  if (g) map.pin("guess", "guess", open ? [g.lon, g.lat] : null, { label: narrowed(cur.result) ? "Best guess, not confirmed" : "Turned down" });
   if (cur.geojson) { if (open) { heat(); map.put("region", regions()); } else { map.put("heat", []); map.put("region", []); } $("legend").hidden = !open; }
 }
 
@@ -559,14 +562,14 @@ async function showPlane(answer, which, mine) {
   previews++; map.clear(); test = null; measured = []; pass = -1; closeTool();
   const at = r.recordings.map((m) => [m.lon, m.lat]), f = r.flights[which], line = (x) => ({ type: "LineString", coordinates: x.track });
   const flights = r.flights.map((x, i) => new Flight({ properties: { id: i, times: x.times.map((t) => START + t), engine: "piston" }, geometry: line(x) }));
-  cur = { plane: at, flat: f.height_m === null, title, result: { duration_s: r.duration_s }, mic: at[0], start: START, ground: 0, flights: [flights[which]],
+  cur = { plane: at, flat: f.height_m === null, several: r.status !== "found", title, result: { duration_s: r.duration_s }, mic: at[0], start: START, ground: 0, flights: [flights[which]],
     events: [{ matched: true, flight_id: which, t_cpa_s: r.recordings[0].closest_s, curve: { harmonic: r.curve.harmonic, fit: r.curve.fit, ridge: r.curve.fit } }] };
   const me = cur;
   map.set({ showCoverage: false, picking: false });
   map.put("tracks", r.flights.map((x, i) => ({ type: "Feature", properties: { hit: i === which, id: i }, geometry: line(x) })));
   map.put("region", [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [f.region] } }]);
   map.paths(at[0], 0, flights.map((flight, i) => ({ flight, hit: i === which })), [START, START + r.duration_s]);
-  at.forEach((p, i) => map.pin(`mic${i}`, "mic", p, { label: `Mic ${i + 1}` }));
+  at.forEach((p, i) => map.pin(`mic${i}`, "mic", p, { label: `Mic ${answer.numbers?.[i] ?? i + 1}` }));
   viewable(!cur.flat); frame(); repaint();
   timeline.load({ events: cur.events, duration: r.duration_s }); player.load(blob, r.duration_s); player.tone = toneOf(cur.events); player.emit("state");
   chart(); dock(); player.seek(Math.max(0, f.times[0] + 0.5)); // the path is only known from where it was first heard
@@ -656,7 +659,7 @@ async function stopFilm() {
 player.addEventListener("state", () => { if (!filming) return; if (player.playing) filming.resume(); else if (player.t >= player.dur) stopFilm(); else filming.pause(); });
 /** What a saved picture says under the map. */
 const words = () => ({
-  title: cur?.plane ? "A plane's path from the sound at known places. Tested on simulated planes only" : cur?.possible ? `Possible, not confirmed: ${coordText(cur.mic[1], cur.mic[0])}` : cur?.mic ? `Recorded near ${coordText(cur.mic[1], cur.mic[0])}` : cur?.result ? "Can't tell where this was recorded" : "DopplerPin",
+  title: cur?.plane && cur.several ? "One of several paths that fit the sound, and it can't tell which. Tested on simulated planes only" : cur?.plane ? "A plane's path from the sound at known places. Tested on simulated planes only" : cur?.possible ? `Possible, not confirmed: ${coordText(cur.mic[1], cur.mic[0])}` : cur?.mic ? `Recorded near ${coordText(cur.mic[1], cur.mic[0])}` : cur?.result ? "Can't tell where this was recorded" : "DopplerPin",
   line: [cur?.id && "Sample, not a recording of yours", cur?.title, cur?.result?.confidence && `confidence ${cur.result.confidence.level}`, dayFirst(cur?.result?.clock?.start_utc)].filter(Boolean).join(", "), note: $("callout").textContent,
 });
 $("wide").onclick = () => {

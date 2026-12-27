@@ -248,7 +248,7 @@ pub fn nearby(req: &LocateRequest, hours: f64, ui: &dyn Ui) -> Result<(Nearby, (
     let q = TrackQuery { t_start: window.0, t_end: window.1, bbox: Some(b), max_alt_m: Some(MAX_ALT_M), exclude_engines: Vec::new() };
     let sea = geoid_undulation(area.lat, area.lon);
     // A list of flights is not worth 60 MB of ground heights.
-    let (dem, _) = terrain(&LocateRequest { offline: true, ..req.clone() }, &cache, &area, ui)?;
+    let dem = terrain(&LocateRequest { offline: true, ..req.clone() }, &cache, &area, ui).ok().and_then(|t| t.0);
     let h_ell_m = dem.and_then(|d| d.height_ellipsoid_latlon(area.lat, area.lon)).unwrap_or(sea);
     let ground = Geodetic { lat_deg: area.lat, lon_deg: area.lon, h_ell_m };
     Ok((Nearby { area, ground, info: f.info.clone(), tracks: f.tracks(&q, ui)? }, window))

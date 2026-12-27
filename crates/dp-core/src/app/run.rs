@@ -469,6 +469,12 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         rep.decoy = decoy::check(best.score, &shifts, decoy::REGIONAL, true, &mut search_decoy)?;
         rep.confidence = sure(rep.decoy.as_ref());
         judge(rep, nationwide);
+        // After the chance check, so that this reason alone means that the area can be trusted, only no one spot in it
+        // (docs/research/far_spots_2026-12-27.md). The probability is calibrated for the standard engine only.
+        let far = rep.posterior.as_ref().filter(|p| backed == 1 && p.far_spots()).map(posterior::Posterior::far_spots_message);
+        if let Some(msg) = far.filter(|_| rep.status == Status::Found) {
+            rep.doubt(Code::FarSpots, msg);
+        }
     }
     rep.claim = claimed.map(|c| claim::judge(rep, calibrated.as_ref().map(|x| &x.1), c));
 

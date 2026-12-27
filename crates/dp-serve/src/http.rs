@@ -384,6 +384,9 @@ fn flight_log(ctx: &Ctx, req: &mut Request) -> Resp {
         Ok(_) => {}
         Err(_) => return error(400, "Couldn't read the request."),
     }
+    if closed(ctx) {
+        return shut();
+    }
     ctx.store.drop_unused_logs(LOG_KEPT_S);
     let kept = ctx.store.reserve_log(display_name(&name)).and_then(|(log, path)| Ok(std::fs::write(&path, bytes).map(|()| (log, path))?));
     let (log, path) = match kept {
@@ -491,7 +494,11 @@ fn json_body(req: &mut Request) -> Result<String, Resp> {
 
 /// A question about a stored recording that the backend answers while the page waits.
 fn ask(ctx: &Ctx, req: &mut Request, id: &str, answer: impl FnOnce(&Path, Value) -> anyhow::Result<Value>) -> Resp {
-    let body = match json_body(req) {
+    let body = json_body(req);
+    if closed(ctx) {
+        return shut();
+    }
+    let body = match body {
         Ok(b) => b,
         Err(r) => return r,
     };
@@ -532,6 +539,9 @@ fn enqueue(ctx: &Ctx, mut job: Job) -> Resp {
 
 /// Cross-origin DELETE needs a CORS preflight, which is never granted.
 fn delete(ctx: &Ctx, id: &str) -> Resp {
+    if closed(ctx) {
+        return shut();
+    }
     let Some(job) = ctx.store.load(id) else { return not_found() };
     // A queued job leaves the queue first, so the worker can't pick it up half deleted.
     if job.state != State::Done && !ctx.queue.remove(id) {

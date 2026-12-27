@@ -80,6 +80,8 @@ pub struct LocateRequest {
     /// Result directory (default ./dopplerprint-results/<audio stem>).
     pub out: Option<PathBuf>,
     pub dem: Option<PathBuf>,
+    /// Search as if the ground were at sea level, instead of stopping when there are no heights for the area.
+    pub flat_ground: bool,
     /// Mains hum to notch (50 or 60 Hz).
     pub mains_hz: Option<f64>,
     /// Experiment TOML (`config::Config`) overriding spectrogram and search defaults.
@@ -118,6 +120,7 @@ impl Default for LocateRequest {
             cache: None,
             out: None,
             dem: None,
+            flat_ground: false,
             mains_hz: None,
             config: None,
             offline: false,

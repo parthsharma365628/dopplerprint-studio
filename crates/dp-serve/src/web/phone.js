@@ -78,7 +78,8 @@ export function phone() {
     for (const b of body.querySelectorAll("button, select")) b.disabled = true;
     try { const r = await api.phone(want, ip); if (r.url) on(r); else { shown = null; off(); } }
     // The code from before still works when another connection couldn't be used.
-    catch (e) { if (shown && want && (await api.phoneStep().catch(() => null))?.step) on(shown, e.message); else { shown = null; off(e.message); } }
+    // And when nobody can say that it is off, it isn't shown as off.
+    catch (e) { const now = await api.phoneStep().then((s) => !!s?.step, () => null); if (shown && now !== false) on(shown, want ? e.message : `It may still be on: ${e.message}`); else { shown = null; off(e.message); } }
   }
   return { el, show(state) { el.hidden = !state; if (state) { if (state.on) set(true); else off(); } } };
 }

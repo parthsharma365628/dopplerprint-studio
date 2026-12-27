@@ -61,7 +61,8 @@ pub fn download(url: &str, dst: &Path, max_bytes: u64, progress: &mut dyn FnMut(
     if let Some(t) = total {
         ensure!(t <= max_bytes, "{url}: {t} bytes exceeds the {max_bytes}-byte limit");
     }
-    let part = dst.with_extension("part");
+    // A name of its own, since two searches may want the same tile at once.
+    let part = dst.with_extension(format!("{}.part", std::process::id()));
     let mut out = std::fs::File::create(&part).with_context(|| format!("creating {}", part.display()))?;
     let mut reader = resp.body_mut().with_config().limit(max_bytes).reader();
     let (mut buf, mut done) = (vec![0u8; 1 << 20], 0u64);

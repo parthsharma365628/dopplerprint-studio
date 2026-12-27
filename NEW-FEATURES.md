@@ -35,7 +35,7 @@ otherwise `OPTIONAL`.
 ---
 
 ### FEAT-20261225-01 — Multi-engine result-import compare view
-- Status: ACCEPTED
+- Status: DONE (`9077d7f`, `a91f89f`)
 - Necessity: OPTIONAL (highest value/effort)
 - Problem/user: every Doppler tool is single-engine; users cannot tell whether
   an answer is corroborated. No multi-engine compare website exists (checked
@@ -56,7 +56,7 @@ otherwise `OPTIONAL`.
   web_checks coverage.
 
 ### FEAT-20261225-02 — "Record Now" flyover-prediction capture
-- Status: PROPOSED
+- Status: DONE as a smaller slice (`d700df8`); not tried live
 - Necessity: OPTIONAL
 - Problem/user: good recordings are rare because flyovers are chance events;
   every tool starts after a recording exists. Plain flyover alerts exist
@@ -76,7 +76,7 @@ otherwise `OPTIONAL`.
   control still abstains.
 
 ### FEAT-20261225-03 — Phone-first capture with exact clock/GPS ground truth
-- Status: ACCEPTED
+- Status: DONE as a smaller slice (see the log, 2026-12-25 03:41 IST)
 - Necessity: OPTIONAL (prerequisite slice of FEAT-02, valuable alone)
 - Problem/user: PR #1/#6 admitted real phone recordings, Safari/Firefox are
   untested; start-time error is a top failure cause.
@@ -92,7 +92,7 @@ otherwise `OPTIONAL`.
   clock within 1 s, result shows error vs GPS when found.
 
 ### FEAT-20261225-04 — Audio authenticity verdict (consistent / inconsistent / can't tell)
-- Status: PROPOSED
+- Status: DONE (`275cdab`, `e876b5b`); its acceptance test is not fully met, see the log
 - Necessity: OPTIONAL
 - Problem/user: fact-checkers/journalists need "is this clip really from the
   claimed time/place?", not a location. Nobody packages Doppler as a
@@ -111,7 +111,7 @@ otherwise `OPTIONAL`.
   -> inconsistent or can't-tell (never consistent), no-plane clip -> can't-tell.
 
 ### FEAT-20261225-05 — India ground-truth validation dataset + feasibility report
-- Status: PROPOSED
+- Status: DEFERRED until the owner decides
 - Necessity: OPTIONAL (needs PARTH's decision: CONUS-only was owner's choice)
 - Problem/user: no tool is validated in India; ADS-B coverage/prop traffic
   around Pilani/Jaipur unmeasured. PARTH is uniquely placed to collect this.
@@ -128,7 +128,7 @@ otherwise `OPTIONAL`.
   entries each with ground truth, engine verdict, error; wrong-time controls.
 
 ### FEAT-20261225-06 — Wide-prior / long-search guardrails in UX
-- Status: PROPOSED
+- Status: DONE (`e5b3837`, `560b7e0`)
 - Necessity: OPTIONAL (close to necessary if BUG-20261225-06 bites users)
 - Problem/user: loose start-time tolerance + turning tone = timeout-class
   search (BUG-20261225-06) with no warning.
@@ -141,7 +141,7 @@ otherwise `OPTIONAL`.
   priors unaffected; cancel stops the job.
 
 ### FEAT-20261225-07 — Multi-phone array joint solve
-- Status: PROPOSED
+- Status: DONE for simulated planes (PR #67); real recordings untested
 - Necessity: OPTIONAL
 - Problem/user: one recording leaves mirror ambiguity; two friends recording
   the same flyover from different spots kills it and shrinks error. All
@@ -221,7 +221,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   matches verdict; no exact coordinates shown without explicit opt-in.
 
 ### FEAT-20261225-09 — Demo/onboarding: 3-minute story + guided first run
-- Status: ACCEPTED
+- Status: DONE (`dedc2f1`), without the video script
 - Necessity: OPTIONAL
 - Problem/user: tools in this category are README-heavy and demo-poor; new
   users (like PARTH) don't know where to start.
@@ -236,7 +236,7 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   docs; copy checked against measured figures.
 
 ### FEAT-20261225-10 — Recordings library pagination + server-side search
-- Status: ACCEPTED
+- Status: DONE (`ac99c9e`)
 - Necessity: OPTIONAL
 - Problem/user: PR #6 lists newest 200 with full serialisation per job
   (BUG-20261225-20); older recordings unsearchable.

@@ -30,6 +30,31 @@ impl app::Ui for Said {
 }
 
 #[test]
+fn without_ground_heights_nothing_is_searched_unless_asked_to() {
+    // BUG-20261227-11: a missing tile, also a neighbouring one, used to put the whole area at sea level without a word.
+    let fx = Fixture::build();
+    std::fs::remove_dir_all(fx.cache.join("dem")).unwrap();
+    let mut req = LocateRequest {
+        audio: fx.audio.clone(),
+        start: Some(local_edt(fx.start + 20.0)),
+        near: Some(fx.near()),
+        cache: Some(fx.cache.clone()),
+        config: Some(fx.config.clone()),
+        out: Some(fx.tmp.path().join("out")),
+        offline: true,
+        ..LocateRequest::default()
+    };
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    assert_eq!((rep.status, rep.location.is_none()), (Status::NeedsInput, true));
+    let said = rep.message.unwrap();
+    assert!(said.contains("ground heights") && said.contains("--flat-ground"), "{said}");
+    req.flat_ground = true;
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    assert_eq!(rep.status, Status::Found, "{:?}", rep.message);
+    assert!(rep.terrain.contains("flat ground") && rep.terrain.contains("as asked for"), "{}", rep.terrain);
+}
+
+#[test]
 fn locates_synthetic_flyover_offline() {
     let fx = Fixture::build();
     let out = fx.tmp.path().join("out");
@@ -62,7 +87,7 @@ fn locates_synthetic_flyover_offline() {
     assert!((clock.start_unix - fx.start).abs() < 3.0 && (clock.offset_from_given_s + 20.0).abs() < 3.0, "{clock:?}");
     let ac = &rep.aircraft[0];
     assert_eq!((ac.icao24.as_str(), ac.registration.as_deref(), ac.type_code.as_deref()), ("a03a42", Some("N1134F"), Some("C172")));
-    assert!(rep.terrain.contains("flat ground"));
+    assert_eq!(rep.terrain, "ground heights from level.u16");
     assert!(rep.air.starts_with("still air, c 343.0 m/s (offline"), "{}", rep.air);
     for f in &rep.files {
         assert!(std::fs::metadata(f).is_ok_and(|m| m.len() > 0), "{f}");
@@ -579,7 +604,7 @@ fn recordings_of_one_spot_are_searched_as_one() {
     }
     assert!(run(other.start, None).message.unwrap().contains("add --near"));
 
-    // BUG-20261226-20: a copy under another name would count the same evidence twice.
+    // BUG-20261226-15: a copy under another name would count the same evidence twice.
     let copy = fx.tmp.path().join("copy.wav");
     std::fs::copy(&fx.audio, &copy).unwrap();
     let req = LocateRequest {

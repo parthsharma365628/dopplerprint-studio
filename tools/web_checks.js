@@ -63,6 +63,17 @@ const go = async (p, base, hash) => { await p.goto(`${base}#${hash}`); await p.w
 const setStart = async (p, iso) => { await p.fill("#day", iso.replace(/^..(..)-(..)-(..).*/, "$3/$2/$1")); await p.fill("#clock", iso.slice(11)); };
 const startOf = (p) => p.evaluate(() => document.querySelector("#start").value);
 
+/** What the site would send of a file, as {same, bytes, sound} or {no, silent}. */
+const soundOf = (p, name, buffer) => p.evaluate(async ([name, s]) => {
+  const { soundOnly } = await import("./video.js"), f = new File([Uint8Array.from(atob(s), (c) => c.charCodeAt(0))], name);
+  try { const o = await soundOnly(f), a = await o.arrayBuffer(); let t = ""; for (const x of new Uint8Array(a)) t += String.fromCharCode(x); return { same: o === f, bytes: t, sound: await new OfflineAudioContext(1, 1, 48000).decodeAudioData(a).then((x) => x.length, () => 0) }; } catch (e) { return { no: e.message, silent: !!e.silent }; }
+}, [name, Buffer.from(buffer).toString("base64")]);
+/** An MP4 box. */
+const mp4Box = (kind, ...parts) => { const body = Buffer.concat(parts.map((x) => Buffer.from(x))), head = Buffer.alloc(8); head.writeUInt32BE(body.length + 8); head.write(kind, 4, "latin1"); return Buffer.concat([head, body]); };
+
+/** The WebM sample with `x` put behind its last part, inside its segment. */
+const webmWith = (...x) => { const webm = fs.readFileSync(path.join(WEB, "../../../dp-core/src/audio/testdata/tone250.webm")), out = Buffer.concat([webm, ...x.map((b) => Buffer.from(b))]), at = webm.indexOf(Buffer.from([0x18, 0x53, 0x80, 0x67])); assert.equal(webm[at + 4], 1); out.writeUIntBE(out.length - at - 12, at + 6, 6); return out; };
+
 const CHECKS = {
   "FEAT-20261225-07: Find a plane says it is untested, asks for what is missing, sends the recordings as one body, and shows a path only when there is one": async (b, base) => {
     const example = sample("plane"), [f] = example.result.flights; let sent = null, reply = { status: "unknown", message: "No plane flying straight past fits.", flights: [] };
@@ -195,6 +206,19 @@ const CHECKS = {
       assert.deepEqual(p.problems, []);
       await p.close();
     }
+  },
+
+  async "FEAT-20261227-01: a match without one spot shows its area and a guess, never an answer"(b, base) {
+    const d = sample("one-pass"), at = d.result.posterior.answer, reasons = [{ code: "far_spots", message: "the sound narrows it down to an area of 23 km², not to one spot." }];
+    const page = async (reasons) => { const r = { ...d.result, status: "inconclusive", location: null, confidence: null, reasons, rejected: { ...d.result.location } }; const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("inconclusive"), ...files({ ...d, result: r }) }); await go(p, base, `job-${ID}`); await p.waitForSelector("h1"); return p; };
+    let p = await page(reasons); await p.waitForSelector(".pin-guess");
+    assert.match(await p.textContent("h1"), /Can't tell the exact spot, only the area/); assert.equal(await p.$(".pin-best"), null);
+    const said = await p.textContent("#narrowed"); assert.match(said, /Best guess, not confirmed: /); assert.ok(said.includes(`${at.lat.toFixed(5)}, ${at.lon.toFixed(5)}`), said);
+    assert.equal(await p.evaluate(() => globalThis.dopplerprint.map.data.region.features?.length > 0), true, "the area is on the map at once");
+    assert.match(await p.textContent("#sharing"), /gives an area away/); assert.doesNotMatch(await p.textContent("body"), /Copy coordinates|Recorded near/);
+    if (process.env.SHOTS) { await sleep(1500); await p.screenshot({ path: `${process.env.SHOTS}/narrowed.png` }); } assert.deepEqual(p.problems, []); await p.close();
+    // With luck not ruled out as well there is no area to trust.
+    p = await page([...reasons, { code: "chance_match", message: "may be chance." }]); assert.equal(await p.$("#narrowed"), null); assert.equal(await p.$(".pin-guess"), null); await p.close();
   },
 
   async "Advice before sharing fits the verdict and never repeats the place"(b, base) {
@@ -433,6 +457,8 @@ const CHECKS = {
     assert.match(await said(9, { ...check, better_s: 18, moves_m: null }), /may be wrong.*fits better if the recording started 18 seconds later than the time given.*just outside the 10 seconds allowed/);
     assert.match(await said(4, { ...check, moves_m: null }), /rests on the time\. How far the spot would move with another start couldn't be told/);
     assert.equal(await said(-74, undefined), null);
+    const far = await said(45, { ...check, offset_s: 45, uncertain_s: 20, far_off: true });
+    assert.match(far, /^The clock may be wrong.*Estimated clock error: 45 seconds, give or take 20 seconds\. Check the clock/); assert.doesNotMatch(await said(4, { ...check, offset_s: 4, uncertain_s: 46, far_off: false }), /may be wrong|Check the clock/);
   },
 
   async "Possible matches have a tab each, with their own values and map, and none looks like an answer"(b, base) {
@@ -879,10 +905,7 @@ const CHECKS = {
     // Puts `x` at the end of the box named by the last of `names`, and makes every box around it longer. Nothing after the index moves, since it comes last or `late` moves it.
     const into = (file, names, x) => { let at = 0; const sizes = []; for (const n of names) { at = n === "moov" ? file.lastIndexOf(n) - 4 : file.indexOf(n, at + 8) - 4; sizes.push(at); } const end = at + file.readUInt32BE(at), out = Buffer.concat([file.subarray(0, end), x, file.subarray(end)]); for (const s of sizes) out.writeUInt32BE(out.readUInt32BE(s) + x.length, s); return out; };
     const p = await open(b, base); await go(p, base, "new");
-    const take = (name, buffer) => p.evaluate(async ([name, s]) => {
-      const { soundOnly } = await import("./video.js"), f = new File([Uint8Array.from(atob(s), (c) => c.charCodeAt(0))], name);
-      try { const o = await soundOnly(f), a = await o.arrayBuffer(); let t = ""; for (const x of new Uint8Array(a)) t += String.fromCharCode(x); return { same: o === f, bytes: t, sound: await new OfflineAudioContext(1, 1, 48000).decodeAudioData(a).then((x) => x.length, () => 0) }; } catch (e) { return { no: e.message, silent: !!e.silent }; }
-    }, [name, Buffer.from(buffer).toString("base64")]);
+    const take = (name, buffer) => soundOf(p, name, buffer);
     const clean = (r, what) => { assert.ok(!r.no, `${what}: ${r.no}`); assert.doesNotMatch(r.bytes, SECRET, what); assert.ok(r.sound > 180000, `${what} plays: ${r.sound}`); };
     const gps = box("udta", box("meta", "+40.7128-074.0060 THUMBNAIL"));
     // 83: no picture, but notes beside the sound.
@@ -910,6 +933,55 @@ const CHECKS = {
     // 86: nothing in the sound track.
     const stsz = video.indexOf("stsz", stbl) + 4, none = Buffer.from(video); none.fill(0, stsz + 12, stsz + 12 + 4 * none.readUInt32BE(stsz + 8)); assert.equal((await take("mute.mov", none)).silent, true);
     assert.deepEqual(p.problems, []);
+  },
+
+  async "BUG-20261227-05: sound alone that can't be rewritten is never sent unasked"(b, base) {
+    const data = path.join(WEB, "../../../dp-core/src/audio/testdata"), pieces = fs.readFileSync(path.join(data, "tone250-pieces.m4a")), p = await open(b, base); await go(p, base, "new");
+    const names = ["moov", "trak", "mdia", "minf", "stbl"], put = (names, x) => { let at = 0; const sizes = names.map((n) => (at = pieces.indexOf(n, at) - 4)), end = at + pieces.readUInt32BE(at), out = Buffer.concat([pieces.subarray(0, end), x, pieces.subarray(end)]); for (const s of sizes) out.writeUInt32BE(out.readUInt32BE(s) + x.length, s); return out; };
+    for (const [what, file] of [["as it is", pieces], ["notes in stbl", put(names, mp4Box("udta", "+40.7128 THUMBNAIL"))], ["notes in minf", put(names.slice(0, 4), mp4Box("dinf", "+40.7128"))]]) assert.match((await soundOf(p, "memo.mp4", file)).no, /fragments/, what);
+    await p.close();
+  },
+
+  async "BUG-20261227-06: what stands behind the lists of a sound track stays behind"(b, base) {
+    const data = path.join(WEB, "../../../dp-core/src/audio/testdata"), p = await open(b, base); await go(p, base, "new"); const NOTE = Buffer.from("+40.7128 THUMBNAIL");
+    for (const [name, last] of [["tone250-video.mov", ["elst"]], ["tone250-video.mov", ["stts"]], ["tone250-video.mov", ["stsc"]], ["tone250-video.mov", ["stsz"]], ["tone250-video.mov", ["mp4a", "wave", "esds"]], ["tone250-video.mov", ["smhd"]], ["tone250-opus.mp4", ["dOps"]], ["tone250-alac.m4a", ["alac", "alac"]]]) {
+      const file = fs.readFileSync(path.join(data, name)), from = file.lastIndexOf("trak", file.indexOf("soun", file.lastIndexOf("moov"))), chain = [file.lastIndexOf("moov"), from];
+      const inner = last[0] === "elst" ? ["edts", "elst"] : last[0] === "smhd" ? ["mdia", "minf", "smhd"] : ["mdia", "minf", "stbl", ...(/^st/.test(last[0]) ? last : ["stsd", ...(last.length > 1 ? last : ["Opus", ...last])])]; let at = from;
+      for (const n of inner) { at = file.indexOf(n, at + 4); assert.ok(at > 0, `${name} has ${n}`); chain.push(at); }
+      const start = at - 4, end = start + file.readUInt32BE(start), out = Buffer.concat([file.subarray(0, end), NOTE, file.subarray(end)]); for (const s of chain) out.writeUInt32BE(out.readUInt32BE(s - 4) + NOTE.length, s - 4);
+      // The index comes last in these files, so nothing it points to has moved.
+      assert.ok(file.lastIndexOf("moov") > file.lastIndexOf("mdat"), name);
+      const r = await soundOf(p, "home.mov", out); assert.ok(!r.no, `${last}: ${r.no}`); assert.doesNotMatch(r.bytes, /40\.7128|THUMBNAIL/, `behind ${last}`); if (!last.includes("alac")) assert.ok(r.sound > 180000, `${last} plays`); // Chromium has no decoder for Apple Lossless
+    }
+    const video = fs.readFileSync(path.join(data, "tone250-video.mov")); video.write("2026-13-40T25:61:61-0700", video.indexOf("2026-05-14T10:02:00-0700"), "latin1"); assert.doesNotMatch((await soundOf(p, "home.mov", video)).bytes, /2026-13-40/, "no such day");
+    await p.close();
+  },
+
+  async "BUG-20261227-07: a track that says twice what it holds is refused"(b, base) {
+    const p = await open(b, base); await go(p, base, "new"); const tracks = (...types) => [0x16, 0x54, 0xae, 0x6b, 0x82 + 3 * types.length, 0xae, 0x80 + 3 * types.length, ...types.flatMap((t) => [0x83, 0x81, t])];
+    assert.ok(!(await soundOf(p, "a.webm", webmWith(tracks(2)))).no); for (const types of [[1, 2], [2, 1], [2, 2]]) assert.match((await soundOf(p, "a.webm", webmWith(tracks(...types)))).no, /twice/, String(types));
+    await p.close();
+  },
+
+  async "BUG-20261227-08: a WebM goes without the app that made it and without anything in its filler"(b, base) {
+    const p = await open(b, base); await go(p, base, "new"); const NOTE = "+40.7128 THUMBNAIL", filled = [0xec, 0x80 | NOTE.length, ...Buffer.from(NOTE)], cluster = (open, ...x) => { const body = Buffer.concat([[0xe7, 0x81, 0], ...x].map((y) => Buffer.from(y))); return Buffer.concat([Buffer.from([0x1f, 0x43, 0xb6, 0x75, open ? 0xff : 0x80 | body.length]), body]); };
+    const plain = webmWith(), headed = Buffer.concat([plain.subarray(0, 5 + (plain[4] === 1 ? 7 : 0)), Buffer.from(filled), plain.subarray(5 + (plain[4] === 1 ? 7 : 0))]); if (plain[4] === 1) headed[11] += filled.length; else headed[4] += filled.length;
+    const named = Buffer.from(plain), app = named.indexOf("Lavf"); assert.ok(app > 0); named.write("40.7", app, "latin1");
+    const group = [0xa0, 0x80 | filled.length, ...filled];
+    for (const [what, file] of [["as it is", plain], ["the app's name", named], ["the file's head", headed], ["a cluster", webmWith(cluster(false, filled))], ["an open cluster", webmWith(cluster(true, filled))], ["behind an open cluster", webmWith(cluster(true), filled, [0x12, 0x54, 0xc3, 0x67, 0x80 | NOTE.length], NOTE)], ["a group", webmWith(cluster(false, group))]]) {
+      const r = await soundOf(p, "memo.webm", file); assert.ok(!r.no, `${what}: ${r.no}`); assert.doesNotMatch(r.bytes, /40\.7|THUMBNAIL|Lavf/, what); assert.ok(r.sound > 180000, `${what} plays`); assert.equal(r.bytes.length, file.length);
+    }
+    await p.close();
+  },
+
+  async "BUG-20261227-09: a file with a sound track but no sound in it has no sound"(b, base) {
+    const p = await open(b, base); await go(p, base, "new"); const pieces = fs.readFileSync(path.join(WEB, "../../../dp-core/src/audio/testdata/tone250-pieces.m4a"));
+    const el = (id, ...x) => { const body = x.flat(); return [...id, 0x80 | body.length, ...body]; }, CLUSTER = [0x1f, 0x43, 0xb6, 0x75], webm = (...x) => Buffer.from([...el([0x1a, 0x45, 0xdf, 0xa3]), ...el([0x18, 0x53, 0x80, 0x67], el([0x16, 0x54, 0xae, 0x6b], el([0xae], [0x83, 0x81, 2])), ...x)]);
+    const only = pieces.subarray(0, pieces.indexOf("moov") - 4 + pieces.readUInt32BE(pieces.indexOf("moov") - 4));
+    for (const [name, file] of [["start.mp4", only], ["empty.mp4", Buffer.concat([only, mp4Box("mdat")])], ["none.webm", webm()], ["cluster.webm", webm(el(CLUSTER, [0xe7, 0x81, 0]))], ["block.webm", webm(el(CLUSTER, el([0xa3], [0x81, 0, 0, 0x80])))]]) assert.equal((await soundOf(p, name, file)).silent, true, name);
+    assert.ok(!(await soundOf(p, "one.webm", webm(el(CLUSTER, el([0xa3], [0x81, 0, 0, 0x80, 1]))))).no);
+    await p.setInputFiles("#file", { name: "none.webm", mimeType: "video/webm", buffer: webm() }); await p.waitForFunction(() => /no sound/.test(document.querySelector("#form-error").textContent)); assert.ok(await p.isHidden("#with-picture"));
+    await p.close();
   },
 
   async "FEAT-20261225-15 a file just chosen is checked for a usable plane, and can be sent whatever the check says"(b, base) {
@@ -1686,6 +1758,51 @@ const CHECKS = {
     await drop([["late.wav", "x"]], 5000); await says(/more than 5,000 files and only the first of them were read/); assert.deepEqual(p.problems, []);
     // Without an engine the page says that nothing was added.
     const q = await open(b, base, { "GET /api/info": { status: 404, json: {} } }); await go(q, base, "new"); await q.setInputFiles("#file", ["a.mp3", "b.mp3"].map((name) => ({ name, mimeType: "audio/mpeg", buffer: mp3 }))); await q.waitForSelector("text=The files you chose weren't added"); await q.close();
+  },
+
+  async "BUG-20261226-58: a sound track that is turned off is not the one that is taken"(b, base) {
+    const p = await open(b, base); await go(p, base, "new"); const file = fs.readFileSync(path.join(WEB, "../../../dp-core/src/audio/testdata/tone250-video.mov")), moov = file.lastIndexOf("moov") - 4;
+    assert.ok(moov > file.lastIndexOf("mdat")); const from = file.lastIndexOf("trak", file.indexOf("soun", moov)) - 4, own = file.subarray(from, from + file.readUInt32BE(from)), off = Buffer.from(own);
+    off[off.indexOf("tkhd") + 7] &= 0xfe; off.writeUInt32BE(0, off.indexOf("stco") + 8); off.writeUInt32BE(0, off.indexOf("stsz") + 12);
+    const out = Buffer.concat([file.subarray(0, from), off, file.subarray(from)]); out.writeUInt32BE(out.readUInt32BE(moov) + off.length, moov);
+    const r = await soundOf(p, "home.mov", out); assert.ok(!r.no, r.no); assert.ok(r.sound > 180000, "the one that is on plays"); await p.close();
+  },
+
+  async "BUG-20261226-60: a result card without its map or its sound is still a card"(b, base) {
+    const p = await open(b, base); await go(p, base, "new"); const c = { ...sample("one-pass"), title: "walk.wav" };
+    const got = await p.evaluate(async (c) => { const { draw, offerCard } = await import("./card.js"), out = await draw(c, { spec: null, pic: { url: "data:image/png;base64,AAAA" }, credit: "" });
+      const gone = () => Promise.reject(new Error("gone")); offerCard(c, { spec: gone(), map: gone, credit: "" }); return out.height; }, c);
+    assert.ok(got > 400); await p.waitForSelector("#card-save:enabled"); assert.deepEqual(p.problems, []); await p.close();
+  },
+
+  async "BUG-20261226-66, 67, 69, 70: the plane form keeps to the recordings in it, and nothing unknown is told"(b, base) {
+    const example = sample("plane"), [f] = example.result.flights, r = example.result; let sent = null;
+    const reply = { ...r, status: "several", message: "Two fit.", check: null, recordings: r.recordings.slice(0, 2), flights: [f, { ...f, height_m: null, height_pm: null }] };
+    const p = await open(b, base, { "POST /api/plane": (q) => { sent = JSON.parse(decodeURIComponent(q.headers()["x-plane"])); return reply; } }); await go(p, base, "plane");
+    const put = (n, name) => p.setInputFiles(`#plane-file-${n}`, { name, mimeType: "audio/mpeg", buffer: mp3 });
+    for (const n of [1, 3]) { await put(n, `${n}.mp3`); await p.fill(`#plane-place-${n}`, `40.42${n}, -83.21`); await p.fill(`#plane-when-${n}`, "0:04"); }
+    // The player's place counts as typed, also after a look at the other way, and never reads 0:60.0.
+    await p.evaluate(() => Object.defineProperty(document.querySelector("#plane audio"), "currentTime", { get: () => 59.96 })); await p.click("#plane-here-1"); assert.equal(await p.inputValue("#plane-when-1"), "1:00.0");
+    await p.check("#plane-times"); await p.check("#plane-clap"); assert.equal(await p.inputValue("#plane-when-1"), "1:00.0");
+    await p.click("#plane-go"); await p.waitForSelector("#plane-flight-1"); assert.equal(sent.recordings[0].at_s, 60); assert.match(await p.textContent("#panel"), /Mic 1.*Mic 3/s); assert.doesNotMatch(await p.textContent("#panel"), /Mic 2/);
+    await p.waitForFunction(() => /^Possible plane, .* up/.test(document.querySelector("#callout").textContent)); await p.click("#plane-flight-1"); await p.waitForFunction(() => document.querySelector("#callout").textContent === "Possible plane, height unknown");
+    assert.match(await p.textContent("#panel"), /Mic 1Can't tell without the height/); assert.doesNotMatch(await p.textContent("#live"), /\d|late|pitch/);
+    // Another file in the row: what was said about the old one goes.
+    await p.click("text=Change the recordings"); await put(1, "other.mp3"); assert.deepEqual([await p.inputValue("#plane-place-1"), await p.inputValue("#plane-when-1"), await p.inputValue("#plane-when-3")], ["", "", "0:04"]);
+    assert.deepEqual(p.problems, []); await p.close();
+    let asked = 0; const q = await open(b, base, { "GET /api/info": { status: 404, json: {} }, "POST /api/plane": () => { asked++; return {}; } }); await go(q, base, "plane"); await q.waitForSelector("text=can't work out a path"); await q.press("#plane-place-1", "Enter"); assert.equal(asked + (await q.textContent("#plane-error")).length, 0); await q.close();
+  },
+
+  async "BUG-20261226-76, 77, 78: a phone that may still be on, a picture nobody waits for, and a report without times"(b, base) {
+    let state = { step: "open" };
+    const p = await open(b, base, { "GET /api/info": { version: "test", max_upload_bytes: 1e9, phone: { on: false } }, "GET /api/phone": () => state, "POST /api/phone": (q) => JSON.parse(q.postData()).on ? { url: "https://192.168.1.5:8747/open/0123456789abcdef", code: ["1"] } : { status: 500, json: { error: "It didn't work." } } });
+    await go(p, base, "new"); await p.click("#phone summary"); await p.click("#phone-on"); await p.click("#phone-off"); await p.waitForSelector("text=It may still be on"); assert.equal(await p.locator("#phone-off").count(), 1);
+    state = { step: null }; await p.click("#phone-off"); await p.waitForSelector("#phone-on");
+    const took = await p.evaluate(async () => { const { Chart } = await import("./map.js").catch(() => ({})), stop = new AbortController(); stop.abort(); const t = performance.now(), m = Chart || Object.values(await import("./map.js")).find((x) => x?.prototype?.still); return [await m.prototype.still.call({}, [], {}, [10, 10], () => {}, stop.signal), performance.now() - t]; });
+    assert.equal(took[0], null); assert.ok(took[1] < 1000);
+    const text = await p.evaluate(async () => { const { recordings } = await import("./together.js"), part = (role) => ({ role, clock: { start_utc: "2026-09-08 13:15:25 UTC" }, start: { nominal: 0 }, aircraft: [{ registration: "N1134F", icao24: "a", type_code: "C172" }] });
+      const job = { file_name: "a.wav", form: { also: [{ id: "x", name: "secret.wav" }] } }, r = { status: "inconclusive", recordings: [part("backs"), part("left_out")] }; return [true, false].map((bare) => recordings(r, job, bare).textContent); });
+    assert.doesNotMatch(text[0], /N1134F|Started|2026|\/09\/|secret/); assert.match(text[1], /N1134F.*secret/s); await p.close();
   },
 };
 

@@ -162,27 +162,38 @@ const FUTURE_SLACK_S: f64 = 600.0;
 const M_PER_DEG: f64 = 111_000.0;
 
 /// `--dem`, else ground heights for the whole search area (cached, or downloaded unless offline), else the first
-/// DEM in `<cache>/dem/` covering the area centre, else flat ground at sea level.
+/// Tries at getting the ground heights before giving up, and the pause between them.
+const DEM_TRIES: u32 = 3;
+const DEM_PAUSE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Ground heights for the whole area, every tile it reaches into included: from the cache, else downloaded. Without them
+/// nothing is searched unless flat ground was asked for, since a spot found on the wrong height can be kilometres off.
 pub fn terrain(req: &LocateRequest, cache: &Cache, a: &Area, ui: &dyn Ui) -> Result<(Option<Dem>, String)> {
     if let Some(p) = &req.dem {
         return Ok((Some(Dem::open(p)?), format!("DEM {}", p.display())));
     }
+    if req.flat_ground {
+        return Ok((None, "flat ground at sea level, as asked for; on high ground the location can be far off".into()));
+    }
     let dlat = a.radius_km * 1000.0 / M_PER_DEG;
     let dlon = dlat / a.lat.to_radians().cos();
+    let bbox = [a.lon - dlon, a.lat - dlat, a.lon + dlon, a.lat + dlat];
     let progress = |p: DemProgress<'_>| {
         if let DemProgress::Download { file, done, total: Some(total) } = p {
             ui.progress(&format!("ground heights {file}"), done, total);
         }
     };
-    let opts = DemFetchOptions {
-        offline: req.offline || !ui.may_download(),
-        max_download_bytes: MAX_DEM_BYTES,
-        progress: Some(&progress),
-        ..Default::default()
-    };
-    let err = match ensure_dem([a.lon - dlon, a.lat - dlat, a.lon + dlon, a.lat + dlat], &cache.root, &opts) {
-        Ok(d) => return Ok((Some(d), "ground heights from the 30 m elevation model".into())),
-        Err(e) => e,
+    let offline = req.offline || !ui.may_download();
+    let opts = DemFetchOptions { offline, max_download_bytes: MAX_DEM_BYTES, progress: Some(&progress), ..Default::default() };
+    let mut tries = 1;
+    let err = loop {
+        match ensure_dem(bbox, &cache.root, &opts) {
+            Ok(d) => return Ok((Some(d), "ground heights from the 30 m elevation model".into())),
+            // Tiles that did arrive are kept, so another try only asks for the rest.
+            Err(_) if !offline && tries < DEM_TRIES && !ui.stopped() => std::thread::sleep(DEM_PAUSE),
+            Err(e) => break e,
+        }
+        tries += 1;
     };
     let mut found: Vec<_> = std::fs::read_dir(cache.dem_dir())
         .into_iter()
@@ -191,17 +202,18 @@ pub fn terrain(req: &LocateRequest, cache: &Cache, a: &Area, ui: &dyn Ui) -> Res
         .filter(|p| p.extension().is_some_and(|x| x == "u16"))
         .collect();
     found.sort();
-    for p in found {
-        if let Ok(d) = Dem::open(&p)
-            && d.height_ellipsoid_latlon(a.lat, a.lon).is_some()
-        {
-            return Ok((Some(d), format!("DEM {}", p.display())));
-        }
+    // One that only holds the middle would leave the rest of the area on flat ground.
+    if let Some((d, p)) = found.into_iter().find_map(|p| Some((Dem::open(&p).ok().filter(|d| d.spans(bbox))?, p))) {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        return Ok((Some(d), format!("ground heights from {name}")));
     }
-    if !req.offline {
-        ui.info(&format!("Could not get ground heights ({err:#})."));
-    }
-    Ok((None, "flat ground at sea level, because no ground heights were available; on high ground the location can be far off".into()))
+    let why = if offline { "aren't in the cache, and nothing may be downloaded".into() } else { format!("could not be downloaded ({err:#})") };
+    Err(NeedsInput(format!(
+        "the ground heights around {} {why}. Without them the spot can be far off, so nothing was searched. {}, or use --flat-ground to search as if the ground were at sea level.",
+        a.label,
+        if offline { "Search once with a connection" } else { "Check the connection and try again" }
+    ))
+    .into())
 }
 
 /// Registrations for `icaos` from the cached tar1090-db registry (`ICAO;reg;type;...`), if present.

@@ -54,7 +54,9 @@ export async function draw(c, { spec, pic, credit }) {
   const { result: r, events = [] } = c, at = answer(r), dur = r.duration_s || spec?.t1 || 0, heard = dur > 0 && (spec || events.some((e) => e.curve));
   const graph = heard && sound(spec, events, dur, !!at);
   if (graph) { graph.setAttribute("width", SOUND[0] * SCALE); graph.setAttribute("height", SOUND[1] * SCALE); }
-  const [map, wave] = await Promise.all([at && pic ? load(pic.url) : null, graph ? load(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(graph))}`) : null]);
+  // A card without its map or its sound still says what was found.
+  const tried = (p) => p.catch((e) => { console.warn("card:", e.message); return null; });
+  const [map, wave] = await Promise.all([at && pic ? tried(load(pic.url)) : null, graph ? tried(load(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(graph))}`)) : null]);
   const out = h("canvas"), g = out.getContext("2d"), font = (s) => { g.font = `${STYLE[s][0]} ${STYLE[s][1]}px ${FONT}`; };
   const parts = [], put = (style, text) => { font(style); for (const row of wrap(text, (t) => g.measureText(t).width <= W - 2 * PAD)) parts.push({ style, row, high: STYLE[style][2] }); }, gap = (high) => parts.push({ high });
   put("small", "DopplerPin"); gap(6);
@@ -85,8 +87,9 @@ export function offerCard(c, { spec, map, credit }) {
     shown, say, h("p", { className: "row" }, keep, h("button", { type: "button", onclick: () => d.close() }, "Close")));
   document.body.append(d); d.showModal();
   (async () => {
-    const pic = map ? await map(MAP, pins(c.result), left.signal) : null; if (left.signal.aborted) return;
-    const sheet = await draw(c, { spec: await spec, pic, credit });
+    const without = (e) => { console.warn("card:", e?.message); return null; };
+    const pic = map ? await map(MAP, pins(c.result), left.signal).catch(without) : null; if (left.signal.aborted) return;
+    const sheet = await draw(c, { spec: await Promise.resolve(spec).catch(without), pic, credit });
     const blob = await new Promise((done) => sheet.toBlob(done, "image/png")); if (!blob) throw new Error("the browser couldn't make it");
     if (left.signal.aborted) return;
     url = URL.createObjectURL(blob); shown.src = url; shown.hidden = false;

@@ -27,6 +27,11 @@ expects to need more than 5 minutes. In the browser app it can be stopped.
 
 <a id="clock"></a>**A wrong clock.** With `--near` and a start given to better than ±2 min, the search also looks 2 minutes to either side of it.
 
+- One straight pass with a loose start fits many spots along the flight's path. When less than 40 % of the probability lies within 1 km of the best spot
+  (`posterior.within_1km`), the result is "can't tell" with the reason `far_spots`. The 90 % region is still given, with the best spot as an
+  unconfirmed guess: with a right start time the region held the true spot 21 times in 23, the guess was within 1 km 7 times in 23. Give the start to within seconds if you can.
+- The result says how far the clock seems to be off and how well the sound knows that (`offset_s`, and `uncertain_s`, half the range of starts that
+  fit about as well), and warns when it is more than 30 s (`far_off`).
 - If only a start outside what you gave fits, that one is used, the chance check becomes as wide, and the result says that the clock was
   probably wrong (`clock_check.corrected`).
 - If the best fit is only just outside what you gave, too near to tell from a slip, the answer stays within it and the result says how far off the
@@ -147,8 +152,9 @@ is only as good as the log.
 A day already in the cache is always used. Either way a yes/no question shows the size first; `--yes`
 skips the question, `--offline` never downloads, and `--max-cache-gb` (default 20) refuses a download that
 would grow the cache past it. Downloads resume after an interruption: they wait about two minutes for a lost connection, and a later run goes on from what was kept. Ground heights for the search area (~60 MB per 1° tile, USGS or Copernicus)
-are downloaded without asking, up to 1 GB; `--offline`, or `serve` with downloads off, uses only cached ones. Without them the ground is taken as
-flat at the local geoid height, and the report says so.
+are downloaded without asking, up to 1 GB; `--offline`, or `serve` with downloads off, uses only cached ones. An area that reaches into
+neighbouring tiles needs those too. Without all of them nothing is searched and the report says what is missing; `--flat-ground` searches as if
+the ground were at sea level, which on high ground can put the spot far off.
 
 <a id="weather"></a>**Weather.** The search models sound with the wind and temperature at the recording's time
 and place: hourly temperature, humidity and wind on the 10 m, 80–180 m and 1000–300 hPa levels from the

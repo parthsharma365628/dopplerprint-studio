@@ -52,7 +52,11 @@ pub fn render(r: &Report) -> String {
         },
         (Status::Inconclusive, _) => {
             let _ = writeln!(s, "\nInconclusive: {}", r.message.as_deref().unwrap_or("no location stands out"));
-            if let Some(x) = &r.rejected {
+            if let Some(p) = r.narrowed() {
+                let _ = writeln!(s, "Best guess:  {:.5}, {:.5}, not confirmed", p.answer.lat, p.answer.lon);
+                posterior_lines(&mut s, p);
+                let _ = writeln!(s, "Try:         a start time known to within 10 seconds, or a recording with a second plane in it");
+            } else if let Some(x) = &r.rejected {
                 let _ = writeln!(s, "Not trusted: {:.5}, {:.5} scored best but failed the check above", x.lat, x.lon);
             }
             if r.reasons.iter().any(|x| matches!(x.code, Code::ChanceMatch | Code::Unchecked)) {
@@ -112,6 +116,10 @@ pub fn render(r: &Report) -> String {
         let _ = writeln!(s, "Clock:       recording started {} ({rel})", c.start_utc);
         // Of a match that isn't trusted the start isn't either.
         if let Some(k) = r.clock_check.as_ref().filter(|_| r.status == Status::Found) {
+            // With a better start outside what was given, the answer's own start is no estimate of the clock error.
+            if k.better_s.is_none() {
+                let _ = writeln!(s, "             {}", k.estimate());
+            }
             let _ = writeln!(s, "             {}", k.sentence());
         }
     }
@@ -246,8 +254,20 @@ mod tests {
     }
 
     #[test]
-    fn single_aircraft_mirror_is_listed_with_caveat() {
-        let p = Posterior {
+    fn a_match_without_one_spot_gives_its_area_and_a_guess() {
+        let mut r = Report::new("a.wav");
+        r.posterior = Some(two_sides());
+        r.doubt(Code::FarSpots, "an area");
+        let said = render(&r);
+        assert!(r.narrowed().is_some() && said.contains("Best guess:  0.00000, 0.00000, not confirmed") && said.contains("90% region:  0.40 km²"), "{said}");
+        assert!(!said.contains("Found:") && r.location.is_none(), "{said}");
+        // With another doubt as well there is no area to trust either.
+        r.doubt(Code::ChanceMatch, "chance");
+        assert!(r.narrowed().is_none() && !render(&r).contains("Best guess"));
+    }
+
+    fn two_sides() -> Posterior {
+        Posterior {
             nominal: 0.9,
             hpd_mass: 0.988,
             calibrated: true,
@@ -255,11 +275,16 @@ mod tests {
             source: "real".into(),
             area_km2: 0.4,
             answer: crate::app::posterior::Answer { lat: 0.0, lon: 0.0, osm_url: String::new(), from_peak_m: 0.0 },
+            within_1km: 0.9,
             modes: vec![mode(0.77, false), mode(0.23, true)],
             side_resolved: false,
-        };
+        }
+    }
+
+    #[test]
+    fn single_aircraft_mirror_is_listed_with_caveat() {
         let mut s = String::new();
-        posterior_lines(&mut s, &p);
+        posterior_lines(&mut s, &two_sides());
         assert!(s.contains("0.40 km² (calibrated on 26 real recordings) in 2 islands; best spot's solution holds 77%"));
         assert!(s.contains("mirror solution 1.2 km NE holds 23%"));
         assert!(s.contains("do not rule out the mirror"));

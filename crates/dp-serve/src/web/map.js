@@ -199,6 +199,7 @@ export class ChartMap extends EventTarget {
    *  `data` is {heat, region, tracks, area}. `draw(g, place)` adds pins, with `place` turning [lng, lat] into pixels.
    *  Gives {url, missing}, `missing` when the background hadn't all come in time, or null when no picture could be made or `stop` was aborted. */
   async still(points, data, [width, height], draw, stop) {
+    if (stop?.aborted) return null;
     const given = new Promise((r) => stop?.addEventListener("abort", () => r(null)));
     const el = document.createElement("div"); let map;
     el.style.cssText = `position:fixed;left:-9999px;top:0;width:${width}px;height:${height}px`;

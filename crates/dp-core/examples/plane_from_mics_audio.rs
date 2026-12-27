@@ -70,7 +70,7 @@ fn main() -> anyhow::Result<()> {
         let near = r["flights"].as_array().unwrap().iter().map(|f| {
             let t = f["at_s"].as_f64().unwrap();
             let (times, track) = (f["times"].as_array().unwrap(), f["track"].as_array().unwrap());
-            let k = times.iter().position(|x| x.as_f64().unwrap() >= t).unwrap_or(0);
+            let k = times.iter().position(|x| x.as_f64().unwrap() >= t).unwrap_or(times.len() - 1);
             let (at, true_at) = (metres(&track[k]), p.at(times[k].as_f64().unwrap() - MIDDLE_S));
             ((at[0] - true_at[0]).hypot(at[1] - true_at[1]), f)
         }).min_by(|a, b| a.0.total_cmp(&b.0));
