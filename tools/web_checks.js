@@ -458,7 +458,7 @@ const CHECKS = {
     assert.match(await said(4, { ...check, moves_m: null }), /rests on the time\. How far the spot would move with another start couldn't be told/);
     assert.equal(await said(-74, undefined), null);
     const far = await said(45, { ...check, offset_s: 45, uncertain_s: 20, far_off: true });
-    assert.match(far, /^The clock may be wrong.*Estimated clock error: 45 seconds, give or take 20 seconds\. Check the clock/); assert.doesNotMatch(await said(4, { ...check, offset_s: 4, uncertain_s: 46, far_off: false }), /may be wrong|Check the clock/);
+    assert.match(far, /^The clock may be wrong.*Estimated clock error: the recording started 45 seconds later than the time given, give or take 20 seconds\. Check the clock/); assert.match(await said(-45, { ...check, offset_s: -45, uncertain_s: 20, far_off: true }), /started 45 seconds earlier than the time given, give/); assert.doesNotMatch(await said(4, { ...check, offset_s: 4, uncertain_s: 46, far_off: false }), /may be wrong|Check the clock/);
   },
 
   async "Possible matches have a tab each, with their own values and map, and none looks like an answer"(b, base) {
