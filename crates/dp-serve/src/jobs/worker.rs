@@ -37,7 +37,11 @@ pub fn request(store: &Store, f: &JobForm) -> LocateRequest {
             device: f.device.clone(),
             settings: f.settings.clone(),
             passes: f.passes.clone(),
-            flight_logs: f.logs.iter().filter_map(|l| store.log(l)).collect(),
+            flight_logs: f.logs
+                .iter()
+                // One that can't be is still named, so that the search says it isn't there.
+                .map(|l| store.log(l).unwrap_or_else(|| PathBuf::from(&l.name)))
+                .collect(),
             also: f.also.iter().map(|a| other(store, a)).collect(),
         },
         ..LocateRequest::default()

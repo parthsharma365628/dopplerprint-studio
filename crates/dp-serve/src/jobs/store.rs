@@ -104,6 +104,8 @@ pub struct Store {
     root: PathBuf,
     /// Jobs whose newest state couldn't be written, mostly because the disk is full. Shown from here until it can be.
     unsaved: Mutex<HashMap<String, Job>>,
+    /// Held while a search gets its number among those of one recording.
+    numbering: Mutex<()>,
 }
 
 pub fn now() -> u64 {
@@ -126,7 +128,11 @@ fn new_id() -> String {
 impl Store {
     pub fn open(root: &Path) -> Result<Store> {
         std::fs::create_dir_all(root).with_context(|| format!("creating jobs dir {}", root.display()))?;
-        Ok(Store { root: root.to_path_buf(), unsaved: Mutex::default() })
+        Ok(Store { root: root.to_path_buf(), unsaved: Mutex::default(), numbering: Mutex::default() })
+    }
+
+    pub fn numbering(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.numbering.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Callers must have checked `valid_id`.
@@ -154,18 +160,16 @@ impl Store {
         }
     }
 
-    /// A folder for a recording that is only looked at. The caller removes it; one left by a crash goes after an hour.
+    /// A folder for a recording that is only looked at. The caller removes it; `drop_looks` one that a crash left.
     pub fn reserve_look(&self) -> Result<PathBuf> {
-        let root = self.root.join("looks");
-        for e in std::fs::read_dir(&root).into_iter().flatten().flatten() {
-            let made = e.file_name().to_str().and_then(|n| u64::from_str_radix(n.get(..12)?, 16).ok()).map(|ms| ms / 1000);
-            if made.is_some_and(|m| m + 3600 <= now()) {
-                let _ = std::fs::remove_dir_all(e.path());
-            }
-        }
-        let dir = root.join(new_id());
+        let dir = self.root.join("looks").join(new_id());
         std::fs::create_dir_all(&dir).context("creating a folder for the recording")?;
         Ok(dir)
+    }
+
+    /// Deletes the recordings that were being looked at. For the start, when nobody looks at one.
+    pub fn drop_looks(&self) {
+        let _ = std::fs::remove_dir_all(self.root.join("looks"));
     }
 
     /// Where a log is kept: apart from the recordings, under its own name, since that may be all that names the aircraft.
@@ -178,6 +182,17 @@ impl Store {
         let path = self.log(&l).context("naming the log")?;
         std::fs::create_dir_all(path.parent().context("naming the log")?).context("creating the log's folder")?;
         Ok((l, path))
+    }
+
+    /// Deletes those of `logs` that no recording uses any more.
+    pub fn drop_logs(&self, logs: &[Log]) {
+        if logs.is_empty() {
+            return;
+        }
+        let used: Vec<String> = self.list(usize::MAX).into_iter().flat_map(|j| j.form.logs).map(|l| l.id).collect();
+        for l in logs.iter().filter(|l| valid_id(&l.id) && !used.contains(&l.id)) {
+            let _ = std::fs::remove_dir_all(self.root.join("logs").join(&l.id));
+        }
     }
 
     /// Deletes logs that no recording uses and that are older than `age_s`, so that one just chosen stays.

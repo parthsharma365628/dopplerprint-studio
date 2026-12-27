@@ -137,7 +137,9 @@ impl Read for Body<'_> {
 const REPLACED: &str = "Another file was chosen.";
 
 pub fn handle(ctx: &Ctx, mut req: Request) {
-    let resp = route(ctx, &mut req);
+    let answer = route(ctx, &mut req);
+    // It may have been turned off while the answer was worked out.
+    let resp = if closed(ctx) { shut() } else { answer };
     let _ = req.respond(resp);
 }
 
@@ -210,6 +212,9 @@ fn create(ctx: &Ctx, req: &mut Request) -> Resp {
     };
     if req.body_length().is_some_and(|n| n as u64 > ctx.max_upload) {
         return too_large(ctx);
+    }
+    if let Err(e) = logs_here(ctx, &form) {
+        return error(400, &e);
     }
     if !form.also.is_empty() {
         return error(400, "Upload the recording first, then search it together with others.");
@@ -295,10 +300,11 @@ fn plane(ctx: &Ctx, req: &mut Request) -> Resp {
     if !(2..=3).contains(&form.recordings.len()) {
         return error(400, "Add two or three recordings.");
     }
-    if form.recordings.iter().any(|m| m.bytes > ctx.max_upload) {
-        return too_large(ctx);
+    let total = form.recordings.iter().fold(0u64, |n, m| n.saturating_add(m.bytes));
+    if total > ctx.max_upload {
+        return error(413, &format!("These recordings are larger than {} together. Trim them to the part with the plane.", megabytes(ctx.max_upload)));
     }
-    if req.body_length().map(|n| n as u64) != Some(form.recordings.iter().map(|m| m.bytes).sum()) {
+    if req.body_length().map(|n| n as u64) != Some(total) {
         return error(400, "The recordings didn't arrive whole.");
     }
     let Some(turn) = ctx.looks.begin(header(req, "X-Page").unwrap_or_default()) else {
@@ -349,6 +355,9 @@ fn estimate(ctx: &Ctx, req: &mut Request) -> Resp {
         Ok(f) => f,
         Err(e) => return error(400, &e),
     };
+    if let Err(e) = logs_here(ctx, &form) {
+        return error(400, &e);
+    }
     match catch_unwind(AssertUnwindSafe(|| ctx.backend.estimate(&request(&ctx.store, &form)))) {
         Ok(Ok(v)) => ok(v),
         Ok(Err(e)) => error(422, &format!("{e:#}")),
@@ -378,9 +387,10 @@ fn overhead(ctx: &Ctx, req: &mut Request) -> Resp {
 fn flight_log(ctx: &Ctx, req: &mut Request) -> Resp {
     let Some(name) = header(req, "X-Filename") else { return error(400, "Missing request details.") };
     let mut bytes = Vec::new();
-    match req.as_reader().take(MAX_LOG + 1).read_to_end(&mut bytes) {
+    let most = MAX_LOG.min(ctx.max_upload);
+    match req.as_reader().take(most + 1).read_to_end(&mut bytes) {
         Ok(0) => return error(400, "The flight log is empty."),
-        Ok(n) if n as u64 > MAX_LOG => return error(413, "That flight log is over 50 MB. Export only the flight you need."),
+        Ok(n) if n as u64 > most => return error(413, &format!("That flight log is over {}. Export only the flight you need.", megabytes(most))),
         Ok(_) => {}
         Err(_) => return error(400, "Couldn't read the request."),
     }
@@ -395,6 +405,11 @@ fn flight_log(ctx: &Ctx, req: &mut Request) -> Resp {
     };
     let read = catch_unwind(AssertUnwindSafe(|| ctx.backend.read_log(&path))).unwrap_or_else(|_| Err(anyhow::anyhow!("The flight log couldn't be read.")));
     match read {
+        // Nobody will learn its id.
+        Ok(_) if closed(ctx) => {
+            let _ = std::fs::remove_dir_all(path.parent().unwrap_or(&path));
+            shut()
+        }
         Ok(v) => ok(json!({ "id": log.id, "name": log.name, "holds": v })),
         Err(e) => {
             let _ = std::fs::remove_dir_all(path.parent().unwrap_or(&path));
@@ -414,13 +429,18 @@ fn for_phone(ctx: &Ctx, req: &mut Request) -> Resp {
         Ok(b) => serde_json::from_str(&b).unwrap_or_default(),
         Err(r) => return r,
     };
-    if body["on"] != json!(true) {
+    // A request that isn't understood changes nothing.
+    let Some(on) = body["on"].as_bool() else { return error(400, "Say whether to turn the phone's address on or off.") };
+    if !on {
         switch.off();
         return ok(json!({ "url": null }));
     }
-    let ip = match body["ip"].as_str().map(str::parse).transpose() {
-        Ok(i) => i,
-        Err(_) => return error(400, "That isn't a network address."),
+    let ip = match &body["ip"] {
+        Value::Null => None,
+        v => match v.as_str().and_then(|s| s.parse().ok()) {
+            Some(i) => Some(i),
+            None => return error(400, "That isn't a network address."),
+        },
     };
     match switch.on(ctx, ip).and_then(|s| Ok(json!({ "code": phone::code(&s.url)?, "url": s.url, "ip": s.ip, "fingerprint": s.fingerprint, "addresses": s.addresses }))) {
         Ok(v) => ok(v),
@@ -438,6 +458,9 @@ fn rerun(ctx: &Ctx, req: &mut Request, id: &str) -> Resp {
         Ok(f) => f,
         Err(e) => return error(400, &e),
     };
+    if let Err(e) = logs_here(ctx, &form) {
+        return error(400, &e);
+    }
     let form = match known(ctx, &prev, form) {
         Ok(f) => f,
         Err(e) => return error(400, &e),
@@ -453,6 +476,8 @@ fn rerun(ctx: &Ctx, req: &mut Request, id: &str) -> Resp {
         return error(410, "The original recording is no longer available. Please upload it again.");
     }
     let source = if prev.source.is_empty() { prev.id.clone() } else { prev.source.clone() };
+    // Until the new one is saved, so that two at once don't get the same number.
+    let _one = ctx.store.numbering();
     let tries = ctx.store.list(usize::MAX).iter().filter(|j| j.source == source).map(|j| j.attempt).max();
     let attempt = tries.unwrap_or(1).max(prev.attempt) + 1;
     enqueue(ctx, Job { id: new_id, source, attempt, state: State::Queued, events: vec![], outcome: None, form, ..prev })
@@ -460,6 +485,14 @@ fn rerun(ctx: &Ctx, req: &mut Request, id: &str) -> Resp {
 
 /// Most other recordings searched together with one.
 const ALSO: usize = 7;
+
+/// A log that is named but isn't here would leave its aircraft out of the search without a word.
+fn logs_here(ctx: &Ctx, form: &JobForm) -> Result<(), String> {
+    match form.logs.iter().find(|l| !ctx.store.log(l).is_some_and(|p| p.is_file())) {
+        Some(l) => Err(format!("The flight log {} isn't here any more. Add it again or leave it out.", l.name)),
+        None => Ok(()),
+    }
+}
 
 /// Fills in the names of the other recordings of a form, and refuses ones that can't be searched with `job`.
 fn known(ctx: &Ctx, job: &Job, mut form: JobForm) -> Result<JobForm, String> {
@@ -480,13 +513,17 @@ fn known(ctx: &Ctx, job: &Job, mut form: JobForm) -> Result<JobForm, String> {
     Ok(form)
 }
 
+/// Largest body of details (bytes).
+const MAX_JSON: u64 = 256 * 1024;
+
 /// Requires a JSON content type, which forces a CORS preflight that is never granted.
 fn json_body(req: &mut Request) -> Result<String, Resp> {
-    if !header(req, "Content-Type").is_some_and(|c| c.starts_with("application/json")) {
+    if !header(req, "Content-Type").is_some_and(|c| c.split(';').next().is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"))) {
         return Err(error(415, "Expected JSON."));
     }
     let mut body = String::new();
-    match req.as_reader().take(256 * 1024).read_to_string(&mut body) {
+    match req.as_reader().take(MAX_JSON + 1).read_to_string(&mut body) {
+        Ok(n) if n as u64 > MAX_JSON => Err(error(413, "These details are too long.")),
         Ok(_) => Ok(body),
         Err(_) => Err(error(400, "Couldn't read the request.")),
     }
@@ -549,6 +586,8 @@ fn delete(ctx: &Ctx, id: &str) -> Resp {
         return respond_json(202, &json!({ "stopping": id }));
     }
     ctx.store.discard(id);
+    // Its own logs go with it, unless another recording uses them.
+    ctx.store.drop_logs(&job.form.logs);
     ctx.store.drop_unused_logs(LOG_KEPT_S);
     ok(json!({ "deleted": id }))
 }
@@ -578,25 +617,32 @@ fn file(ctx: &Ctx, id: &str, kind: &str) -> Resp {
 }
 
 /// Largest flight log, and how long one that no recording uses is kept (s).
-const MAX_LOG: u64 = 50_000_000;
-const LOG_KEPT_S: u64 = 86_400;
+const MAX_LOG: u64 = 50 * 1024 * 1024;
+pub const LOG_KEPT_S: u64 = 86_400;
 
 fn parse_form(raw: &str) -> Result<JobForm, String> {
     let mut f: JobForm = serde_json::from_str(raw).map_err(|_| "The request details weren't valid JSON.".to_string())?;
-    let clean = |s: Option<String>, max: usize| s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(|s| s.chars().take(max).collect());
-    f.start = clean(f.start, 64);
-    f.near = clean(f.near, 200);
-    f.claim = clean(f.claim, 200);
-    f.flights = clean(f.flights, 16);
-    f.engine = clean(f.engine, 16);
-    f.device = clean(f.device, 16);
+    // Cut off, a place could be another one.
+    for (what, s, max) in [
+        ("start time", &mut f.start, 64),
+        ("place", &mut f.near, 200),
+        ("claimed place", &mut f.claim, 200),
+        ("choice of flight data", &mut f.flights, 16),
+        ("search method", &mut f.engine, 16),
+        ("choice of processor", &mut f.device, 16),
+    ] {
+        *s = s.take().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        if s.as_ref().is_some_and(|s| s.chars().count() > max) {
+            return Err(format!("The {what} is too long."));
+        }
+    }
     f.settings = f.settings.filter(|v| !v.is_null());
     f.passes = f.passes.filter(|v| !v.is_null());
     if f.tolerance_s.is_some_and(|t| !(0.0..=7.0 * 86400.0).contains(&t)) {
         return Err("The time window must be between 0 seconds and 7 days.".into());
     }
-    if f.radius_km.is_some_and(|r| !(0.1..=500.0).contains(&r)) {
-        return Err("The search radius must be between 0.1 and 500 km.".into());
+    if f.radius_km.is_some_and(|r| !(0.1..=50.0).contains(&r)) {
+        return Err("The search radius must be between 0.1 and 50 km.".into());
     }
     if f.flights.as_deref().is_some_and(|s| !["auto", "area", "day"].contains(&s)) {
         return Err("Flight data must be \"auto\", \"area\" or \"day\".".into());
@@ -710,8 +756,11 @@ fn not_found() -> Resp {
 }
 
 fn too_large(ctx: &Ctx) -> Resp {
-    let mb = ctx.max_upload / (1024 * 1024);
-    error(413, &format!("That file is too large. The limit is {mb} MB; trim the recording to the part with aircraft."))
+    error(413, &format!("That file is too large. The limit is {}; trim the recording to the part with aircraft.", megabytes(ctx.max_upload)))
+}
+
+fn megabytes(bytes: u64) -> String {
+    format!("{} MB", bytes / (1024 * 1024))
 }
 
 #[cfg(test)]

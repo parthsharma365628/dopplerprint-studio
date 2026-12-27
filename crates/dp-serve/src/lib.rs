@@ -33,7 +33,7 @@ pub struct ServeArgs {
     /// Where uploads, progress and results are kept [default: <cache>/dopplerprint/jobs].
     #[arg(long)]
     pub jobs: Option<PathBuf>,
-    /// Largest accepted upload, MB.
+    /// Largest accepted upload, MB; for "Find a plane", its recordings together. Flight logs are never over 50.
     #[arg(long, default_value_t = 1024)]
     pub max_upload_mb: u64,
 }
@@ -75,6 +75,8 @@ pub fn start(args: &ServeArgs, backend: Box<dyn LocateBackend>) -> Result<Handle
     let jobs_dir = args.jobs.clone().unwrap_or_else(|| default_cache_dir().join("jobs"));
     let store = Arc::new(jobs::Store::open(&jobs_dir)?);
     let only = only::Only::claim(&jobs_dir)?;
+    store.drop_looks();
+    tidy(&store);
     let queue = Arc::new(jobs::Queue::default());
     for id in store.recover() {
         queue.push(id);
@@ -87,16 +89,34 @@ pub fn start(args: &ServeArgs, backend: Box<dyn LocateBackend>) -> Result<Handle
 
     let loopback = addr.ip().is_loopback();
     let hosts = (!addr.ip().is_unspecified()).then(|| {
-        let p = addr.port();
-        let mut hs = vec![format!("{}:{p}", host_literal(&addr))];
+        let own = host_literal(&addr);
+        let mut names = vec![own.as_str()];
         if loopback {
-            hs.extend([format!("localhost:{p}"), format!("127.0.0.1:{p}"), format!("[::1]:{p}")]);
+            names.extend(["localhost", "127.0.0.1", "[::1]"]);
         }
-        hs
+        host_headers(&names, addr.port())
     });
     let ctx = Arc::new(http::Ctx { store, queue, backend, max_upload: args.max_upload_mb.saturating_mul(1024 * 1024), hosts, looks: Default::default(), phone: loopback.then(Default::default), key: None });
     let accept = http::accept(server.clone(), ctx)?;
     Ok(Handle { addr, server, accept, _only: only })
+}
+
+/// Deletes flight logs that no recording uses once they are old enough, now and every hour for as long as the app runs.
+fn tidy(store: &Arc<jobs::Store>) {
+    let store = Arc::downgrade(store);
+    let _ = std::thread::Builder::new().name("dp-serve-tidy".into()).spawn(move || {
+        while let Some(s) = store.upgrade() {
+            s.drop_unused_logs(http::LOG_KEPT_S);
+            drop(s);
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+        }
+    });
+}
+
+/// `Host` headers of a page opened at one of `names`. A browser leaves the port out when it is the usual one.
+fn host_headers(names: &[&str], port: u16) -> Vec<String> {
+    let bare = names.iter().filter(|_| port == 80).map(|n| n.to_string());
+    names.iter().map(|n| format!("{n}:{port}")).chain(bare).collect()
 }
 
 /// Prints a line. `println!` would end the app when that goes to a file and the disk is full.
@@ -135,7 +155,7 @@ pub fn run(args: ServeArgs, backend: Box<dyn LocateBackend>) -> Result<()> {
 fn bind(host: &str, port: u16) -> Result<(tiny_http::Server, SocketAddr)> {
     let tries = if port == 0 { 1 } else { 11 };
     let mut last = None;
-    for p in (0..tries).map(|i| port.saturating_add(i)) {
+    for p in (0..tries).filter_map(|i| port.checked_add(i)) {
         match tiny_http::Server::http((host, p)) {
             Ok(s) => {
                 let addr = s.server_addr().to_ip().context("server has no IP address")?;
@@ -167,5 +187,14 @@ fn open_browser(url: &str) {
     };
     if cmd.arg(url).spawn().is_err() {
         say(&format!("Couldn't open a browser; visit {url} yourself."));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_usual_port_is_left_out_by_browsers() {
+        assert_eq!(super::host_headers(&["127.0.0.1", "localhost"], 80), ["127.0.0.1:80", "localhost:80", "127.0.0.1", "localhost"]);
+        assert_eq!(super::host_headers(&["[::1]"], 8737), ["[::1]:8737"]);
     }
 }

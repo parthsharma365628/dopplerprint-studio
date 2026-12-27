@@ -201,6 +201,73 @@ fn flight_logs_are_kept_only_when_they_can_be_read() {
     assert_eq!((kept, job_dirs(tmp.path())), (0, 1), "only the empty folder for logs");
     let form = |near: Value, id: &str| json!({ "start": START, "near": near, "logs": [{ "id": id, "name": "a.gpx" }] });
     assert_eq!(upload(&h, "x.wav", form(Value::Null, "0123456789ab-cdef01"), WAV).status, 400, "no place");
+    // BUG-20261228-33: a log that isn't there was left out without a word.
+    for id in ["0123456789ab-cdef01", "x", ""] {
+        let r = upload(&h, "x.wav", form(json!("Livermore"), id), WAV);
+        assert!(r.status == 400 && r.json()["error"].as_str().unwrap().contains("a.gpx"), "{id}");
+    }
+    let id = upload(&h, "x.wav", json!({}), WAV).json()["id"].as_str().unwrap().to_string();
+    let json = [("Content-Type", "application/json")];
+    for path in [format!("/api/jobs/{id}/rerun"), "/api/estimate".into()] {
+        assert_eq!(request(&h, "POST", &path, &json, form(json!("Livermore"), "0123456789ab-cdef01").to_string().as_bytes()).status, 400, "{path}");
+    }
+    // BUG-20261228-37: what a recording alone used goes with it, and what a crash left goes at the next start.
+    let log = "0123456789ab-cdef01";
+    std::fs::create_dir_all(tmp.path().join("logs").join(log)).unwrap();
+    std::fs::write(tmp.path().join("logs").join(log).join("a.gpx"), "x").unwrap();
+    // BUG-20261228-32: not more than any upload.
+    assert_eq!(send(&[("X-Filename", "a.gpx")], &vec![b'x'; (1 << 20) + 1]).status, 413);
+    assert_eq!(send(&[("X-Filename", "a.gpx")], b"x").status, 422);
+    assert!(!tmp.path().join("logs").join(log).exists(), "long out of date");
+    h.stop();
+    std::fs::create_dir_all(tmp.path().join("looks/0123456789ab-cdef01")).unwrap();
+    std::fs::create_dir_all(tmp.path().join("logs").join(log)).unwrap();
+    let h = serve(tmp.path());
+    assert!(!tmp.path().join("looks").exists());
+    let t0 = Instant::now();
+    while tmp.path().join("logs").join(log).exists() {
+        assert!(t0.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    h.stop();
+}
+
+/// BUG-20261228-34: a place cut off at 200 letters could be another one.
+#[test]
+fn details_that_are_too_long_or_cannot_be_searched_are_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let long = "x".repeat(201);
+    for form in [json!({ "near": long }), json!({ "claim": long }), json!({ "start": "2".repeat(65) }), json!({ "near": "Livermore", "radius_km": 100 })] {
+        assert_eq!(upload(&h, "a.wav", form.clone(), WAV).status, 400, "{form}");
+    }
+    let r = upload(&h, "a.wav", json!({ "near": "x".repeat(200), "radius_km": 50 }), WAV);
+    assert_eq!(r.status, 202);
+    let again = format!("/api/jobs/{}/rerun", r.json()["id"].as_str().unwrap());
+    assert_eq!(request(&h, "POST", &again, &[("Content-Type", "Application/JSON; charset=utf-8")], b"{}").status, 202);
+    assert_eq!(request(&h, "POST", &again, &[("Content-Type", "application/jsonp")], b"{}").status, 415);
+    let big = json!({ "passes": "x".repeat(300 << 10) }).to_string();
+    assert_eq!(request(&h, "POST", &again, &json_type(), big.as_bytes()).status, 413);
+    h.stop();
+}
+
+fn json_type() -> [(&'static str, &'static str); 1] {
+    [("Content-Type", "application/json")]
+}
+
+/// BUG-20261228-36: each scanned before the other was saved.
+#[test]
+fn searches_started_together_get_numbers_of_their_own() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = serve(tmp.path());
+    let id = upload(&h, "a.wav", json!({}), WAV).json()["id"].as_str().unwrap().to_string();
+    let path = format!("/api/jobs/{id}/rerun");
+    let mut got: Vec<u64> = std::thread::scope(|s| {
+        let all: Vec<_> = (0..8).map(|_| s.spawn(|| request(&h, "POST", &path, &json_type(), b"{}").json()["attempt"].as_u64().unwrap())).collect();
+        all.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    got.sort_unstable();
+    assert_eq!(got, (2..=9).collect::<Vec<_>>());
     h.stop();
 }
 
@@ -495,6 +562,7 @@ fn recordings_of_one_plane_arrive_apart_and_are_not_kept() {
     assert_eq!(ask(&form("clap", &[WAV.len(), other.len() + 1]), &both).status, 400);
     assert_eq!(ask(&form("clap", &[WAV.len() + 50, other.len() - 50]), &both).status, 415, "cut in the wrong place, the second is no sound");
     assert_eq!(ask(&form("clap", &[WAV.len(), 2 << 20]), &both).status, 413);
+    assert_eq!(ask(&form("clap", &[700 << 10, 700 << 10]), &both).status, 413, "too much together");
     assert_eq!(request(&h, "POST", "/api/plane", &[], &both).status, 400, "a page elsewhere could send that");
     assert_eq!(std::fs::read_dir(tmp.path().join("looks")).unwrap().count(), 0);
     h.stop();
@@ -507,6 +575,8 @@ fn a_phone_gets_in_over_https_with_the_code_only_while_it_is_on() {
     let turn = |on: bool| request(&h, "POST", "/api/phone", &[("Content-Type", "application/json")], json!({ "on": on, "ip": "127.0.0.1" }).to_string().as_bytes());
     assert_eq!(request(&h, "GET", "/api/info", &[], b"").json()["phone"]["on"], false);
     assert_eq!(request(&h, "POST", "/api/phone", &[("Content-Type", "text/plain")], b"{\"on\":true}").status, 415, "another site can't turn it on");
+    // BUG-20261228-30: what isn't understood changes nothing.
+    let odd = |body: &[u8]| request(&h, "POST", "/api/phone", &json_type(), body).status;
     let step = || request(&h, "GET", "/api/phone", &[], b"").json()["step"].clone();
     assert!(step().is_null());
     let r = turn(true).json();
@@ -516,6 +586,9 @@ fn a_phone_gets_in_over_https_with_the_code_only_while_it_is_on() {
     assert!(base.starts_with("https://127.0.0.1:") && key.len() == 32, "{url}");
     let rows: Vec<&str> = r["code"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
     assert!(rows.len() >= 21 && rows.iter().all(|x| x.len() == rows.len()) && rows[0].starts_with("11111110"));
+    for body in [&b"{}"[..], b"{", b"{\"on\":\"yes\"}", b"{\"on\":true,\"ip\":123}"] {
+        assert_eq!(odd(body), 400);
+    }
     assert_eq!(turn(true).json()["url"], url.as_str(), "a phone keeps its access");
 
     // A phone that stops at the certificate's warning never sends a request.
