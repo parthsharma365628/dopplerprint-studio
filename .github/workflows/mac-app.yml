@@ -118,6 +118,7 @@ jobs:
           gh release upload mac-app DopplerPin-Mac.zip --clobber
           gh release edit mac-app --title "DopplerPin for Mac" --notes "For Apple silicon and Intel, macOS 13 or newer. Unzip, then open DopplerPin. The first time, macOS stops it because it has no Apple certificate: [how to open it](https://github.com/$GH_REPO#on-a-mac). Built from $SHA."
           # The download under the old name would stay there and go stale.
-          if gh release view mac-app --json assets --jq '.assets[].name' | grep -qx Dopplerprint-Mac.zip; then
+          assets=$(gh release view mac-app --json assets --jq '.assets[].name')
+          if grep -qx Dopplerprint-Mac.zip <<< "$assets"; then
             gh release delete-asset mac-app Dopplerprint-Mac.zip --yes
           fi
