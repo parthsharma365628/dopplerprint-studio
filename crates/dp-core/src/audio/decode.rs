@@ -30,6 +30,8 @@ pub struct AudioInfo {
     /// Damage kept the file from being read to its end.
     #[serde(default)]
     pub cut_short: bool,
+    /// Its times jump by more than silence was put in for.
+    pub jumped: bool,
 }
 
 impl AudioInfo {
@@ -242,6 +244,7 @@ fn info_of(params: &CodecParameters) -> anyhow::Result<AudioInfo> {
         codec,
         skipped_packets: 0,
         cut_short: false,
+        jumped: false,
         trimmed_samples: 0,
     })
 }
@@ -350,6 +353,7 @@ fn decode_mixed(path: &Path, f_max: Option<f64>, mix: &mut Mix) -> anyhow::Resul
         }
     }
     damage.judge()?;
+    info.jumped = gaps.jumped;
     // Some readers take damage for the end of the file.
     let told = params.n_frames.zip(unit).map_or(0.0, |(n, u)| n as f64 * u);
     info.cut_short |= (n_read as f64) < 0.95 * told;
@@ -383,13 +387,17 @@ struct Gaps {
     waiting: Vec<u64>,
     /// Time and length of the last packet in the container's units, and its samples.
     last: Option<(u64, u64, usize)>,
+    /// The one before, in case that one gives no sound.
+    before: Option<(u64, u64, usize)>,
+    /// The times jump further than silence is put in for.
+    jumped: bool,
     /// Shortest time from one packet to the next.
     step: u64,
 }
 
 impl Default for Gaps {
     fn default() -> Self {
-        Gaps { known: None, waiting: Vec::new(), last: None, step: u64::MAX }
+        Gaps { known: None, waiting: Vec::new(), last: None, before: None, jumped: false, step: u64::MAX }
     }
 }
 
@@ -406,6 +414,7 @@ impl Gaps {
     /// Samples of silence for a hole before the packet at `ts`: what the reader passed over as damaged, or a recorder left out.
     /// `unit` is the length of the container's unit in samples, `dur` what the container says of the packet's own length.
     fn missing(&mut self, ts: u64, dur: u64, unit: f64) -> usize {
+        self.before = self.last.filter(|l| l.2 > 0);
         let Some((at, lasted, n)) = self.last.replace((ts, dur, 0)) else { return 0 };
         let step = ts.saturating_sub(at);
         self.step = self.step.min(step.max(1));
@@ -413,7 +422,11 @@ impl Gaps {
         let hole = step as f64 * unit - n as f64;
         // When its length and its sound agree the rate is right, and a hole is one even before any packet has followed closely.
         let sure = n > 0 && (0.75..1.34).contains(&(lasted as f64 * unit / n as f64));
-        let real = n > 0 && (sure || step as f64 > 1.5 * self.step as f64) && hole > 0.5 * n as f64 && hole <= Self::LONGEST * n as f64;
+        let real = n > 0 && (sure || step as f64 > 1.5 * self.step as f64) && hole > 0.5 * n as f64;
+        if real && hole > Self::LONGEST * n as f64 {
+            self.jumped = true;
+            return 0;
+        }
         if real { hole as usize } else { 0 }
     }
 
@@ -421,6 +434,10 @@ impl Gaps {
     fn gave(&mut self, n: usize) {
         if let Some(l) = &mut self.last {
             l.2 = n;
+        }
+        // Its time then counts as part of the hole before the next.
+        if n == 0 && self.before.is_some() {
+            self.last = self.before;
         }
     }
 
@@ -517,6 +534,14 @@ mod tests {
             assert_eq!(g.missing(20 * i, 20, 96.0), 0);
             g.gave(960);
         }
+        assert!(!g.jumped);
+        // BUG-20261228-60: a packet without sound, and a jump too long to fill.
+        let mut g = Gaps::default();
+        for (ts, n, hole) in [(0, 960, 0), (20, 960, 0), (40, 0, 0), (60, 960, 960), (80, 960, 0)] {
+            assert_eq!(g.missing(ts, 20, 48.0), hole, "{ts}");
+            g.gave(n);
+        }
+        assert_eq!((g.missing(3_600_000, 20, 48.0), g.jumped), (0, true));
         // BUG-20261228-52: holes from the first packet on, which no shorter step shows.
         let mut g = Gaps::default();
         for (ts, hole) in [(0, 0), (100, 80 * 48), (200, 80 * 48), (220, 0)] {

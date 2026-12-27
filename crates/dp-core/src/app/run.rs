@@ -125,6 +125,9 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     if info.cut_short {
         ui.info(&format!("this file seems damaged: only its first {} could be read, and the rest is left out", super::when::fmt_duration(audio.duration_s())));
     }
+    if info.jumped {
+        ui.info("the times in this file jump by many minutes. What comes after the jump is taken to follow at once, so passes there may not match: cut the file at the jump and search the parts one by one");
+    }
     rep.duration_s = audio.duration_s();
     let prior = start_prior(&given, req.start_tolerance.as_deref(), rep.duration_s)?;
     rep.start = Some(prior.clone());
