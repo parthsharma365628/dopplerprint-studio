@@ -209,9 +209,9 @@ pub fn terrain(req: &LocateRequest, cache: &Cache, a: &Area, ui: &dyn Ui) -> Res
     }
     let why = if offline { "aren't in the cache, and nothing may be downloaded".into() } else { format!("could not be downloaded ({err:#})") };
     Err(NeedsInput(format!(
-        "the ground heights around {} {why}. Without them the spot can be far off, so nothing was searched. {}, or use --flat-ground to search as if the ground were at sea level.",
+        "the ground heights around {} {why}. Without them the spot can be far off, so nothing was searched. {}. The dopplerprint command can also search as if the ground were at sea level, with --flat-ground.",
         a.label,
-        if offline { "Search once with a connection" } else { "Check the connection and try again" }
+        if offline { "Allow downloads and search again with a connection" } else { "Check the connection and try again" }
     ))
     .into())
 }
