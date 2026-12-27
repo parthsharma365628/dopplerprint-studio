@@ -265,6 +265,11 @@ mod tests {
         assert!(said.contains("Try:         a start time known to within 10 seconds"), "{said}");
         r.start = Some(crate::app::when::StartPrior { lo: -10.0, hi: 10.0, nominal: 0.0, source: String::new() });
         assert!(render(&r).contains("Try:         a recording with a second plane in it, or another recording"), "{}", render(&r));
+        // BUG-20261228-49: nor what a search of several together already did.
+        let (audio, start) = ("b.wav".into(), r.start.clone().unwrap());
+        r.recordings = vec![crate::app::together::Part { audio, role: crate::app::together::Role::Backs, why: None, noisy: false, duration_s: 1.0, passes: 1, start, gain: 0.0, decoy: None, aircraft: Vec::new(), clock: None }];
+        assert!(render(&r).contains("a further recording from the same spot, with other planes") && !render(&r).contains("searched together with this one"), "{}", render(&r));
+        r.recordings.clear();
         // With another doubt as well there is no area to trust either.
         r.doubt(Code::ChanceMatch, "chance");
         assert!(r.narrowed().is_none() && !render(&r).contains("Best guess"));

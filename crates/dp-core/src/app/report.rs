@@ -223,7 +223,10 @@ impl Report {
         if self.aircraft.iter().map(|a| &a.icao24).collect::<std::collections::HashSet<_>>().len() < 2 {
             out.push("a recording with a second plane in it");
         }
-        out.push("another recording from the same spot, searched together with this one (--also)");
+        out.push(match self.recordings.len() {
+            0 => "another recording from the same spot, searched together with this one (--also)",
+            _ => "a further recording from the same spot, with other planes than these have, added to them (--also)",
+        });
         out
     }
 
