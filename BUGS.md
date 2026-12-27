@@ -4332,3 +4332,325 @@ one steady tone, noise, 4 kHz and 192 kHz sampling, 60 dB too loud, 70 dB too qu
   gives the count for ±2 min alone, 19 of 20. The research note says that one of several recordings backing the spot, and uncalibrated regions, weren't measured. docs/USAGE.md says that `posterior.answer` is the guess
   when `status` isn't `found`. The 23 are the results that passed the chance check, right start time only.
 - A chance check that fails to load its flights now also stops a search that ends in an area, as it always did for a found one. Kept: without the check the area can't be trusted.
+
+### BUG-20261228-03 (P2) — Compare treats unconfirmed candidate as another program's answer
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-serve/src/web/compare.js:197-211
+- Trigger: import inconclusive GeoJSON candidate reliable:false, or nested status inconclusive with location
+- Wrong result: read() ignores reliability/status, draws candidate as other answer, judge() reports agreement/disagreement; violates only-found rule
+
+### BUG-20261228-04 (P2) — Docs tell users to install upstream PyPI package
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: docs/USAGE.md:4, docs/ARCHITECTURE.md:12, docs/GEO.md:100; Cargo.toml:11-12, pyproject.toml:29-31
+- Trigger: follow pip install dopplerprint
+- Wrong result: installs upstream different program (CONTRIBUTING.md:42, release.yml:3: fork not on PyPI); metadata links also upstream
+
+### BUG-20261228-05 (P2) — Windows launcher silently reuses any server on port 8737
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: tools/windows/Start DopplerPin.bat:7-12
+- Trigger: another copy/service answers GET /api/info on 8737 with different data/downloads setting
+- Wrong result: opens that server, recordings go to other copy, download choice ignored; bypasses per-folder claim/next-port in dp-serve only.rs/lib.rs
+
+### BUG-20261228-06 (P2) — bench_chance stale-result reuse keyed only by case/setup/arm
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: tools/bench_chance.py:205,213-225
+- Trigger: rerun same OUT_DIR after changing binary/engine/cache/seed/params/clip
+- Wrong result: old audio/results reported as new measurement
+
+### BUG-20261228-07 (P2) — Renamed video bypasses picture/metadata stripping
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-serve/src/web/video.js:8,126-127, form.js:156
+- Trigger: MP4/MOV/WebM with picture+GPS renamed .m4a/.mp3/.opus or audio/* MIME
+- Wrong result: isVideo extension/MIME-based excludes audio/*, soundOnly returns whole file, uploaded/stored whole without warning; also Several/Find-a-plane
+
+### BUG-20261228-08 (P2) — serve --allow-download false still geocodes place names online
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-cli/src/cmd/serve.rs:13, serve_backend.rs:24-46,110-112,133-136
+- Trigger: downloads off, enter uncached place name (estimate alone enough)
+- Wrong result: place query sent to external geocoder despite never-download; request() never sets offline:!allow_download
+
+### BUG-20261228-09 (P2) — Hypothesis enumeration can exclude cheaper combinations
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-core/src/search/hypothesis.rs:255-263,324-350
+- Trigger: busy cell >=3 events, first event cheapest option has >=512 compatible combos
+- Wrong result: depth-first budget fills, later options never enumerated though documented max_hypotheses cheapest
+
+### BUG-20261228-10 (P2) — Explicit --dem accepted without coverage check
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-core/src/app/inputs.rs:172-174; pipeline.rs:231
+- Trigger: DEM covers part/none of search area
+- Wrong result: uncovered cells silently sea-level flat height, report says supplied DEM; bypasses BUG-20261227-11 policy
+
+### BUG-20261228-11 (P2) — Missing DEM tiles permanently cached as nodata/sea-level
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-core/src/dem/resolve.rs:50-67, fetch.rs:80-132, raster.rs:69-76
+- Trigger: land tile absent/403/404 both sources or stale .missing
+- Wrong result: classified Ocean, nodata raster written/reported as 30m model, find_cached reuses without valid-fraction/source check
+
+### BUG-20261228-12 (P2) — Ingest date from first readable trace can replace good day
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-core/src/adsb/ingest.rs:71,96-99,184-197,218-223; fetch.rs:256-266
+- Trigger: first trace timestamp other UTC day incl non-aircraft
+- Wrong result: sets day0, intended-day traces dropped as other_day, near-empty store replaces existing for stray date before mismatch noticed
+
+### BUG-20261228-13 (P2) — Newly fetched area traces trusted without whole_trace validation
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-core/src/app/flights.rs:684,694-721; adsb/partial.rs:295-329
+- Trigger: archive entry corrupt/wrong aircraft/date fails whole_trace
+- Wrong result: counted found, saved unchecked, coverage spans written, aircraft silently missing, later searches trust span
+
+### BUG-20261228-14 (P2) — Chance check asymmetric when match uses user's flight log
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-core/src/app/run.rs:185-188,431-437; adsb/flightlog.rs:316-339
+- Trigger: --flight-log aircraft is best match
+- Wrong result: decoys merge unshifted log only if overlaps shifted window, normally cannot replicate; p_chance biased low
+
+### BUG-20261228-15 (P3) — Oversize recording leaves previous recording armed
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: web/form.js:172,283-294
+- Trigger: valid/reuse then choose file over maxUpload
+- Wrong result: error shown but previous file/reuse/state remain; Locate submits previous
+
+### BUG-20261228-16 (P3) — Stale show() completion overwrites current timeline/player
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: web/app.js:117-155,322-335
+- Trigger: switch possible tabs/navigate/preview while spectrogram decoding, earlier finishes last
+- Wrong result: no token check, same-job guard passes, old events/tone/player/chart overwrite newer
+
+### BUG-20261228-17 (P3) — Choosing another file during Locate upload silently discarded
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: web/app.js:352-362, form.js:281
+- Trigger: choose/drop different recording during upload
+- Wrong result: completion unconditionally clears form.file, navigates to first job, new file lost
+
+### BUG-20261228-18 (P3) — Scope estimate error leaves stale disk-allowance, sends max_gb:null
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: web/scope.js:147,186-211
+- Trigger: over-limit estimate, change search, next estimate errors, checkbox ticked, submit
+- Wrong result: disk row not hidden/reset, max_gb:null or blocked by stale question
+
+### BUG-20261228-19 (P3) — First-match progress pin never moves
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: web/app.js:376-377,406-407
+- Trigger: later poll first-match spot changes
+- Wrong result: text newest coords, pinned guess pin stale, text/map disagree
+
+### BUG-20261228-20 (P3) — Curve section calls non-answer the answer
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: web/result.js:222-223
+- Trigger: inconclusive/narrowed with curves, no tuned passes
+- Wrong result: text 'The answer rests on pitch curves' despite no answer
+
+### BUG-20261228-21 (P3) — Trace Search again duplicate jobs on double-click
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: web/trace.js:200, app.js:486-489
+- Trigger: double-click before navigation
+- Wrong result: button not disabled/no in-flight guard, two rerun jobs
+
+### BUG-20261228-22 (P3) — Several-recordings extracts every video before limits
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: web/several.js:111-117
+- Trigger: folder >100 videos/duplicates/oversize
+- Wrong result: soundOnly awaited for all before duplicate/size/100-row checks, long extraction of discarded files
+
+### BUG-20261228-23 (P3) — Plane coming can show previous place planes
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: web/coming.js:119-137
+- Trigger: change rough place while request in flight
+- Wrong result: response accepted without rechecking place(), old area list until next ask
+
+### BUG-20261228-24 (P3) — Flight-log limit exceeded by overlapping selections
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: web/form.js:139-145
+- Trigger: select more logs before first sendLog finishes
+- Wrong result: both loops check length>=5 before pushes, >5 attached/sent
+
+### BUG-20261228-25 (P3) — Measurement/gate scripts report failure but exit 0
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: tools/gate.sh:33-36, gate_events.py:11-12, measure.sh:8, gpu_parity.sh:31-32,64,69, run_dopplergeist_baselines.sh:17, bench_vs_dg/variants.sh:15
+- Trigger: gate no event near truth; build compile fail; parity FAIL; baseline fail
+- Wrong result: stages/scripts exit successfully despite failure/no tests
+
+### BUG-20261228-26 (P3) — Corpus helpers accept stale/unverified files
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: tools/corpus/common.py:48-72,96-115
+- Trigger: truncated download no checksum; archive replaced same name; same-size corrected source
+- Wrong result: kept forever / old extraction / copy skipped by size only
+
+### BUG-20261228-27 (P3) — bench_vs_dg scoring silently omits missing cases
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: tools/bench_vs_dg/score.py:181-183
+- Trigger: score partial/interrupted run
+- Wrong result: absent case dirs skipped no warning, aggregates present smaller n as complete
+
+### BUG-20261228-28 (P3) — hum_scout hard-coded scratch path, never retries error rows
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: tools/hum_scout.py:21,106-108,177-178
+- Trigger: run other machine; rerun screen after fixing error cause
+- Wrong result: data to unrelated /tmp path; error rows counted done
+
+### BUG-20261228-29 (P3) — Rolling Mac/Windows release tags don't move with zip
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: .github/workflows/mac-app.yml:116-119, windows-app.yml:72-75
+- Trigger: later release run uploads new zip
+- Wrong result: tag/source stays first commit while zip/notes say later SHA, provenance broken
+
+### BUG-20261228-30 (P3) — Malformed phone request silently turns phone access off
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-serve/src/http.rs:411-428
+- Trigger: POST /api/phone invalid JSON/{}/on:yes while on; ip:123
+- Wrong result: invalid on -> switch.off success not 400; non-string ip ignored, turns on likeliest address
+
+### BUG-20261228-31 (P3) — Phone switch-off doesn't revoke in-flight non-mutating requests
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: http.rs:249-405,496-510
+- Trigger: phone starts look/plane/estimate/overhead/trace/fit/log read, owner turns off
+- Wrong result: no post-entry closed() recheck on several paths, result delivered/log kept; residual of -19/-79
+
+### BUG-20261228-32 (P3) — --max-upload-mb is not largest accepted upload
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-serve/src/lib.rs:36-38, http.rs:291-340,378-383,581
+- Trigger: --max-upload-mb 1, upload 49MB flight log or three 1MB plane recordings
+- Wrong result: logs always 50MB kept; plane limit per recording 3x total
+
+### BUG-20261228-33 (P3) — Invalid flight-log references silently omitted
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: http.rs:619-625, jobs/worker.rs:40, store.rs:170-173
+- Trigger: logs id x / empty name / non-canonical name
+- Wrong result: filter_map drops entry, search proceeds without log/error; known() validates also not logs
+
+### BUG-20261228-34 (P3) — Form validation truncates place/claim, accepts unsearchable radius
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: http.rs:484-493,584-602
+- Trigger: near/claim >200 chars, start >64, radius_km 100
+- Wrong result: silent truncation may search different place; radius to 500 passes, backend max 50, job queued then fails; json_body truncates 256KiB, rejects Application/JSON case
+
+### BUG-20261228-35 (P3) — Deleting running recording falsely says deleted
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: web/app.js:259-262, library.js:25, http.rs:541-554
+- Trigger: delete while running/starts before click
+- Wrong result: API 202 stopping keeps recording, UI ignores body toasts Recording deleted
+
+### BUG-20261228-36 (P3) — Concurrent reruns duplicate attempt numbers
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: http.rs:455-460
+- Trigger: two simultaneous reruns same source
+- Wrong result: both scan before enqueue, same attempt; scan loads every job.json
+
+### BUG-20261228-37 (P3) — Unused flight logs/crashed look uploads retained indefinitely
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: http.rs:390,552,582, store.rs:158-193
+- Trigger: upload log never use/delete only job; crash during look/plane
+- Wrong result: logs >=24h and until unrelated trigger, restart no clean; looks audio >1h until next look/plane; privacy
+
+### BUG-20261228-38 (P3) — Metadata stripping copies some leaf boxes verbatim
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: web/video.js:129-152, web/webm.js:5-70
+- Trigger: crafted MP4 ftyp extra bytes; WebM notes in DocType/Language/SeekHead/Cues/Audio/CodecPrivate/DateUTC
+- Wrong result: ftyp sliced whole no cap; keep-listed leaves not walked, original returned if nothing removed
+
+### BUG-20261228-39 (P3) — Default-port Host header rejected
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-serve/src/lib.rs:88-97, http.rs:144-147
+- Trigger: serve --port 80 browse 127.0.0.1
+- Wrong result: browser omits :80, allow-list only host:80, all 421; ports near 65535 retry saturated
+
+### BUG-20261228-40 (P3) — CLI numeric arguments insufficiently validated
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-cli/src/cmd/locate.rs:69,83-122, flights.rs:45, serve.rs:20, discover.rs:20-35
+- Trigger: --max-cache-gb nan/inf/-1, --mains 10/-50/nan, --max-events 0, discover wins/f-max invalid
+- Wrong result: NaN cache 0, inf unlimited, mains notch/no-op, zero events misleading no-events not usage error
+
+### BUG-20261228-41 (P3) — CLI panics on broken pipe
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-cli/src/cmd/locate.rs:129-138, flights.rs:104-109
+- Trigger: locate --json | head -c 10
+- Wrong result: println panics EPIPE instead of quiet pipe exit
+
+### BUG-20261228-42 (P3) — Python bindings truncate/accept panic-inducing params
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-py/src/audio.rs:43-116, app.rs:14-20
+- Trigger: fit_cv mismatched lengths; log_spectrogram sr/hop 0 etc; locate_json misspelled field
+- Wrong result: zip silently shorter; overflow/panic not ValueError; unknown field ignored, near typo -> nationwide/default
+
+### BUG-20261228-43 (P3) — Damaged audio packets shift later audio; reset/panic truncates
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-core/src/audio/decode.rs:287-324,410-424
+- Trigger: format error / ResetRequired / panic after good audio
+- Wrong result: format error read past no silence inserted, later audio earlier; reset/panic remainder silently discarded
+
+### BUG-20261228-44 (P3) — Clock better-start/interval can misstate fitting range
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-core/src/app/clock.rs:53-65,98-115
+- Trigger: fitting candidates far outside tolerance/both sides; answer at range edge
+- Wrong result: 'just outside' for far start; uncertain half-range centred on answer not midpoint, interval misstated
+
+### BUG-20261228-45 (P3) — Whitening compresses silent gaps, falsifies adjacency
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-core/src/audio/whiten.rs:55-94
+- Trigger: long silence between segments
+- Wrong result: sounding frames concatenated, median window in frame count not elapsed, minutes-apart frames adjacent
+
+### BUG-20261228-46 (P3) — Unknown trace type prevents registry engine classification
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-core/src/adsb/typedb.rs:94-110
+- Trigger: trace type absent from table, registry known type
+- Wrong result: any non-empty trace type suppresses registry lookup, Unknown/non_aircraft wrong
+
+### BUG-20261228-47 (P3) — Missing-velocity fill doesn't wrap longitude
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-core/src/adsb/clean.rs:202-226
+- Trigger: neighbours cross antimeridian
+- Wrong result: raw lon diff ~360deg, absurd velocity affects interpolation/CPA/emission
+
+### BUG-20261228-48 (P3) — Many-days estimate overwrites same-date needs
+- Status: IN PROGRESS
+- Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
+- Where: crates/dp-core/src/app/many.rs:72-85
+- Trigger: adjacent blocks need different parts same UTC date
+- Wrong result: BTreeMap extend keeps last Need, download/disk underestimated
