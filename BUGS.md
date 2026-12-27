@@ -4159,6 +4159,7 @@ real recordings; measurements Claude-reported.
 - Trigger: one straight pass with a loose start time
 - Wrong result: 16 of 55 right-time searches at ±2 min were over 1 km off and shown as found, against 8 right.
 - 2026-12-27 21:58 IST (Claude): "can't tell" (`far_spots`) when under 40 % of the probability lies within 1 km of the answer. Right / wrong / can't tell on 40 phone clips and 15 NASA sites: ±10 s 34/8/13 before, 33/6/16 now; ±2 min 8/16/31 before, 2/2/51 now; wrong time 0/7/103 before, 0/4/106 now. The 40 % was chosen on the phone clips. Six wrong answers at ±10 s are left; this rule can't catch them ([measurements](docs/research/far_spots_2026-12-27.md)). The result now also estimates the clock error with a give or take, and warns above 30 s. Proof: `far_apart_spots_that_fit_as_well_are_no_answer`, `the_clock_error_is_estimated_and_a_large_one_warned_of`, web check FEAT-20261226-01.
+- 2026-12-27 23:39 IST (Claude): the owner asked for the best of both, so the rule now runs after the chance check and such a result shows its area with an unconfirmed guess in it, never as found (commit `8f9c146`). Same counts as above. With a right start time the outlined region held the true spot in 21 of 23 such results and the guess was within 1 km in 7; with a wrong one 0 of 3. Proof: `a_match_without_one_spot_gives_its_area_and_a_guess`, web check FEAT-20261227-01.
 
 ## Hourly watch update 2026-12-27 09:33 IST (Muse, main `aff6166`, open PR #74 `0ca7236`)
 
