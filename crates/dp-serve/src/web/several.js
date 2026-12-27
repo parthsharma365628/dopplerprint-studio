@@ -8,7 +8,7 @@ import { placed } from "./place.js";
 import { covered } from "./map.js";
 import { statusOf, spotOf } from "./library.js";
 import { STATUS, coordText, metresText, sentence } from "./explain.js";
-import { soundOnly } from "./video.js";
+import { soundOnly, isVideo } from "./video.js";
 import { soundFiles, MOST as READ } from "./files.js";
 
 /** Most rows in the table. */
@@ -110,12 +110,15 @@ export class Several {
   }
   async take(files, cut) {
     const { sounds: all, others } = soundFiles(files), silent = [], stuck = [], big = [], fit = [], room = Math.max(0, MOST - this.rows.length);
-    let twice = 0, over = 0;
+    let twice = 0, over = 0, unread = 0;
     const known = async (f, list) => { for (const x of list) if (x && await same(f, x)) return true; return false; };
     // Taking the sound out of a video takes a while, so only for those that are used.
     for (const f of all) {
       if (await known(f, [...this.rows.map((r) => r.origin), ...fit.map(([, f]) => f)])) { twice++; continue; }
       if (fit.length >= room) { over++; continue; }
+      if (!isVideo(f) && f.size > this.engine.max_upload_bytes) { big.push(f); continue; }
+      // Those without sound or too big take no place in the table, so they need an end of their own.
+      if (silent.length + stuck.length + big.length >= MOST) { unread++; continue; }
       let s; try { s = await soundOnly(f); } catch (e) { console.warn("video:", e.message); (e.silent ? silent : stuck).push(f.name); continue; }
       if (await known(s, [...this.rows.map((r) => r.file || r.was), ...fit.map(([x]) => x)])) twice++;
       else if (s.size > this.engine.max_upload_bytes) big.push(s);
@@ -126,6 +129,7 @@ export class Several {
       silent.length && `Left out because they have no sound: ${silent.join(", ")}.`,
       stuck.length && `Left out because the sound couldn't be taken out of the video: ${stuck.join(", ")}. Under Locate you can choose to use one whole, with its picture.`,
       cut && `The folder holds more than ${READ.toLocaleString("en-US")} files and only the first of them were read. Add its other folders one by one.`,
+      unread > 0 && `${nth(unread, "file")} not looked at, as so many before had no usable sound.`,
       big.length && `Too big to send: ${big.map((f) => f.name).join(", ")}.`, over > 0 && `The table holds ${MOST} recordings, so ${over} didn't fit.`].filter(Boolean).join(" ");
     this.list(); this.check();
   }

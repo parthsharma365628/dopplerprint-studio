@@ -1852,7 +1852,12 @@ const CHECKS = {
     assert.ok((await soundOf(p, "a.mp3", mp3)).same); assert.ok((await soundOf(p, "short.mp3", Buffer.from("ID3"))).same);
     const el = (id, ...x) => { const body = Buffer.concat(x.map((y) => Buffer.from(y))); return Buffer.concat([Buffer.from(id), Buffer.from([0x40 | (body.length >> 8), body.length & 255]), body]); };
     const screen = Buffer.concat([el([0x1a, 0x45, 0xdf, 0xa3], el([0x42, 0x82], Buffer.from("webm"))), el([0x18, 0x53, 0x80, 0x67], el([0x16, 0x54, 0xae, 0x6b], el([0xae], [0xd7, 0x81, 1, 0x83, 0x81, 1])))]);
-    assert.ok((await soundOf(p, "screen.ogg", screen)).no, "a screen recording called a sound"); await p.close();
+    assert.ok((await soundOf(p, "screen.ogg", screen)).no, "a screen recording called a sound");
+    // BUG-20261228-51: other kinds of video, a picture in a second index, and sound before the tracks.
+    const ts = Buffer.alloc(600); for (let i = 0; i < 600; i += 188) ts[i] = 0x47;
+    for (const [what, x] of [["avi", Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("AVI "), Buffer.alloc(40)])], ["flv", Buffer.concat([Buffer.from("FLV\x01"), Buffer.alloc(40)])], ["ts", ts],
+      ["second", Buffer.concat([mp4Box("ftyp", "isom", Buffer.alloc(4)), mp4Box("moov"), mp4Box("moov", mp4Box("trak", mp4Box("mdia", mp4Box("hdlr", Buffer.alloc(8), "vide", Buffer.alloc(13)))))])],
+      ["late", Buffer.concat([el([0x1a, 0x45, 0xdf, 0xa3], el([0x42, 0x82], Buffer.from("webm"))), el([0x18, 0x53, 0x80, 0x67], el([0x1f, 0x43, 0xb6, 0x75], [0xe7, 0x81, 0]))])]]) assert.ok((await soundOf(p, "memo.mp3", x)).no, what); await p.close();
   },
 
   async "BUG-20261228-38: no place in a video can carry words along"(b, base) {
@@ -1869,6 +1874,11 @@ const CHECKS = {
     const el = (id, body) => Buffer.concat([Buffer.from(id), Buffer.from([0x80 | body.length]), Buffer.from(body)]);
     const track = (setup, extra) => { const t = Buffer.concat([Buffer.from([0xd7, 0x81, 1, 0x83, 0x81, 2]), el([0x86], "A_OPUS"), el([0x63, 0xa2], setup), extra]); return Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from([0x87]), el([0x42, 0x82], "webm"), Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), el([0x16, 0x54, 0xae, 0x6b], el([0xae], t)), Buffer.from([0x1f, 0x43, 0xb6, 0x75, 0x8a, 0xe7, 0x81, 0, 0xa3, 0x85, 0x81, 0, 0, 0x80, 1])]); };
     const got = await soundOf(p, "a.webm", track(Buffer.concat([webm.subarray(head, head + 19), Buffer.from("Bob, +40.7128")]), el([0x88], "his house number"))); assert.ok(!got.no, got.no); assert.doesNotMatch(got.bytes, /Bob|7128|house/); assert.match(got.bytes, /OpusHead/);
+    // BUG-20261228-50: a second name or set-up, and words behind the kind of file.
+    const good = webm.subarray(head, head + 19); assert.ok(!(await soundOf(p, "a.webm", track(good, Buffer.alloc(0)))).no);
+    for (const twice of [el([0x86], "A_OPUS"), el([0x63, 0xa2], "Bob, +40.7128")]) assert.match((await soundOf(p, "a.webm", track(good, twice))).no, /twice/);
+    assert.match((await soundOf(p, "a.webm", track(Buffer.from("Bob, +40.7128 is here"), Buffer.alloc(0)))).no, /set-up/);
+    const long = track(good, Buffer.alloc(0)); assert.match((await soundOf(p, "a.webm", Buffer.concat([long.subarray(0, 4), el([], el([0x42, 0x82], `webm${"\0".repeat(12)}Bob, +40.7128`)), long.subarray(12)]))).no, /kind of video/);
     await p.close();
   },
 
@@ -1886,7 +1896,7 @@ const CHECKS = {
     await p.close();
     const q = await open(b, base, { "POST /api/logs": async (r) => { await sleep(100); log.push(decodeURIComponent(r.headers()["x-filename"])); return { id: `aaaaaaaaaaaa-00000${log.length}`, name: log.at(-1), holds: null }; } });
     await go(q, base, "new"); const most = await q.evaluate(async () => { const f = globalThis.dopplerprint.form, lot = (k) => [0, 1, 2, 3].map((i) => new File(["x"], `${k}${i}.gpx`)); await Promise.all([f.addLogs(lot("a")), f.addLogs(lot("b")), f.addLogs(lot("c"))]); return f.logs.length; });
-    assert.ok(most <= 8, `${most} logs`); await q.close();
+    assert.equal(most, 5); await q.close();
   },
 
   async "BUG-20261228-18: a failed estimate takes the last one's question along"(b, base) {
@@ -1923,6 +1933,10 @@ const CHECKS = {
     let slow = 1200; const p = await open(b, base, { "POST /api/overhead": async (q) => { const { near } = q.postDataJSON(); await sleep(slow); slow = 0; return { area: { label: near, lat: 40, lon: -83 }, planes: near === "Marion" ? [{ icao24: "a", name: "N1", kind: "plane", in_s: 100, distance_m: 500 }] : [] }; } });
     await go(p, base, "new"); await p.fill("#near", "Marion"); await p.click("#coming"); await sleep(200); await p.fill("#near", "Akron"); await p.waitForFunction(() => /near Akron/.test(document.querySelector("#coming-note").textContent), null, { timeout: 15000 });
     assert.equal(await p.locator("#coming-list li").count(), 0); await p.close();
+    // BUG-20261228-55: nor for none at all.
+    slow = 1200; const q = await open(b, base, { "POST /api/overhead": async () => { await sleep(1000); return { area: { label: "Marion", lat: 40, lon: -83 }, planes: [{ icao24: "a", name: "N1", kind: "plane", in_s: 100, distance_m: 500 }] }; } });
+    await go(q, base, "new"); await q.fill("#near", "Marion"); await q.click("#coming"); await sleep(200); await q.fill("#near", ""); await q.waitForFunction(() => /Fill in where you are to go on/.test(document.querySelector("#coming-note").textContent), null, { timeout: 15000 });
+    assert.equal(await q.locator("#coming-list li").count(), 0); await q.close();
   },
 };
 

@@ -35,6 +35,7 @@ export function coming(place, changed) {
     busy = true; asked = Date.now(); const mine = turn;
     // Its place may have been changed since the last answer.
     const now = place();
+    if (!now) { asked = Date.now() - EVERY * 1000 + 3000; busy = false; planes = []; say.textContent = "Fill in where you are to go on looking."; return; }
     if (now && now !== near) { near = now; ground = null; planes = []; }
     try {
       let got = await overhead(near, ground, source);
@@ -44,8 +45,7 @@ export function coming(place, changed) {
         if (matters() && timer && mine === turn) got = await overhead(near, ground, source);
       }
       if (!timer || mine !== turn) return;
-      const next_place = place();
-      if (next_place && next_place !== near) { planes = []; say.textContent = "The place was changed. Asking about the new one…"; asked = Date.now() - EVERY * 1000 + 3000; return; }
+      if (place() !== near) { planes = []; say.textContent = "The place was changed. Asking about the new one…"; asked = Date.now() - EVERY * 1000 + 3000; return; }
       heard = true; failed = 0;
       const next = got.planes.map((p) => ({ ...p, at: Date.now() + p.in_s * 1000 }));
       // The answer leaves out planes that are flying away, though they are still heard.
