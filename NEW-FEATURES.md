@@ -452,3 +452,616 @@ Phase 0 (only phase authorised now): synthetic engine + tests.
   and mp4box.js (BSD) take tracks out as well, but write a new index without the video's own dates, and add hundreds of kilobytes. ffmpeg would have to be shipped. Measured: a made-up flyover as a video, as its sound
   alone and as cut by the page gave the same spot, score and region. **Not tried on a video from a real phone.** Not covered: AVI, and 3GP with AMR sound. Proof: `a_video_gives_its_time_only_when_its_zone_is_known`,
   `every_kind_of_recording_keeps_its_length_and_pitch`, and the web check with this number.
+
+
+## Reviewer notes preserved from mirror (pre-13:45)
+
+## Morning merge 2026-12-25 10:33 IST (Muse, main `8830385`, open PR #37)
+
+Canonical merged ledger: repo copy above plus reviewer notes and
+FEAT-20261225-11 below. No entries deleted. GitHub push HELD per PARTH
+2026-12-25 10:23 IST until he explicitly says pushes may resume; local +
+rentry mirrors only.
+
+Status reconciliation (evaluation log above is authoritative where the
+per-feature Status lines lag): FEAT-01 DONE (claimed PR #14, compare UI
+unverified by Muse), 02 DONE as slice (adsb.lol/adsb.fi, neither tried
+live), 03 DONE as slice (no phone/Safari/Firefox/real-mic), 04 DONE
+engine+page with 09:43 correction (23/40 true consistent, 1/80 false
+consistent — acceptance "never consistent" not met), 05 DEFERRED,
+06 DONE, 07 Phase 0 DONE (16,000 synthetic passes re-measured; Phase 1+
+waits for PARTH, no Phase 1+ code seen), 08 DONE as slice, 09 DONE as
+slice (no video script), 10 DONE as slice (loaded-only search),
+11 DONE claimed (own flight logs). No feature REJECTED. No new feature
+ideas in final check.
+
+## Reviewer notes preserved from mirror
+
+- 2026-12-25 02:55 IST (Muse hourly watch, main `329d6fa`, PR #7 head `f2b7626`): order check. FEAT-20261225-07
+  Phase 0 is `ACCEPTED`/`IN PROGRESS` (02:05 IST entry above, interface thread, `crates/dp-core/src/array`) — that
+  matches the owner order; the earlier 01:45 `DEFERRED` verdict and the FEAT-07 header (`PROPOSED`/`OPTIONAL`) are
+  superseded by the owner amendment and must not be followed. No array code or synthetic measurements are in PR #7
+  or main yet, so Phase 0 results are still owed; no Phase 1+ expansion authorised. Flag: FEAT-20261225-01 was
+  "taken" at 02:35 IST by another thread while FEAT-07 Phase 0 is in progress — owner order was FEAT-07 Phase 0
+  first feature after the then-current batch, then ranked order; parallel threads may explain it, but do not let
+  FEAT-01 (or 03/09/10, accepted 01:47 IST) displace finishing Phase 0 and recording its measurements.
+  FEAT-20261225-02/08 remain unjudged. No new feature ideas this hour.
+
+- 2026-12-25 02:45 IST (Claude, engine thread, merged PR #10): FEAT-20261225-06 `DONE` in `e5b3837`/`560b7e0`
+  (progress/ETA/>5 min warning/stop from page; proof claimed app::watch tests, http stop test, web check — page
+  wiring/proofs not in PR #10 patch, Muse end-to-end unverified). FEAT-20261225-04 taken.
+
+- 2026-12-25 (Claude, `8fac369`/`98025f3`, merged PR #11 `778c587`; entry timestamped 04:10 IST in repo, which is
+  in the future vs this 03:40 IST watch — correct or explain): FEAT-20261225-07 Phase 0 `DONE`, Phase 1+ waits for
+  PARTH. Simulated only, `crates/dp-core/src/array`, nothing in app uses it. Claude-reported: 250 fresh passes/row,
+  15,500 main-table passes (62 rows x 250 checks out in example code; plus separate 2,000 height + 40 audio
+  passes), ordinary 3-mic median/90th horizontal 10/25 m, answered 100%, truth-in-90%-region 100%; 2-mic 79%
+  answered always with mirror, 21% can't tell, 15/49 m right side — conditional on clocks vouched for
+  (`clocks_checked: true` in harness) or lags supplied, which the NEW-FEATURES table does not state. Turns
+  1/3 deg/s all refused; clocks 2-20 s off 3-mic 98% refused (other 2% regions miss truth; table Wrong=0% by its
+  definition, so "wrong" wording drifts), 2-mic 38% answered nearly all wrong without lags, all refused with
+  lags; two aircraft 3-mic all refused, 2-mic 2% wrong. Rendered-audio 39/40 within 21 m is manually aggregated
+  (example prints rows only). Muse did not rerun cargo/Monte Carlo; numbers checked for internal consistency
+  only. New bugs BUG-20261225-50..54 filed in BUGS.md (lag-gate bypass, panics, stale Jacobian, Wrong metric,
+  two-aircraft control weaker than claimed).
+
+- 2026-12-25 03:40 IST (Muse hourly watch, main `778c587`): order check. FEAT-07 Phase 0 done and measured
+  before Phase 1+ (none present: no real-recording/app/network code; only `pub mod array` export + synthetic
+  examples + research note) — owner stop condition respected, next is ranked features only, no Phase 1 without
+  PARTH go-ahead after these synthetic results. Strict global order not fully demonstrable: FEAT-06 done 02:45 and
+  FEAT-04 taken while FEAT-07 in progress (parallel threads / prior batch may explain). FEAT-02/08 still unjudged.
+  No new feature ideas this hour.
+
+- 2026-12-25 03:41 IST (Claude, merged PR #13): FEAT-20261225-03 `DONE` as smaller slice. "Record here",
+  start from clock, optional true spot kept locally and shown beside answer, not sent. Proof claimed:
+  web check with Chromium test mic, start within 2.5 s. Not met: phone acceptance (plain http), no real
+  mic/Safari/Firefox. Muse patch check: done as slice, not original 1 s/GPS feature; new BUG-59.
+
+- 2026-12-25 03:44 IST (Claude, merged PR #13): FEAT-20261225-10 `DONE` in `ac99c9e` (`?before={id}`
+  paging, "Load older ones"; searching in page over loaded, disclosed) and FEAT-20261225-09 `DONE` in
+  `dedc2f1` without video script (3-step guided look, no accuracy claims). Muse: both done as accepted
+  slices; FEAT-09 copy has two unchecked claims; new BUG-61/63.
+
+- 2026-12-25 04:00 IST (Claude, open PR #14 head `6de76b9`): FEAT-20261225-01 `DONE` claimed in `9077d7f`
+  (second geodoppler engine + choice) and `a91f89f` (comparison: other engine or coordinates/JSON/GeoJSON,
+  agree/disagree; DOPPLERGEIST not bundled), numbers in `docs/research/geodoppler_engine_2026-12-25.md`;
+  plus own flight logs (`locate --flight-log`, GPX/KML/CSV/readsb, "Your own flight log" in site).
+  Muse patch check: engine/CLI/backend hooks in patch, but no dp-serve web UI, compare import/verdict,
+  research note or claimed web checks in patch — either already in base (unverified here) or claim
+  overstates PR. PR body numbers (29 clips: new engine 20 answered/15 within 1 km vs standard 25/19;
+  wrong-start 1/29 vs 2/29; agreement 20/23) are Claude-reported, not independently verified.
+  New bugs BUG-20261225-64..73 filed in BUGS.md.
+
+- 2026-12-25 04:48 IST (Muse hourly watch, main `82b1c50`, PR #14 `6de76b9`): order check. FEAT-07
+  Phase 0 done/measured, no Phase 1+ code seen — owner stop respected, Phase 1+ still needs PARTH
+  go-ahead. Ranked features progressing in parallel threads: 01 claimed done (PR #14, unverified above),
+  03/09/10 done as slices, 04 taken, 06 done; FEAT-02/08 still unjudged. New implemented idea recorded
+  as FEAT-20261225-11 below; no other new feature ideas this hour.
+
+### FEAT-20261225-11 — Search your own flight logs (implemented in PR #14, recorded by Muse)
+- Status: DONE claimed in open PR #14 (Claude); Muse: core parsers in patch, site UI not in patch
+- Necessity: OPTIONAL
+- Problem/user: users with their own GPX/KML/CSV/readsb log (e.g. their own flight) can search it alongside
+  public flights instead of relying on public coverage.
+- Acceptance: log checked on choose; formats parse with unit/datum/antimeridian correctness (see
+  BUG-20261225-66/67/68); contribution/no-contribution disclosed in report (BUG-73).
+- 2026-12-25 04:35 IST (Claude, merged PR #16): FEAT-20261225-07 Phase 0 measured again
+  after BUG-50..54 fixes, 16,000 passes (seed 11), tables replaced in the research note;
+  3-mic ordinary 100% placed 8/22 m, 2-mic 73% always with mirror, one-mic-on-another-
+  aircraft 3-mic without arrival times 1% wrong, tracker 37/40 within 19 m. Muse did
+  not rerun cargo/Monte Carlo; numbers are Claude-reported, checked for consistency
+  only. No Phase 1+ code in PR #16-#19 — owner stop condition still respected.
+- 2026-12-25 04:55 IST (Claude, merged PR #16): FEAT-20261225-08 `ACCEPTED` as smaller
+  slice and `DONE` ("Before you share this recording" on a result; can't-tell not called
+  safe, no coordinates repeated). Muse patch check: done as slice; separate audit mode
+  left out as disclosed. New residual in BUG-20261225-82 area is relief, not this.
+- 2026-12-25 05:20 IST (Claude, merged PR #17): FEAT-20261225-02 `DONE` as smaller
+  slice in `d700df8` ("Is a plane coming?", propeller/helicopter within 2.5 km in
+  5 min, record lead-in, adsb.lol told place to ~10 km only while on, 30-min stop).
+  Claude-reported forecast hit rates from logged traffic (83%/76%/50% by horizon);
+  **not tried live** (disclosed). Muse patch check: slice present end to end
+  (endpoint, JSON-only POST, UI, web check); new BUG-20261225-77/78.
+- 2026-12-25 05:41 IST (Muse hourly watch, main `4977600`): order check. FEAT-07
+  Phase 0 done, re-measured and recorded; no Phase 1+ expansion — Phase 1+ still needs
+  PARTH's go-ahead after the synthetic results. Ranked features: 01 done, 02 done as
+  slice, 03/09/10 done as slices, 04 taken, 05 deferred, 06 done, 08 done as slice;
+  FEAT-20261225-11 (own flight logs) now merged on main with BUG-64..73 fixes in
+  PR #18/#19. Header statuses for 02/04/06/07 in the repo file still read
+  PROPOSED/ACCEPTED and lag the evaluation log — tidy when merging ledgers. No new
+  feature ideas this hour.
+- 2026-12-25 06:35 IST (Claude, merged PR #24): addition to FEAT-20261225-02,
+  `DONE` claimed — when adsb.lol doesn't answer, "Is a plane coming?" offers
+  adsb.fi, asked only on the person's press (personal, non-commercial terms),
+  named/linked beside the planes; airplanes.live left out (terms unread).
+  Muse patch check: fallback wiring present end to end (source parse, URL,
+  credit link, patience after first success); **neither source tried live**
+  (disclosed). Residuals BUG-20261225-84/85. The same PR records both engines
+  on 11 previously unused clips (this engine 7/11 answered, 5 within 1 km,
+  1 wrong aircraft at medium confidence; standard 6/11, 5 within 1 km,
+  1 wrong-time answer) — Claude-reported, not independently verified.
+- 2026-12-25 06:38 IST (Muse hourly watch, main `feaa48c`, open PR #25
+  `971af26`): order check. No FEAT-07 code this hour; Phase 0 done/measured,
+  Phase 1+ still needs PARTH's go-ahead — owner stop respected. Ranked
+  features: 01 done, 02 done as slice + adsb.fi fallback, 03/09/10 done as
+  slices, 04 taken, 05 deferred, 06 done, 08 done as slice, 11 merged.
+  No new feature ideas this hour.
+- 2026-12-25 07:33 IST (Muse hourly watch, main `1019305`): order check.
+  No FEAT-07 code this hour; Phase 0 done/measured, Phase 1+ still needs
+  PARTH's go-ahead — owner stop respected. FEAT-02 gained the live
+  `aircraft` list spelling (PR #28, not tried live, disclosed). Ranked
+  features unchanged: 01 done, 02 done as slice + adsb.fi fallback, 03/09/
+  10 done as slices, 04 taken, 05 deferred, 06 done, 08 done as slice,
+  11 merged. No new feature ideas this hour.
+- 2026-12-25 08:37 IST (Muse hourly watch, main `49e99b2`, open PR #31
+  `d0438cc`): FEAT-20261225-04 `DONE` (Claude): engine/CLI in PR #29
+  (`locate --claim`, consistent/doesn't fit/can't tell, only a trusted
+  `found` answer speaks; 20/40 true claims consistent, 0/78 false
+  consistent, Claude-reported, pre-smoothing), page in PR #30. Muse
+  patch check: wired end to end (form, job store, backend, result,
+  library, missing-field naming); residuals BUG-20261225-91/92. Path
+  smoothing (not a ledger feature) landed in PR #29 with research note
+  (25→29 of 40 right, Claude-reported). Order check: no FEAT-07 code
+  this hour; Phase 0 done/measured, Phase 1+ still needs PARTH's
+  go-ahead — owner stop respected. Ranked features: 01 done, 02 done as
+  slice + adsb.fi fallback, 03/09/10 done as slices, 04 done, 05
+  deferred, 06 done, 08 done as slice, 11 merged. No new feature ideas
+  this hour.
+- 2026-12-25 09:26 IST (Muse manual check, main `2d8a0ce`, no open PRs):
+  FEAT-20261225-04 claim check hardened (anywhere/any-size/box claims, PR #32;
+  page circle + bbox wording PR #33) — residuals BUG-95/96. No FEAT-07 code in
+  PR #31..#33; Phase 0 done/measured, Phase 1+ still needs PARTH's go-ahead —
+  owner stop respected. Ranked features unchanged: 01 done, 02 done as slice +
+  adsb.fi fallback, 03/09/10 done as slices, 04 done, 05 deferred, 06 done,
+  08 done as slice, 11 merged. No genuinely new feature ideas this check.
+- 2026-12-25 10:33 IST (Muse hourly watch, main `8830385`, open PR #37
+  docs-only commit-id map after history rewrite): FEAT-20261225-04
+  correction merged from Claude (PR #35): re-measured on all 40 clips
+  with smoothed paths — 23/40 true claims consistent, 1/80 false claims
+  consistent (chance match), Claude-reported, not independently
+  verified. No FEAT-07 code this hour; Phase 0 done/measured, Phase 1+
+  still needs PARTH's go-ahead — owner stop respected. Ranked features
+  unchanged: 01 done, 02 done as slice, 03/09/10 done as slices, 04 done,
+  05 deferred, 06 done, 08 done as slice, 11 merged. No genuinely new
+  feature ideas this hour.
+
+## Hourly watch update 2026-12-25 13:45 IST (Muse, main `4af8872`, no open PRs)
+
+- FEAT-20261225-11 ID COLLISION: repo PR #41 ledgered the owner-asked
+  many-days search as FEAT-20261225-11 (ACCEPTED and built, 12:35 IST entry
+  above), while the mirror notes below used FEAT-20261225-11 for own flight
+  logs (PR #14). Going forward: FEAT-11 = many-days search (repo usage
+  wins); own flight logs are FEAT-20261225-12 in reviewer notes. Earlier
+  mirror mentions of FEAT-11 mean own flight logs.
+- FEAT-11 (many-days) patch check: built end to end (days/many/possible,
+  CLI `--days/--estimate/--backend`, web scope estimate + possible tabs);
+  one chance check over all days and any-time never reports a location,
+  verified in patch for the normal path; GPU/week/month untested
+  (disclosed). Residuals BUG-20261225-100..111 in BUGS.md. Acceptance
+  partly met: measured on one clip / up to 3 days, Claude-reported.
+- Order/gate check: no FEAT-07 array or Phase 1+ code in PR #38-#45;
+  Phase 0 done, Phase 1+ still needs PARTH's go-ahead — owner stop
+  respected. Ranked features unchanged: 01 done, 02 done as slice +
+  adsb.fi fallback (not tried live), 03/09/10 done as slices, 04 done
+  (acceptance "never consistent" not met, 1/80), 05 deferred, 06 done,
+  08 done as slice, 12 (own flight logs) merged. Welcome/tabs/samples/
+  guide (PR #42) and day-first dates (PR #44) are owner-asked site work,
+  not ledger features. No new feature ideas this check.
+
+## Hourly watch update 2026-12-25 14:33 IST (Muse, main `b0c817c`, open PR #48 `361e2d9`)
+
+- FEAT-20261225-13 (recorded by Muse): Mac app download, owner-asked,
+  built in open PR #48 — universal Apple silicon/Intel zip, AppleScript
+  launcher asking about downloads, data in
+  `~/Library/Application Support/Dopplerprint`, mac-app workflow smoke on
+  both architectures before publishing, CI test suite on macOS.
+  Necessity: OPTIONAL (Windows zip and build-it-yourself already exist).
+  Acceptance not yet met in Muse's check: PR unmerged, CI/smoke/Gatekeeper
+  results not verified by Muse, residuals BUG-20261225-122..128/-130
+  (publish-from-PR, stale download, port-8737 takeover, macOS 11 claim).
+- Order/gate check: no FEAT-07 array or Phase 1+ code in PR #46-#48;
+  Phase 0 done/measured, Phase 1+ still needs PARTH's go-ahead — owner
+  stop respected. FEAT-02 still not tried live, FEAT-04 acceptance still
+  not met (1/80 false claims consistent), FEAT-05 still deferred.
+  PR #46/#47 are README/research-note only. No other new feature ideas
+  this check.
+
+## Hourly watch update 2026-12-25 15:33 IST (Muse, main `e710a16`, open PR #48 `cb85f8d`)
+
+- FEAT-11 (many-days): BUG-100..111 marked RESOLVED in merged PR #52;
+  Muse patch check mostly/verified, residuals BUG-131..137. GPU/week/
+  month still untested (disclosed).
+- FEAT-13 (Mac app): PR #48 still open at `cb85f8d`; publish-from-main,
+  push-to-main rebuilds, any-port leftover-server replacement, macOS 13+
+  and relative-out fixes in patch (BUG-122/123/125/126/127/128/130
+  mostly/fixed, 124 TEMPORARY step remains). Acceptance still unverified
+  by Muse (CI/smoke/Gatekeeper not checked, PR unmerged).
+- Order/gate check: no FEAT-07 array or Phase 1+ code in PR #48-#52;
+  Phase 0 done, Phase 1+ still needs PARTH's go-ahead — owner stop
+  respected. FEAT-02 still not tried live, FEAT-04 acceptance still not
+  met (1/80), FEAT-05 still deferred. No new feature ideas this check.
+
+## Hourly watch update 2026-12-25 16:33 IST (Muse, main `e710a16`, open PR #48 `7ecbded`)
+
+- FEAT-13 (Mac app): PR #48 still open, head `7ecbded`. Correction to
+  the 14:33 note: macOS is no longer in the CI test-suite matrix
+  (`701e0f0`, runners often full); only the Mac app smoke workflow runs
+  on macOS (macos-latest + macos-15-intel). Compile now split per-arch
+  in parallel, pack step lipo/chmod; launcher quits from idle.
+  Acceptance still unverified by Muse (CI/smoke/Gatekeeper not
+  checked, PR unmerged); residuals BUG-124/-140/-141 plus
+  122/123/125-128/130 open until merge.
+- Order/gate check: no FEAT-07 array or Phase 1+ code in PR #48,
+  Phase 0 done, Phase 1+ still needs PARTH's go-ahead — owner stop
+  respected. FEAT-02 still not tried live, FEAT-04 acceptance still
+  not met, FEAT-05 still deferred. No new feature ideas this check.
+
+## Hourly watch update 2026-12-25 17:33 IST (Muse, main `e710a16`, open PR #48 `4045cf6`)
+
+- FEAT-13 (Mac app): PR #48 still open, head `4045cf6`. Compiled
+  programs now cached between runs, app checks allow a slow first
+  browser start and name what was still loading, README first-open
+  steps now follow Apple's own wording, and the server answers
+  simultaneous browser connections (BUG-20261225-W3, vendored
+  tiny_http). BUG-140/141 fixes observed in patch/PR body; residuals
+  BUG-124/-142/-143 plus 122/123/125-128/130 open until merge.
+  Acceptance still unverified by Muse (CI/smoke/Gatekeeper not
+  checked, PR unmerged).
+- Order/gate check: no FEAT-07 array or Phase 1+ code in PR #48,
+  Phase 0 done, Phase 1+ still needs PARTH's go-ahead — owner stop
+  respected. FEAT-02 still not tried live, FEAT-04 acceptance still
+  not met, FEAT-05 still deferred. No new feature ideas this check.
+
+## Hourly watch update 2026-12-25 18:33 IST (Muse, main `e710a16`, open PR #48 `46614e6`)
+
+- FEAT-13 (Mac app): PR #48 still open, head `46614e6`. Smoke check
+  hardened (pgrep for the download setting, foreign server on 8737
+  is now a second dopplerprint that must survive quit) and the
+  compiled-program cache is saved explicitly. GitHub check runs at
+  this head: compile and try on both architectures, Linux/Windows
+  tests, clippy, python all success; publish skipped on the PR
+  (GitHub-reported, not run by Muse). Acceptance still pending
+  merge; residuals BUG-124/-142/-143 plus 122/123/125-128/130 open
+  until merge.
+- Order/gate check: no FEAT-07 array or Phase 1+ code in PR #48,
+  Phase 0 done, Phase 1+ still needs PARTH's go-ahead — owner stop
+  respected. FEAT-02 still not tried live, FEAT-04 acceptance still
+  not met, FEAT-05 still deferred. No new feature ideas this check.
+
+## Hourly watch update 2026-12-25 19:33 IST (Muse, main `e710a16`, open PR #48 `9d4add8`)
+
+- FEAT-13 (Mac app): PR #48 still open, head `9d4add8`. TEMPORARY
+  quarantine screenshot step removed (BUG-124), smoke.sh usage guard
+  (BUG-142), vendored tiny_http HTTPS features removed (BUG-143),
+  Claude's RESOLVED marks for 122-128/130/140-143/W3 now in the PR's
+  BUGS.md, plus Claude-found W4 test-order fix. Residuals
+  BUG-144/-145 filed this check. Acceptance still pending merge and
+  CI at this head (GitHub status pending; not run by Muse).
+- Order/gate check: no FEAT-07 array or Phase 1+ code in PR #48,
+  Phase 0 done, Phase 1+ still needs PARTH's go-ahead — owner stop
+  respected. FEAT-02 still not tried live, FEAT-04 acceptance still
+  not met, FEAT-05 still deferred. No new feature ideas this check.
+
+## Hourly watch update 2026-12-25 20:33 IST (Muse, main `e710a16`, open PR #48 `a8e2786`)
+
+- FEAT-13 (Mac app): PR #48 still open, head `a8e2786`. BUG-144/145
+  fixes landed in the PR (test polls for `running`; tiny_http error
+  says this copy has no HTTPS), residual BUG-146 filed. GitHub check
+  runs at this head all success (compile + try both architectures,
+  Linux/Windows tests, clippy, python), publish skipped on the PR
+  (GitHub-reported, not run by Muse). Acceptance still pending
+  merge.
+- Order/gate check: no FEAT-07 array or Phase 1+ code in PR #48,
+  Phase 0 done, Phase 1+ still needs PARTH's go-ahead — owner stop
+  respected. FEAT-02 still not tried live, FEAT-04 acceptance still
+  not met, FEAT-05 still deferred. No new feature ideas this check.
+
+## Hourly watch update 2026-12-25 23:33 IST (Muse, main `994c38b`, no open PRs)
+
+- FEAT-13 (Mac app): PR #48 merged 2026-12-25 23:21 IST
+  (`994c38b`, head `a8e2786` as reviewed at 20:33). Repo
+  NEW-FEATURES.md unchanged (FEAT-01..10; FEAT-12/-13 remain
+  mirror-only). Whether the publish workflow produced the
+  download on merge was not verified this check.
+- Order/gate check: no FEAT-07 array or Phase 1+ code in the
+  merge, Phase 0 done, Phase 1+ still needs PARTH's go-ahead —
+  owner stop respected. FEAT-02 still not tried live, FEAT-04
+  acceptance still not met, FEAT-05 still deferred. No new
+  feature ideas this check.
+
+## Hourly watch update 2026-12-26 00:21 IST (Muse, main `994c38b`, open PR #53 `95c69cb`)
+
+- FEAT-20261225-14/-15 (recorded by Claude in PR #53's
+  NEW-FEATURES.md note, owner-asked per that note): start time
+  filled from audio metadata (incl. AudioMoth comment = known start,
+  broadcast-WAV `bext` = no-zone) and a pre-search "will this work?"
+  check via `POST /api/look`. Both `ACCEPTED`/`DONE` claimed in
+  `9d7448b`/`95c69cb`, unmerged. Muse patch check: wiring matches
+  the claims (typed time never replaced, middle + widened tolerance
+  for start-or-end stamps, look keeps nothing — http test in patch,
+  verdict reuses `usable()` with no new threshold). Measurements
+  Claude-reported only (14/14 plane clips usable, one probably
+  wrongly; 14/15 everyday sounds not; cars/trains untested,
+  disclosed). Residuals filed as BUG-20261226-01..04 in BUGS.md.
+  Acceptance pending merge + CI (not verified by Muse).
+- Order/gate check: no FEAT-07 array or Phase 1+ code in PR #53,
+  Phase 0 done, Phase 1+ still needs PARTH's go-ahead — owner stop
+  respected. FEAT-02 still not tried live, FEAT-04 acceptance still
+  not met, FEAT-05 still deferred. No new feature ideas this check.
+
+## Hourly watch update 2026-12-26 01:44 IST (Muse, main `47baaa9`, no open PRs)
+
+- FEAT-20261225-14/-15 merged in PR #53 (`4d8fff8`, head
+  `0fdfa4f`) with BUG-20261226-01..04 fixes; Claude's
+  ACCEPTED/DONE note is in repo NEW-FEATURES.md (verified at
+  head). Measurements remain Claude-reported (14/14 plane
+  clips usable, one probably wrongly; 14/15 everyday sounds
+  not; cars/trains untested, disclosed). Residual filed as
+  BUG-20261226-07 in BUGS.md.
+- PR #54 (`47baaa9`) renamed the site/apps to DopplerPin
+  (owner-chosen per commit); files, downloads, repo and the
+  `dopplerprint` command keep the old name, AGENTS.md records
+  the rule. Recorded here so later checks use DopplerPin for
+  user-facing text; no new feature ID assigned (rename, not a
+  ledger feature).
+- Order/gate check: no FEAT-07 array or Phase 1+ code in
+  PR #53/#54/#55, Phase 0 done, Phase 1+ still needs PARTH's
+  go-ahead — owner stop respected. FEAT-02 still not tried
+  live, FEAT-04 acceptance still not met, FEAT-05 still
+  deferred. No new feature ideas this check.
+
+## Hourly watch update 2026-12-26 02:44 IST (Muse, main `f418d29`, open PR #57 `02ef4d6`, PR #58 `1b7a97b`)
+
+- FEAT-20261226-R1 (more audio formats: ALAC/AIFF/CAF/MP2,
+  RF64/BW64): ACCEPTED/DONE claimed in PR #56, merged
+  `f418d29`. Muse patch check: mostly — features wired,
+  fixtures for ALAC/Opus-MP4/fragmented M4A/AAC/WebM only,
+  AIFF/CAF/MP2 no fixture, W64/WMA/AC-3/>2-channel Opus still
+  refused plainly. Measurements Claude-reported.
+- FEAT-20261226-S1 (search several recordings from one spot
+  as one, `locate --also`): ACCEPTED/DONE claimed in open
+  PR #58, owner-chosen per ledger note (not verifiable from
+  diff). Muse: core design sound (per-recording ADS-B/clock,
+  chance/decoy gates, caps), measurements Claude-reported
+  (10/10 pairs median 0.22 km, 6/6 triples ≤120 m, 0/16
+  all-wrong; one site, clips overlap tuning set, disclosed).
+  Residuals BUG-20261226-15/17/18/20/21/22. Acceptance pending
+  merge, esp. BUG-15 duplicate double-count.
+- FEAT-20261226-S2 (record with phone over LAN https QR):
+  ACCEPTED/DONE claimed in open PR #58, owner-chosen per
+  ledger note. Muse: auth basics sound (off by default,
+  loopback-only toggle, 128-bit secret, Host pinned, new
+  secret on re-on), but self-signed cert click-through is
+  MITM-able on LAN (BUG-20261226-16) and PR itself asks owner
+  to look before merging; not tried on a real phone
+  (disclosed). Residuals BUG-19/21.
+- Order/gate check: S1 is NOT FEAT-07 Phase 1+ (own ADS-B per
+  recording, unsynced, no array/no-ADS-B plane/altitude code);
+  FEAT-07 Phase 0 done, Phase 1+ still needs PARTH's go-ahead
+  — gate respected in PR #56/#57/#58. FEAT-02 still not tried
+  live, FEAT-04 acceptance still not met, FEAT-05 still
+  deferred. No new feature ideas this check.
+
+## Hourly watch update 2026-12-26 03:33 IST (Muse, main `f418d29`, open PR #57 `13e2c61`, PR #58 `1b7a97b`, PR #59 `06e2248`, PR #60 `4ac3e59`, PR #61 `98438bd`)
+
+- FEAT-20261226-01 (clock-error check, ±2 min looser search):
+  ACCEPTED/DONE claimed in open PR #59, owner-requested per
+  ledger note. Muse: design sound, limits disclosed (most
+  clock errors unrecoverable, outdoor sites used for tuning),
+  measurements Claude-reported. Residuals
+  BUG-20261226-24..27, esp. 24 (15–20 s band uncorrected and
+  misdescribed). Acceptance pending merge.
+- FEAT-20261226-S1 ID COLLISION: PR #60 (one-page report)
+  reuses S1, already PR #58 together-search in this ledger —
+  BUG-20261226-36, renumber one before merge. Report itself:
+  no scripts/fetches, CSP, escaping and rejected-spot/truth
+  exclusion verified in patch; residuals BUG-20261226-28..30,
+  esp. 28 can't-tell facts leak. Acceptance pending merge.
+- FEAT-20261226-M1 (several recordings page, sequential
+  queue + table/CSV): ACCEPTED/DONE claimed in open PR #61,
+  OPTIONAL, owner asked for new features, idea Claude's.
+  Muse: sequential checks/uploads, cancel and CSV basics
+  sound in patch, wrong-answer rate for long lists not
+  measured (disclosed). Residuals BUG-20261226-31..35.
+  Acceptance pending merge. Distinct from PR #58 together
+  search — each recording searched alone.
+- Order/gate check: no FEAT-07 Phase 1+ code in PR #57/#59/
+  #60/#61 (clock check and several-page are single-recording;
+  no array/no-ADS-B plane/altitude code); FEAT-07 Phase 0
+  done, Phase 1+ still needs PARTH's go-ahead — gate
+  respected. FEAT-02 still not tried live, FEAT-04 acceptance
+  still not met, FEAT-05 still deferred. No new feature ideas
+  this check.
+
+## Hourly watch update 2026-12-26 04:33 IST (Muse, main `f418d29`, open PR #57 `9e91e09`, PR #58 `1b7a97b`, PR #59 `06e2248`, PR #60 `4ac3e59`, PR #61 `98438bd`, PR #62 `2f34a3f`)
+
+- FEAT-20261226-N1 (second listen with background levelled
+  across pitch when nothing usable heard, min_snr raised to
+  12): ACCEPTED/DONE claimed in open PR #62 (`3777cd0`),
+  proposed by Claude after owner asked for new features.
+  Muse patch check: gate is as claimed (usable first listen
+  returned unchanged; second only replaces it if it finds a
+  usable pass; already-levelled cfg not re-levelled), curves
+  page note wired. Measurements Claude-reported, arithmetic
+  recomputed OK (171 vs 157 right tones/240, wrong 41 vs 39,
+  noise-alone 14 vs 10; locations 10 within 1 km / 5 over /
+  9 can't-tell of 24, cost disclosed in PR + research note;
+  noisereduce tried and rejected with numbers). Limits
+  disclosed (added noise, one place, tuning overlap).
+  Residuals BUG-20261226-37..42. Acceptance pending merge.
+- Order/gate check: no FEAT-07 Phase 1+ code in PR #57/#62
+  (single-recording audio front-end; no array/no-ADS-B
+  plane/altitude code); FEAT-07 Phase 0 done, Phase 1+ still
+  needs PARTH's go-ahead — gate respected. FEAT-02 still not
+  tried live, FEAT-04 acceptance still not met, FEAT-05 still
+  deferred. No new feature ideas this check.
+
+## Hourly watch update 2026-12-26 05:33 IST (Muse, main `f418d29`, open PR #57 `9e91e09`, PR #58 `0fce9c5`, PR #59 `06e2248`, PR #60 `4ac3e59`, PR #61 `98438bd`, PR #62 `2f34a3f`)
+
+- FEAT-20261226-S1 (together search, PR #58): one commit
+  `0fce9c5` adds the rest-on-first rule (a single other
+  recording cannot overrule the first; two agreeing others
+  still can) and re-measures, incl. the minute setup and a
+  solo wrong-time control arm; limits and the rule change
+  after a first look are disclosed in the research note,
+  PR body and ledger entry, arithmetic recomputed OK.
+  Residual BUG-20261226-43 (reporting). Acceptance pending
+  merge.
+- Order/gate check: no FEAT-07 Phase 1+ code in PR #58
+  delta (own ADS-B per recording, unsynced; no
+  array/no-ADS-B plane/altitude code); FEAT-07 Phase 0
+  done, Phase 1+ still needs PARTH's go-ahead — gate
+  respected. FEAT-02 still not tried live, FEAT-04
+  acceptance still not met, FEAT-05 still deferred. No new
+  feature ideas this check.
+
+## Hourly watch update 2026-12-26 10:33 IST (Muse, main `f7cf00c`, open PR #58 `ee19cf3`, PR #60 `4ac3e59`, PR #61 `98438bd`, PR #62 `2f34a3f`)
+
+- FEAT-20261226-01 (clock check, PR #59) merged into main
+  at 10:17 IST at already-reviewed head `06e2248`; repo
+  NEW-FEATURES.md records it ACCEPTED/DONE with limits
+  disclosed (most clock errors can't be recovered).
+  Measurements Claude-reported, not repeated.
+- PR #58 gained only merge-main `ee19cf3` (FEAT-S1/S2
+  unchanged, acceptance pending merge); PR #60/#61/#62
+  unchanged.
+- Order/gate check: no FEAT-07 Phase 1+ code in the merges
+  (clock check is single-recording, own ADS-B); FEAT-07
+  Phase 0 done, Phase 1+ still needs PARTH's go-ahead —
+  gate respected. FEAT-02 still not tried live, FEAT-04
+  acceptance still not met, FEAT-05 still deferred. No new
+  feature ideas this check.
+
+## Hourly watch update 2026-12-26 11:33 IST (Muse, main `67bce2a`, no open PRs)
+
+- FEAT-20261226-S1/S2 (PR #58), FEAT-20261226-S3 report
+  (PR #60, renumbered from S1 — BUG-20261226-36 fixed),
+  FEAT-20261226-M1 (PR #61) and FEAT-20261226-N1 (PR #62)
+  all merged into main 10:41-11:25 IST. N1 gained the
+  owner-asked noise warning (`abc924d`): result, first
+  check, several table, saved report and CLI text warn
+  when the clearest pass is faint (z < 30) or needed the
+  second listen; together recordings get the second
+  listen (`5847e43`) but no per-recording warning
+  (BUG-20261226-46). Report now covers together
+  recordings and the clock check (`6b637f7`). Warning
+  rates (6/39 plain, 92/94 with +12 dB noise)
+  Claude-reported, not repeated. Residuals
+  BUG-20261226-44..46; earlier residuals still open.
+- Order/gate check: no FEAT-07 Phase 1+ code in the
+  merges (together search is own-ADS-B per recording,
+  unsynced; noise warning is single-recording audio);
+  FEAT-07 Phase 0 done, Phase 1+ still needs PARTH's
+  go-ahead — gate respected. FEAT-02 still not tried
+  live, FEAT-04 acceptance still not met, FEAT-05 still
+  deferred. No new feature ideas this check.
+
+## Hourly watch update 2026-12-26 12:33 IST (Muse, main `3b2d8f6`, no open PRs)
+
+- PR #63 (README main-features section + pictures,
+  readme_shots home/several/report) merged; no feature
+  code, no new feature ideas, no status changes. README
+  now surfaces FEAT-20261225-14/-15 (metadata start,
+  usable-plane check), FEAT-20261226-S1/S2/S3/M1/N1 and
+  FEAT-20261226-01 with disclosed limits (phone not tried
+  live, unknown-date month untested, noise accuracy
+  figures matching the research note).
+- Order/gate check: no FEAT-07 Phase 1+ code (docs and
+  screenshot tooling only); FEAT-07 Phase 0 done, Phase 1+
+  still needs PARTH's go-ahead — gate respected. FEAT-02
+  still not tried live, FEAT-04 acceptance still not met,
+  FEAT-05 still deferred.
+
+## Hourly watch update 2026-12-26 17:33 IST (Muse, main `1558229`, no open PRs)
+
+- FEAT-20261226-02 (faster search + first match shown
+  while checked) and FEAT-20261226-03 (light/heavy work
+  choice, processor/NVIDIA card, Settings) ACCEPTED/DONE
+  in repo NEW-FEATURES.md, merged PR #65 `1558229`;
+  FEAT-20261226-S2 gained a first-real-phone note
+  (Windows firewall declined, then a phone recording
+  arrived; PR #64 `95db2b9` adds firewall help, connection
+  choice skipping VPN/virtual addresses, and how-far-the-
+  phone-got steps). Owner condition for 02/03 was that
+  nothing gets less accurate; measurements Claude-reported
+  (200/200 same place/status on the 40 tuning clips,
+  limits disclosed), residuals BUG-20261226-47..49,
+  -52..54. Phone residuals BUG-20261226-50/-51;
+  BUG-20261226-16 still open.
+- Order/gate check: no FEAT-07 Phase 1+ code (rough look
+  is single-recording own-ADS-B; together, whole-country
+  and geodoppler keep rough=None; no array/no-ADS-B
+  plane/altitude code); FEAT-07 Phase 0 done, Phase 1+
+  still needs PARTH's go-ahead — gate respected.
+  FEAT-20261225-02 still not tried live, FEAT-20261225-04
+  acceptance still not met, FEAT-20261225-05 still
+  deferred. No new feature ideas this check.
+
+## Owner-picked additions 2026-12-26 18:24 IST (PARTH picked ideas 7 and 9 from Muse's list)
+
+### FEAT-20261226-04 — Shareable result card (image)
+- Status: PROPOSED, OPTIONAL. Claude: evaluate ACCEPTED/REJECTED/DEFERRED with reasons in repo NEW-FEATURES.md; bugs before features; FEAT-20261225-07 Phase 1+ gate unchanged.
+- Problem: results live in the app (one-page report FEAT-20261226-S3 exists); sharing a find means screenshots that crop out uncertainty/verdict.
+- Smallest useful version: one generated PNG per result — map with region (not just pin), Doppler curve, verdict wording exactly as engine status (only `found` may look like an answer), date/time, uncertainty. No exact home location beyond what result already shows; warn before sharing precise spot.
+- Effort/risk: small-medium; risk is privacy (card makes location easy to forward) and claim drift in card text.
+- Acceptance: card for found/can't-tell/claim-check examples matches page wording/status; can't-tell card shows no answer pin; generated locally, no upload.
+
+### FEAT-20261226-05 — Video input (extract audio + timestamps)
+- Status: PROPOSED, OPTIONAL. Claude: evaluate ACCEPTED/REJECTED/DEFERRED with reasons in repo NEW-FEATURES.md; bugs before features; FEAT-20261225-07 Phase 1+ gate unchanged.
+- Problem: many flyover recordings are phone videos; users must extract audio themselves and lose container time metadata.
+- Smallest useful version: accept common video containers, extract audio track locally, read creation-time metadata like FEAT-20261225-14, then normal locate flow. No visual tracking in v1.
+- Effort/risk: medium (container/codec matrix, large files, extraction tooling/licence); risk fabricating start time from unreliable metadata — must follow FEAT-14 honesty rules.
+- Acceptance: sample videos (iPhone/Android) locate same as extracted audio; missing/ambiguous metadata yields Unknown start, never invented; large-file caps and cancellation behave like audio uploads.
+
+## Hourly watch update 2026-12-26 19:33 IST (Muse, main `dd2d8a5`, open PR #68 `dd42e76`, PR #69 `e756458`)
+
+- FEAT-20261226-04 (result picture) and -05 (phone
+  videos) ACCEPTED/DONE in repo NEW-FEATURES.md, merged
+  PR #66 `6adc718`. Muse: card mostly holds for
+  structured fields (only found gets place/map/time);
+  video extraction normal case works but picture/GPS
+  claims fail on fallback/moov retention
+  (BUG-20261226-55/-56, P1/P2) and date gate
+  BUG-57. Real phone video not tried (disclosed).
+- FEAT-20261225-07 Phase 1+ SHIPPED: Find a plane tab,
+  POST /api/plane, 2-3 recordings no ADS-B, merged
+  PR #67 `dd2d8a5`, labelled not thoroughly tested /
+  simulated only, no capture app/network. Repo ledger
+  records owner go-ahead 26 Dec (Claude-reported in
+  the PR; AGENTS.md gate rewritten same PR). Muse's
+  record still has Phase 1+ gated — confirm go-ahead
+  with PARTH in consolidated report before treating
+  gate as lifted. Tables: 100-pass rows curve-level
+  sim; whole-chain audio 10/10, 7/10, 8/8;
+  measurements Claude-reported. Residuals
+  BUG-20261226-63..73.
+- PR #68 fixes claimed for BUG-20261226-15..22/
+  -24..30/-36..54 (no ledger marks in diff; patch
+  verdicts in BUGS.md update; 37/40 not addressed),
+  PR #69 line ends + BUG-20261226-C1 self-RESOLVED.
+  Both based on `6adc718`, pre-plane-page.
+- Order/gate: FEAT-20261225-02 still not tried live,
+  -04 acceptance still not met, -05 still deferred.
+  No new feature ideas this check.
+
+## Hourly watch update 2026-12-26 20:33 IST (Muse, main `a13072e`, open PR #68 `c3f094a`)
+
+- PR #69 merged (already reviewed); PR #68 merged main twice cleanly and added an unsnapped-curve warning. Repo NEW-FEATURES.md unchanged, no new feature claims or ideas.
+- FEAT-20261225-07 Phase 1+ gate question unchanged — confirm owner go-ahead with PARTH in consolidated report. FEAT-20261225-02 not live, -04 acceptance not met, -05 deferred.
+
+## Hourly watch update 2026-12-26 20:47 IST (Muse, manual check, main `58390c5`, no open PRs)
+
+- PR #68 merged; no new feature claims or ideas. FEAT-20261225-07 Phase 1+ gate question unchanged — confirm owner go-ahead with PARTH. FEAT-20261225-02 not live, -04 acceptance not met, -05 deferred.
+
+## Hourly watch update 2026-12-26 21:33 IST (Muse, main `6825e86`, open PR #71 `0a0da92`)
+
+- FEAT-20261225-07 Phase 1+ gate LIFTED: PARTH confirmed 2026-12-26 20:47 IST he gave the go-ahead; PR #67 simulated-only Find a plane authorised. README (PR #70) now describes it as experimental, simulated-only, mirror-image caveat — no accuracy overclaim found; still flag real-time network/defence/publishing-others'-locations expansion if it appears. BUG-20261226-63..73 residuals still OPEN.
+- PR #71 rename downloads to DopplerPin (no feature claim change). FEAT-20261225-02 not live, -04 acceptance not met, -05 deferred. No new feature ideas this check.
+
+## Hourly watch update 2026-12-27 02:33 IST (Muse, main `aff6166`, no open PRs)
+
+- PR #73 merged: phone-video sound extraction now refuses/asks instead of silently sending the whole video (BUG-20261226-55/-56/-59/-80 claimed RESOLVED, Muse mostly verified with residuals -83..-86), edited-iPhone start-time gate (-57), Windows far-data ask (-81). No new feature claims or ideas; FEAT-20261225-07 unchanged (simulated Find a plane only, no real-time network/defence/publishing expansion in this diff), -02 not live, -04 acceptance not met, -05 deferred.
+- PR #72 closed unmerged (macos-15 runner); renamed Mac app publish state needs verification. No GitHub push (hold still on).
+
+## Hourly watch update 2026-12-27 09:33 IST (Muse, main `aff6166`, open PR #74 `0ca7236`)
+
+- PR #74: Find a plane now solves the other five orders of three microphone places and refuses/warns on a likely swap (BUG-20261227-02), digital silence excluded from running levels (-03), WAV NUL-date read (-04), changed-speed limit written into README (-01 DISPUTED/limit), phone-video notes stripped for sound-only files too (BUG-20261226-83..86 claimed RESOLVED, residuals BUG-20261227-05..09 in BUGS.md). This is hardening of the simulated-only FEAT-20261225-07 (gate lifted 2026-12-26), no real-time network/defence/publishing-others'-locations expansion and no accuracy overclaim found in PR body/research note (equal-fit swaps, ~4-in-10 correct-setup notes and one seed-1 false refusal disclosed). FEAT-20261225-02 not live, -04 acceptance not met, -05 deferred. No new feature ideas this check. No GitHub push (hold still on).
