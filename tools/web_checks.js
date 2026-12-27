@@ -976,6 +976,7 @@ const CHECKS = {
       const r = await soundOf(p, "home.mov", out); assert.ok(!r.no, `${last}: ${r.no}`); assert.doesNotMatch(r.bytes, /40\.7128|THUMBNAIL/, `behind ${last}`); if (!last.includes("alac")) assert.ok(r.sound > 180000, `${last} plays`); // Chromium has no decoder for Apple Lossless
     }
     const video = fs.readFileSync(path.join(data, "tone250-video.mov")); video.write("2026-13-40T25:61:61-0700", video.indexOf("2026-05-14T10:02:00-0700"), "latin1"); assert.doesNotMatch((await soundOf(p, "home.mov", video)).bytes, /2026-13-40/, "no such day");
+    video.write("2026-02-31T10:02:00-0700", video.indexOf("2026-13-40"), "latin1"); assert.doesNotMatch((await soundOf(p, "home.mov", video)).bytes, /2026-02-31/, "nor this one");
     await p.close();
   },
 

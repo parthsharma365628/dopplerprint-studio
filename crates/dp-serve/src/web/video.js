@@ -99,6 +99,9 @@ function apart(sound, others, data) {
   return all.every(([from, to, mine]) => { const clear = from >= reach[mine ? 0 : 1]; reach[+mine] = Math.max(reach[+mine], to); return clear && (!mine || data.some(([a, b]) => from >= a && to <= b)); });
 }
 
+/** Browsers read 31 February as 3 March. */
+const realDay = (said) => { const day = said.slice(0, 10), t = Date.parse(`${day}T00:00Z`); return t === t && new Date(t).toISOString().slice(0, 10) === day; };
+
 /** The date and maker's mark in one list of notes, as {date, android}. */
 function read(v, meta) {
   // MP4 puts four bytes ahead of the boxes in it, QuickTime doesn't.
@@ -108,7 +111,7 @@ function read(v, meta) {
       const names = [...boxes(v, keys.body + 8, keys.end)].map((b) => new TextDecoder().decode(body(v, b))), n = names.indexOf(DATE) + 1;
       const item = n > 0 && values && [...boxes(v, values.body, values.end)].find((b) => v.getUint32(b.at + 4) === n), data = item && child(v, item, "data");
       const said = data ? new TextDecoder().decode(body(v, data).subarray(8)) : "";
-      return { date: WHEN.test(said) && Date.parse(said.replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) ? new Uint8Array([0, 0, 0, 1, 0, 0, 0, 0, ...text(said)]) : null, android: names.some((x) => x.startsWith("com.android.")) };
+      return { date: WHEN.test(said) && Date.parse(said.replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) && realDay(said) ? new Uint8Array([0, 0, 0, 1, 0, 0, 0, 0, ...text(said)]) : null, android: names.some((x) => x.startsWith("com.android.")) };
     } catch { /* not laid out this way */ }
   }
   return {};
