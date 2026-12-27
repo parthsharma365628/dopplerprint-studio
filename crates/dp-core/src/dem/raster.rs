@@ -6,6 +6,7 @@ use anyhow::{Context, Result, ensure};
 use memmap2::Mmap;
 
 use super::geoid_undulation;
+use super::grid::Grid;
 use crate::geo::albers::{self, Xy};
 
 pub const FORMAT: &str = "dp-dem-u16-v1";
@@ -62,6 +63,15 @@ impl Dem {
         let map = unsafe { Mmap::map(&file)? };
         ensure!(map.len() == 2 * header.nrows * header.ncols, "{}: size mismatch with header", raw.display());
         Ok(Dem { header, map })
+    }
+
+    /// Whether the raster reaches over all of the lon/lat bbox `[w, s, e, n]`. Nodata within it is sea.
+    pub fn spans(&self, bbox: [f64; 4]) -> bool {
+        let (all, need) = (Grid::from_header(&self.header), Grid::for_bbox(bbox, self.header.step_m));
+        let far = |g: &Grid| (g.x0 + (g.ncols - 1) as f64 * g.step_m, g.y0 - (g.nrows - 1) as f64 * g.step_m);
+        // `for_bbox` rounds outwards by up to a step.
+        let (e, (x1, y1), (nx1, ny1)) = (self.header.step_m, far(&all), far(&need));
+        all.x0 <= need.x0 + e && all.y0 >= need.y0 - e && x1 >= nx1 - e && y1 <= ny1 + e
     }
 
     fn raw(&self, r: usize, c: usize) -> u16 {
@@ -137,6 +147,13 @@ mod tests {
         assert!((h(1200.0, 4900.0).unwrap() - 40.0).abs() < 1e-9);
         assert!((h(1200.0, 4950.0).unwrap() - 40.0).abs() < 1e-9, "nodata neighbour renormalised");
         assert_eq!(h(999.0, 5000.0), None);
+        let at = |x, y| crate::geo::albers::inverse(Xy { x, y });
+        let bbox = |x0, y0, x1, y1| {
+            let ((s, w), (n, e)) = (at(x0, y0), at(x1, y1));
+            [w, s, e, n]
+        };
+        assert!(dem.spans(bbox(1080.0, 4940.0, 1120.0, 4960.0)), "inside");
+        assert!(!dem.spans(bbox(1080.0, 4940.0, 1900.0, 4960.0)), "only the middle isn't enough");
         assert_eq!(h(1000.0, 4899.0), None);
         std::fs::remove_dir_all(&dir).ok();
     }

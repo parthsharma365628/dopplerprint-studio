@@ -77,6 +77,9 @@ pub struct Args {
     /// and cached.
     #[arg(long, value_name = "FILE", help_heading = "Advanced")]
     pub dem: Option<PathBuf>,
+    /// Search as if the ground were at sea level. On high ground the spot can be far off.
+    #[arg(long, conflicts_with = "dem", help_heading = "Advanced")]
+    pub flat_ground: bool,
     /// Notch mains hum at this frequency (50 or 60) and its harmonics.
     #[arg(long, value_name = "HZ", help_heading = "Advanced")]
     pub mains: Option<f64>,
@@ -108,6 +111,7 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
         cache: a.cache,
         out: a.out,
         dem: a.dem,
+        flat_ground: a.flat_ground,
         mains_hz: a.mains,
         config: a.config,
         offline: a.offline,

@@ -55,6 +55,7 @@ impl Fixture {
         let tmp = tempfile::tempdir().unwrap();
         let cache = tmp.path().join("cache");
         cache_with_store(&cache);
+        level_ground(&cache.join("dem"));
         let tr = c172(&cache.join("adsb/store"), setup.t_start + setup.duration_s / 2.0);
         let obs = setup.mic.map_or_else(|| observer(&tr), |(lat, lon)| (lat, lon, geoid_undulation(lat, lon)));
         let start = setup.t_start;
@@ -89,13 +90,27 @@ fn cache_with_store(root: &Path) {
     ingest_day(&fixtures().join("traces"), &root.join("adsb/store"), &opts).unwrap();
 }
 
+/// Heights of 0 m for 150 km around the flight, on a 1 km raster.
+fn level_ground(dir: &Path) {
+    const N: usize = 301;
+    std::fs::create_dir_all(dir).unwrap();
+    let mid = dp_core::geo::albers::forward(40.45, -83.2);
+    let header = format!(
+        r#"{{"format": "dp-dem-u16-v1", "crs": "EPSG:5070", "x0": {}, "y0": {}, "step_m": 1000.0, "ncols": {N}, "nrows": {N}, "scale_m": 0.1, "offset_m": -100.0, "nodata": 0, "sources": []}}"#,
+        mid.x - 150_000.0,
+        mid.y + 150_000.0
+    );
+    std::fs::write(dir.join("level.json"), header).unwrap();
+    std::fs::write(dir.join("level.u16"), 1000u16.to_le_bytes().repeat(N * N)).unwrap();
+}
+
 fn c172(store: &Path, t_mid: f64) -> Track {
     let q = TrackQuery { t_start: t_mid - 600.0, t_end: t_mid + 600.0, bbox: None, max_alt_m: None, exclude_engines: vec![] };
     let tracks = load_tracks(store, &q).unwrap();
     tracks.into_iter().find(|t| t.id.contains("/a03a42-") && t.state_at(t_mid).is_some()).expect("C172 track mid-recording")
 }
 
-/// Observer on flat ground at the geoid (what `locate` assumes without a DEM), south of the leg.
+/// Observer on level ground at the geoid, south of the leg.
 fn observer(tr: &Track) -> (f64, f64, f64) {
     let g = ecef_to_geodetic(tr.state_at(T_MID).unwrap().pos);
     let lat = g.lat_deg - OFFSET_SOUTH_M / 111_000.0;
