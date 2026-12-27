@@ -54,7 +54,9 @@ const said = (b) => String.fromCharCode(...b);
  * the rest is zeros. Throws for a set-up too long to be one.
  */
 function spare(codec, b) {
-  if (codec === "A_OPUS") { const n = b[18] ? 21 + b[9] : 19; return b.length > n ? [[n, b.length, new Uint8Array(b.length - n)]] : []; }
+  if (codec === "A_OPUS") {
+    if (b.length < 19 || said(b.subarray(0, 8)) !== "OpusHead") no("its sound's set-up can't be read");
+    const n = b[18] ? 21 + b[9] : 19; return b.length > n ? [[n, b.length, new Uint8Array(b.length - n)]] : []; }
   if (codec === "A_VORBIS") {
     // Three parts: the sound's kind, a list of notes, and the tables. The list becomes one long empty name.
     if (b[0] !== 2 || b[1] > 254 || b[2] > 254) no("its kind of sound isn't known here");
@@ -62,7 +64,8 @@ function spare(codec, b) {
     const empty = new Uint8Array(n); empty.set(b.subarray(from, from + 7)); new DataView(empty.buffer).setUint32(7, n - 16, true); empty[n - 1] = 1;
     return [[from, from + n, empty]];
   }
-  if (b.length > 64) no("its sound's set-up is too long");
+  // A few numbers in AAC; FLAC has a head of fixed length, behind which its notes would come.
+  if (b.length > (codec === "A_FLAC" && said(b.subarray(0, 4)) === "fLaC" ? 42 : 8)) no("its sound's set-up is too long");
   return [];
 }
 
@@ -70,7 +73,7 @@ function spare(codec, b) {
 export async function webmPicture(file) {
   const bytes = reader(file), head = await element(bytes, 0, file.size), whole = await element(bytes, head.end, file.size); if (whole.id !== SEGMENT) return false;
   for (let at = whole.body, end = whole.end ?? file.size; at < end;) {
-    const e = await element(bytes, at, end); if (e.end === null) return false;
+    const e = await element(bytes, at, end); if (e.id === CLUSTER || e.end === null) return true; // its tracks can't be told
     if (e.id === TRACKS) {
       for (let t = e.body; t < e.end;) { const k = await element(bytes, t, e.end); if (k.id === TRACK) for (let x = k.body; x < k.end;) { const y = await element(bytes, x, k.end); if (y.id === TYPE && (await bytes(y.body, y.end - y.body)).at(-1) !== SOUND) return true; x = y.end; } t = k.end; }
       return false;
@@ -96,7 +99,8 @@ export async function webmSound(file) {
         const b = await bytes(e.body, Math.min(8, e.end - e.body)), n = Math.clz32(b[0] || 0) - 23;
         if (n <= 8 && e.end - e.body > n + 3) heard.add([...b.subarray(1, n)].reduce((x, y) => x * 256 + y, b[0] & (0xff >> n)));
       }
-      else if (e.id === DOCTYPE) { if (!/^(webm|matroska)\0*$/.test(said(await bytes(e.body, Math.min(16, e.end - e.body))))) no("this kind of video can't be taken apart here"); }
+      else if (e.id === DOCTYPE) { if (e.end - e.body > 16 || !/^(webm|matroska)\0*$/.test(said(await bytes(e.body, e.end - e.body)))) no("this kind of video can't be taken apart here"); }
+      else if (e.id === CODEC ? codec !== null : e.id === SETUP && setup) no("a track says twice how its sound is written");
       else if (e.id === CODEC) codec = /^A_[A-Z0-9_/.]{1,30}$/.test(said(await bytes(e.body, Math.min(40, e.end - e.body)))) ? said(await bytes(e.body, e.end - e.body)) : "";
       else if (e.id === SETUP) setup = [e.body, e.end];
       else if (KEEP[e.id]) { at = await inside(e.id, e.body, e.end ?? limit, e.end === null); continue; }

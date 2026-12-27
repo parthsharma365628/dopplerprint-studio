@@ -6,13 +6,17 @@ import { webmPicture, webmSound } from "./webm.js";
 const MP4 = /\.(mp4|mov|m4v|3gp|3g2)$/i, OTHER = /\.(webm|mkv|avi|wmv|mpe?g|mts|m2ts|ts|flv|ogv)$/i;
 /** Files that can hold a video. */
 export const isVideo = (f) => !/^audio\//.test(f.type) && (MP4.test(f.name) || OTHER.test(f.name) || /^video\//.test(f.type));
-/** What a file is by its first bytes, whatever it is called: "mp4", "webm" or null. */
+/** What a file is by its first bytes, whatever it is called: "mp4", "webm", "video" for others that hold pictures, or null. */
 async function container(file) {
-  const v = new DataView(await file.slice(0, 12).arrayBuffer()); if (v.byteLength < 12) return null;
-  return v.getUint32(0) === 0x1a45dfa3 ? "webm" : ["ftyp", "moov", "mdat", "wide", "free", "skip", "pnot"].includes(type(v, 4)) ? "mp4" : null;
+  const v = new DataView(await file.slice(0, 377).arrayBuffer()); if (v.byteLength < 12) return null;
+  // AVI, FLV, MPEG program and transport streams (with a 4-byte time before each packet, too).
+  if (type(v, 0) === "RIFF" && type(v, 8) === "AVI " || type(v, 0).startsWith("FLV\x01") || v.getUint32(0) === 0x1ba) return "video";
+  if ([0, 4].some((at) => [0, 1].every((i) => { const x = at + i * (188 + at); return x < v.byteLength && v.getUint8(x) === 0x47; }))) return "video";
+  return v.getUint32(0) === 0x1a45dfa3 ? "webm" : ["ftyp", "moov", "mdat", "wide", "free", "skip", "pnot", "styp", "sidx"].includes(type(v, 4)) ? "mp4" : null;
 }
 /** Whether a file that is called a sound holds a picture: a video renamed, or one its phone gives as sound. */
 async function hidden(file, kind) {
+  if (kind === "video") return true;
   try {
     if (kind === "webm") return await webmPicture(file);
     for (let at = 0; kind && at + 8 <= file.size;) {
@@ -22,7 +26,7 @@ async function hidden(file, kind) {
       if (type(v, 4) === "moov") {
         if (size > INDEX_MAX) return true;
         const m = new DataView(await file.slice(at, at + size).arrayBuffer()), [moov] = boxes(m, 0, m.byteLength);
-        return [...boxes(m, moov.body, moov.end)].some((b) => b.type === "trak" && kindOf(m, b) === "vide");
+        if ([...boxes(m, moov.body, moov.end)].some((b) => b.type === "trak" && kindOf(m, b) === "vide")) return true;
       }
       at += size;
     }
