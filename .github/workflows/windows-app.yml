@@ -74,4 +74,6 @@ jobs:
           gh release upload windows-app DopplerPin-Windows.zip --clobber
           gh release edit windows-app --title "DopplerPin for Windows" --notes "Unzip, then double-click Start DopplerPin.bat. Built from $SHA."
           # The download under the old name would stay there and go stale.
-          gh release delete-asset windows-app Dopplerprint-Windows.zip --yes || true
+          if gh release view windows-app --json assets --jq '.assets[].name' | grep -qx Dopplerprint-Windows.zip; then
+            gh release delete-asset windows-app Dopplerprint-Windows.zip --yes
+          fi
