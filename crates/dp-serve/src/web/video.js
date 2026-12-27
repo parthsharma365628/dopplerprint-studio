@@ -10,10 +10,19 @@ export const isVideo = (f) => !/^audio\//.test(f.type) && (MP4.test(f.name) || O
 const INDEX_MAX = 256 << 20;
 /** Sound whose sample sizes are written out. */
 const KNOWN = ["mp4a", "alac", "Opus", "samr", "sawb", "ac-3"];
-/** What stays of the sound track, and of each box the most bytes that mean something. Its own notes don't stay. */
-const TRACK = { tkhd: 96, edts: { elst: 0 }, mdia: { mdhd: 36, minf: { smhd: 8, stbl: { stts: 0, stsc: 0, stsz: 0, stco: 0, co64: 0, sgpd: 0, sbgp: 0 } } } };
-/** What the description of the sound may hold, by where its boxes begin for each version of it. */
-const SETUP = ["esds", "wave", "chan", "btrt", "alac", "dOps", "damr", "dac3", "srat"], SETUP_AT = [36, 52, 72];
+/** What stays of the sound track, and of each box how many bytes mean something: at most a number, or as many as its own lists take up. Its own notes don't stay. */
+const list = (head, each) => (v, b) => head + each * v.getUint32(b.body + head - 4);
+const TRACK = {
+  tkhd: 96, edts: { elst: (v, b) => 8 + v.getUint32(b.body + 4) * (v.getUint8(b.body) === 1 ? 20 : 12) },
+  mdia: { mdhd: 36, minf: { smhd: 8, stbl: { stts: list(8, 8), stsc: list(8, 12), stsz: (v, b) => (v.getUint32(b.body + 4) ? 12 : list(12, 4)(v, b)), stco: list(8, 4), co64: list(8, 8) } } },
+};
+/** The same for the description of the sound, whose boxes begin at another place in each version of it. */
+const SETUP = {
+  // Four bytes, then one description that gives its own length, seven bits at a time.
+  esds: (v, b) => { let at = b.body + 5, n = 0, x; do { x = v.getUint8(at++); n = n * 128 + (x & 127); } while (x > 127); return at + n - b.body; },
+  frma: 4, chan: list(12, 20), btrt: 12, alac: 28, dOps: (v, b) => (v.getUint8(b.body + 10) ? 13 + v.getUint8(b.body + 1) : 11), damr: 9, dac3: 3, srat: 8,
+}, SETUP_AT = [36, 52, 72];
+SETUP.wave = { frma: SETUP.frma, mp4a: 4, esds: SETUP.esds, alac: SETUP.alac };
 /** A date with its time, as phones write it. */
 const WHEN = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?(Z|[+-]\d\d:?\d\d)$/;
 const DATE = "com.apple.quicktime.creationdate", ANDROID = "com.android.version";
@@ -44,12 +53,12 @@ const handler = (kind) => box("hdlr", new Uint8Array(8), text(kind), new Uint8Ar
 /** The description of the sound without foreign boxes in it. */
 function described(v, stsd) {
   const [entry] = boxes(v, stsd.body + 8, stsd.end), at = SETUP_AT[v.getUint16(entry.at + 16)]; if (!at || entry.at + at > entry.end) no("its kind of sound isn't known here");
-  const bytes = body(v, { body: entry.body, end: entry.at + at }), setup = [...boxes(v, entry.at + at, entry.end)].filter((b) => SETUP.includes(b.type)).map((b) => box(b.type, body(v, b)));
+  const bytes = body(v, { body: entry.body, end: entry.at + at }), setup = [...boxes(v, entry.at + at, entry.end)].filter((b) => b.type in SETUP).map((b) => only(v, b, SETUP[b.type]));
   return box("stsd", new Uint8Array([0, 0, 0, 0, 0, 0, 0, 1]), box(entry.type, bytes, ...setup));
 }
 /** A copy of a box with only what `want` names in it. */
 function only(v, b, want) {
-  if (typeof want === "number") return box(b.type, body(v, want ? { body: b.body, end: Math.min(b.end, b.body + want) } : b));
+  if (typeof want !== "object") { const n = typeof want === "number" ? Math.min(want, b.end - b.body) : want(v, b); return box(b.type, b.body + n <= b.end ? body(v, { body: b.body, end: b.body + n }) : no("a list in the index doesn't fit")); }
   const inner = [...boxes(v, b.body, b.end)], kept = inner.filter((x) => x.type in want).map((x) => only(v, x, want[x.type]));
   if (b.type === "mdia") kept.splice(1, 0, handler("soun"));
   if (b.type === "stbl") kept.unshift(described(v, inner.find((x) => x.type === "stsd")));
@@ -97,7 +106,7 @@ function read(v, meta) {
       const names = [...boxes(v, keys.body + 8, keys.end)].map((b) => new TextDecoder().decode(body(v, b))), n = names.indexOf(DATE) + 1;
       const item = n > 0 && values && [...boxes(v, values.body, values.end)].find((b) => v.getUint32(b.at + 4) === n), data = item && child(v, item, "data");
       const said = data ? new TextDecoder().decode(body(v, data).subarray(8)) : "";
-      return { date: WHEN.test(said) ? new Uint8Array([0, 0, 0, 1, 0, 0, 0, 0, ...text(said)]) : null, android: names.some((x) => x.startsWith("com.android.")) };
+      return { date: WHEN.test(said) && Date.parse(said.replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) ? new Uint8Array([0, 0, 0, 1, 0, 0, 0, 0, ...text(said)]) : null, android: names.some((x) => x.startsWith("com.android.")) };
     } catch { /* not laid out this way */ }
   }
   return {};

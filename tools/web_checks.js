@@ -924,6 +924,21 @@ const CHECKS = {
     await p.close();
   },
 
+  async "BUG-20261227-06: what stands behind the lists of a sound track stays behind"(b, base) {
+    const data = path.join(WEB, "../../../dp-core/src/audio/testdata"), p = await open(b, base); await go(p, base, "new"); const NOTE = Buffer.from("+40.7128 THUMBNAIL");
+    for (const [name, last] of [["tone250-video.mov", ["elst"]], ["tone250-video.mov", ["stts"]], ["tone250-video.mov", ["stsc"]], ["tone250-video.mov", ["stsz"]], ["tone250-video.mov", ["mp4a", "wave", "esds"]], ["tone250-video.mov", ["smhd"]], ["tone250-opus.mp4", ["dOps"]], ["tone250-alac.m4a", ["alac", "alac"]]]) {
+      const file = fs.readFileSync(path.join(data, name)), from = file.lastIndexOf("trak", file.indexOf("soun", file.lastIndexOf("moov"))), chain = [file.lastIndexOf("moov"), from];
+      const inner = last[0] === "elst" ? ["edts", "elst"] : last[0] === "smhd" ? ["mdia", "minf", "smhd"] : ["mdia", "minf", "stbl", ...(/^st/.test(last[0]) ? last : ["stsd", ...(last.length > 1 ? last : ["Opus", ...last])])]; let at = from;
+      for (const n of inner) { at = file.indexOf(n, at + 4); assert.ok(at > 0, `${name} has ${n}`); chain.push(at); }
+      const start = at - 4, end = start + file.readUInt32BE(start), out = Buffer.concat([file.subarray(0, end), NOTE, file.subarray(end)]); for (const s of chain) out.writeUInt32BE(out.readUInt32BE(s - 4) + NOTE.length, s - 4);
+      // The index comes last in these files, so nothing it points to has moved.
+      assert.ok(file.lastIndexOf("moov") > file.lastIndexOf("mdat"), name);
+      const r = await soundOf(p, "home.mov", out); assert.ok(!r.no, `${last}: ${r.no}`); assert.doesNotMatch(r.bytes, /40\.7128|THUMBNAIL/, `behind ${last}`); if (!last.includes("alac")) assert.ok(r.sound > 180000, `${last} plays`); // Chromium has no decoder for Apple Lossless
+    }
+    const video = fs.readFileSync(path.join(data, "tone250-video.mov")); video.write("2026-13-40T25:61:61-0700", video.indexOf("2026-05-14T10:02:00-0700"), "latin1"); assert.doesNotMatch((await soundOf(p, "home.mov", video)).bytes, /2026-13-40/, "no such day");
+    await p.close();
+  },
+
   async "FEAT-20261225-15 a file just chosen is checked for a usable plane, and can be sent whatever the check says"(b, base) {
     let answer, wait = 0;
     const p = await open(b, base, { "POST /api/look": async () => { const a = answer; await sleep(wait); return a; } });
