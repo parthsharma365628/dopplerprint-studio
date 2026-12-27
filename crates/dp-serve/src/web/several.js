@@ -8,7 +8,7 @@ import { placed } from "./place.js";
 import { covered } from "./map.js";
 import { statusOf, spotOf } from "./library.js";
 import { STATUS, coordText, metresText, sentence } from "./explain.js";
-import { soundOnly, isVideo } from "./video.js";
+import { soundOnly } from "./video.js";
 import { soundFiles, MOST as READ } from "./files.js";
 
 /** Most rows in the table. */
@@ -20,6 +20,8 @@ const NONE = "This page has no engine behind it, so it can't locate recordings."
 const nth = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** The first few of many names. */
+const some = (names) => names.slice(0, 5).join(", ") + (names.length > 5 ? ` and ${names.length - 5} more` : "");
 /** Whether two files are the same recording: the same name, size and time, and the same bytes. Of a file sent before the page was closed only the first three are known. */
 async function same(a, b) {
   if (a.name !== b.name || a.size !== b.size || a.lastModified !== b.lastModified) return false;
@@ -116,7 +118,6 @@ export class Several {
     for (const f of all) {
       if (await known(f, [...this.rows.map((r) => r.origin), ...fit.map(([, f]) => f)])) { twice++; continue; }
       if (fit.length >= room) { over++; continue; }
-      if (!isVideo(f) && f.size > this.engine.max_upload_bytes) { big.push(f); continue; }
       // Those without sound or too big take no place in the table, so they need an end of their own.
       if (silent.length + stuck.length + big.length >= MOST) { unread++; continue; }
       let s; try { s = await soundOnly(f); } catch (e) { console.warn("video:", e.message); (e.silent ? silent : stuck).push(f.name); continue; }
@@ -126,11 +127,11 @@ export class Several {
     }
     for (const [file, origin] of fit) this.rows.push(Object.assign(this.row({ file, name: file.name, state: "checking" }), { origin }));
     this.left = [others && `${nth(others, "file")} left out because ${others === 1 ? "it isn't" : "they aren't"} sound.`, twice > 0 && `${nth(twice, "file")} left out as already in the table. If it is another recording, give it another name first.`,
-      silent.length && `Left out because they have no sound: ${silent.join(", ")}.`,
-      stuck.length && `Left out because the sound couldn't be taken out of the video: ${stuck.join(", ")}. Under Locate you can choose to use one whole, with its picture.`,
+      silent.length && `Left out because they have no sound: ${some(silent)}.`,
+      stuck.length && `Left out because the sound couldn't be taken out of the video: ${some(stuck)}. Under Locate you can choose to use one whole, with its picture.`,
       cut && `The folder holds more than ${READ.toLocaleString("en-US")} files and only the first of them were read. Add its other folders one by one.`,
-      unread > 0 && `${nth(unread, "file")} not looked at, as so many before had no usable sound.`,
-      big.length && `Too big to send: ${big.map((f) => f.name).join(", ")}.`, over > 0 && `The table holds ${MOST} recordings, so ${over} didn't fit.`].filter(Boolean).join(" ");
+      unread > 0 && `${nth(unread, "file")} not looked at, as so many before them can't be used.`,
+      big.length && `Too big to send: ${some(big.map((f) => f.name))}.`, over > 0 && `The table holds ${MOST} recordings, so ${over} didn't fit.`].filter(Boolean).join(" ");
     this.list(); this.check();
   }
 
