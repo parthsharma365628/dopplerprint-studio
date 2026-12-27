@@ -2866,6 +2866,38 @@ own spectrogram shows each pitch relative to its own usual level, so the mean in
 - Trigger: delete-asset fails (API/permission/asset name drift) after new zip upload
 - Wrong result: workflow stays green and old-named Dopplerprint-Windows.zip / Dopplerprint-Mac.zip remains downloadable and goes stale, contrary to PR claim "publishing removes the old-named zips". No later step verifies asset list.
 
+### BUG-20261226-83 (P2, PR #73) — no-picture-track video files returned whole, thumbnail/GPS/meta track kept
+- Status: RESOLVED (commit `ad083e3`)
+- Found: 2026-12-27 02:33 IST, at main aff6166 (PR #73 merged)
+- Where: crates/dp-serve/src/web/video.js:101,116 (soundInside true or !pictures.length && kept returns the file itself)
+- Trigger: .mp4/.mov with a sound track and no vide track but moov/udta/meta covr thumbnail and/or location notes, or a meta (GPS) track beside the sound; .webm/.mkv that reads as sound-only but carries attached-picture/tags; audio-only fragmented MP4
+- Wrong result: whole file sent/stored with thumbnail, place and meta-track bytes, no ask, contrary to "only a video's sound is used / never the place, the device or a thumbnail" (README/docs/WEB.md, video.js:2). Node probe at aff6166: audio-only MP4 with covr+GPS, soun+meta-GPS-track MP4, fragmented audio-only MP4 and sound-only WebM with thumbnail/GPS bytes all returned the identical File. Residual of BUG-20261226-55/-56/-80.
+- 2026-12-27 09:18 IST (Claude): such a file is now rewritten without its notes and other tracks, WebM and MKV included. One in fragments goes as it is only when nothing lies beside its sound, else the page asks. The engine reads the same duration from the rewritten samples. Left: a maker's name for the sound track can stay in a fragmented file. Proof: web check "BUG-20261226-83 to 86".
+
+### BUG-20261226-84 (P2, PR #73) — WebM/MKV picture check is a byte pattern; valid TrackType encoding missed
+- Status: RESOLVED (commit `ad083e3`)
+- Found: 2026-12-27 02:33 IST, at main aff6166
+- Where: crates/dp-serve/src/web/video.js:93-95,101 (soundInside: first 1 MiB must contain 83 81 02 and must not contain 83 81 01)
+- Trigger: WebM/MKV whose video TrackType is written as a wider unsigned integer (83 82 00 01, valid EBML/Matroska), or whose video track entry lies past the first 1 MiB while an audio entry is inside it
+- Wrong result: file judged sound-only and returned whole, picture included, with no ask on Locate/Several/Find a plane. Node probe: EBML header + 83 81 02 + 83 82 00 01 + picture bytes returned the identical File. Residual of BUG-20261226-55.
+- 2026-12-27 09:18 IST (Claude): the page now walks through the whole file, reads the track type as a number and refuses anything but sound. Proof: web check "BUG-20261226-83 to 86".
+
+### BUG-20261226-85 (P3, PR #73) — extracted sound keeps kept-track boxes and date value verbatim
+- Status: RESOLVED (commit `ad083e3`)
+- Found: 2026-12-27 02:33 IST, at main aff6166
+- Where: crates/dp-serve/src/web/video.js:12,37,78,84-89,124 (TRACK copies tkhd/edts/mdhd/hdlr/minf bodies whole; creationdate data body copied if ≤64 bytes, value not checked as a date)
+- Trigger: video whose sound-track minf/stbl holds a udta/meta note, dinf/dref url with a path, hdlr name with device/place text, or a creationdate value that is not a date
+- Wrong result: those strings are copied into the "sound only" file sent/stored, beyond the date/Android mark docs/WEB.md says are kept. Node probe: GPS string in minf/udta and as the creationdate value both present in output; normal moov/udta GPS correctly stripped. Residual of BUG-20261226-56; crafted/tool-embedded metadata, not a plain iPhone file.
+- 2026-12-27 09:18 IST (Claude): each box of the sound track is copied by a list of what belongs in it, the track's name and data reference are written anew, and only a real date and time is kept. Proof: web check "BUG-20261226-83 to 86".
+
+### BUG-20261226-86 (P3, PR #73) — empty sound track accepted as extracted sound
+- Status: RESOLVED (commit `ad083e3`)
+- Found: 2026-12-27 02:33 IST, at main aff6166
+- Where: crates/dp-serve/src/web/video.js:53-59,121-122,125 (no check that samples/total bytes are non-zero; only pieces.length)
+- Trigger: vide+soun MP4/MOV whose sound index declares 0 samples (1 chunk) or sample sizes all zero
+- Wrong result: a new file with an empty mdat is returned as the taken-out sound instead of the no-sound refusal; Locate says the picture isn't sent and the check/search then fails on no audio. Node probe: both cases returned a new file. Malformed-index residual of BUG-20261226-59.
+- 2026-12-27 09:18 IST (Claude): no bytes of sound counts as no sound, and the page says so. Proof: web check "BUG-20261226-83 to 86".
+
 ### BUG-20261227-01 (P2) — audio stretched by 10 % gave a wrong "found", 1.35 km off
 - Status: DISPUTED (a limit of the method; written down in commit `f6362f3`)
 - Found: Muse's overnight tests, 27 December 2026, branch `claude/project-thread-uixp2g`; number given here
