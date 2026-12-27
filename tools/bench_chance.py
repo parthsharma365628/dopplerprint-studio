@@ -10,16 +10,19 @@ the chance check, not detection in real noise. `--clips` searches real phone rec
 `--jitter`, `--step` and `--wind` make the engine note wander, change once and the air move.
 
 usage: python3 bench_chance.py BIN CACHE DATE OUT_DIR [--n 30] [--jobs 2] [--seed 1]   (needs numpy, pyarrow)
-Prints a summary and writes OUT_DIR/results.jsonl; finished runs are reused.
+Prints a summary and writes OUT_DIR/results.jsonl. Finished runs are reused, and only by the same program, data and settings:
+anything else needs an OUT_DIR of its own.
 """
 import argparse
 import csv
 import datetime as dt
+import hashlib
 import json
 import math
 import random
 import struct
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -123,6 +126,22 @@ def clips(path, date, seed):
     return out
 
 
+def same_as_before(out, a):
+    """Stops when OUT_DIR holds runs made with something else, which would be taken for new measurements."""
+    sha = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
+    day = Path(a.cache) / f"adsb/store/date={a.date}"
+    now = {k: v for k, v in vars(a).items() if k not in ("bin", "cache", "out", "clips", "n", "jobs", "setups", "arms")}
+    now.update(program=sha(a.bin), script=sha(__file__), clips=a.clips and sha(a.clips), cache=str(Path(a.cache).resolve()),
+               flights=hashlib.sha256(repr(sorted((str(p.relative_to(day)), p.stat().st_size, p.stat().st_mtime_ns) for p in day.rglob("*") if p.is_file())).encode()).hexdigest())
+    f = out / "settings.json"
+    old = json.loads(f.read_text()) if f.exists() else None
+    if old is None and any(out.glob("*-*-*.json")):
+        sys.exit(f"{out} holds runs that don't say what they were made with. Use another OUT_DIR.")
+    if old is not None and old != now:
+        sys.exit(f"{out} holds runs made with another {', '.join(sorted(k for k in now.keys() | old.keys() if now.get(k) != old.get(k)))}. Use another OUT_DIR.")
+    f.write_text(json.dumps(now, indent=1))
+
+
 def scenario(c):
     return f"""seed = {c['seed']}
 sample_rate = 4000
@@ -190,6 +209,7 @@ def main():
     setups, arms = a.setups.split(","), a.arms.split(",")
     out, day0 = Path(a.out), dt.datetime.fromisoformat(a.date + "T00:00:00+00:00").timestamp()
     out.mkdir(parents=True, exist_ok=True)
+    same_as_before(out, a)
     cases = clips(a.clips, a.date, a.seed)[:a.n] if a.clips else pick(Path(a.cache) / f"adsb/store/date={a.date}", day0, a.n, a.seed, a.turning, a.rises)
     for c in cases:
         c["jitter"] = a.jitter
