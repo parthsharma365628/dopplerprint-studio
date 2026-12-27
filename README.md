@@ -266,6 +266,8 @@ node tools/web_checks.js                # the site in a real browser (needs Play
 - Noise makes answers less accurate. With wind, traffic, park sounds or voices added to the phone clips, 10 of 15 answers were within 1 km where the second
   listen made a difference, against 29 of 34 on the clips as they are ([research note](docs/research/noise_2026-12-26.md)).
 - A sudden throttle change can put the answer over 1 km off.
+- A recording whose speed was changed, by an editor or a converter, can give a wrong place that shows as found. One pass can't show it: a plane
+  heard 10 % slower sounds like one at another speed and distance.
 - A curve you redraw with **Snap to the nearest line** unticked can give a wrong place that shows as found.
 - The start time is read from videos made by iPhones and Android phones only, and no video from a real phone has been tried. An
   Android video saved again by an editing app can carry the time of that instead, which DopplerPin can't notice.
