@@ -115,7 +115,7 @@ function chart() {
 // ---- showing one result ----
 const DECODE_MAX = 80e6; // bytes; decoding a bigger file could exhaust the page's memory
 async function show(data) {
-  previews++;
+  const me = ++previews;
   const { result: r, geojson } = data, feats = geojson?.features || [];
   map.clear(); test = null; measured = []; pass = -1; closeTool();
   const maybe = data.possible && guess(r), at = maybe ? [maybe.lon, maybe.lat] : answer(r), best = feats.find((f) => f.properties.kind === "candidate" && f.properties.rank === 1);
@@ -147,7 +147,8 @@ async function show(data) {
     try { return data.spec || (data.spectrogram ? await fromEngine(data.spectrogram) : data.blob && data.blob.size <= DECODE_MAX ? await fromFile(data.blob) : null); } catch (e) { console.warn("spectrogram:", e); return null; }
   })();
   const spec = await cur.sound;
-  if (cur?.id !== data.id) return;
+  // Another tab of the same recording, or another page, may have come since.
+  if (me !== previews || cur?.id !== data.id) return;
   const dur = r?.duration_s || spec?.t1 || 0;
   timeline.load({ spec, events, duration: dur });
   player.load(data.blob || null, dur);
@@ -256,10 +257,19 @@ const actions = (job) => ({
   remove: () => confirmRemove(job),
 });
 
+/** Waits until a search that was told to stop has done so. */
+async function stopped(id) {
+  for (let i = 0; i < 60; i++) { if ((await api.getJob(id)).state === "done") return; await new Promise((r) => setTimeout(r, 1000)); }
+  throw new Error("The search hasn't stopped yet, so the recording is still here. Delete it again in a while.");
+}
+
 function confirmRemove(job) {
   const d = h("dialog", { onclose: () => d.remove() }, h("h2", {}, "Delete this recording?"), h("p", {}, `“${job.file_name}” and its results will be removed from this computer. This can't be undone.`),
     h("p", { className: "row" }, h("button", { type: "button", className: "danger", onclick: async () => {
-      try { await api.remove(job.id); spots.set(job.id, null); d.close(); toast("Recording deleted"); if (location.hash === "#recordings") go(); else location.hash = "recordings"; }
+      try {
+        d.close();
+        if ((await api.remove(job.id)).stopping) { toast("Stopping its search first, then it is deleted"); await stopped(job.id); await api.remove(job.id); }
+        spots.set(job.id, null); toast("Recording deleted"); if (location.hash === "#recordings") go(); else location.hash = "recordings"; }
       catch (e) { d.close(); toast(e.message); }
     } }, "Delete"), h("button", { type: "button", onclick: () => d.close() }, "Keep it")));
   document.body.append(d); d.showModal();
@@ -335,7 +345,7 @@ async function preview(blob, mine = route) {
   }
 }
 
-form.addEventListener("file", (e) => preview(e.detail));
+form.addEventListener("file", ({ detail: f }) => { if (f) preview(f); else { previews++; timeline.load({}); player.load(null, 0); $("live").textContent = ""; } });
 form.addEventListener("part", ({ detail: on }) => {
   timeline.part = null;
   if (on) { timeline.part = [timeline.dur * 0.05, timeline.dur * 0.95]; form.part(timeline.part); if (phone.matches) $("dock").scrollIntoView({ block: "end" }); }
@@ -352,10 +362,13 @@ form.addEventListener("area", ({ detail: { center, km } }) => {
 form.addEventListener("locate", async ({ detail: { file, reuse, cut: part, spot, form: f } }) => {
   if (!engine) { form.error("There is no engine behind this page. See the note below."); return; }
   form.busy(part ? "Cutting…" : file ? "Uploading…" : "Starting…");
+  const chosen = file;
   try {
     if (part) { file = await cut(file, ...part); f = { ...f, start: later(f.start, part[0]) }; form.busy("Uploading…"); }
     const job = file ? await api.upload(file, f, (k) => { $("upload").value = k; }) : await api.rerun(reuse, f);
     const at = spot || (reuse && spots.get(reuse)); if (at) spots.set(job.id, spot || [at.lon, at.lat]);
+    // Another recording chosen meanwhile stays, and so does its page.
+    if (form.taking || form.file !== chosen || form.reuse !== reuse) { toast(`${job.file_name} is being searched. It is under My recordings.`); return; }
     form.file = null; form.reuse = job.id;
     location.hash = `job-${job.id}`;
   } catch (e) { form.error(e.message); }
@@ -386,7 +399,7 @@ function progressPanel(job) {
 }
 
 async function openJob(id, mine) {
-  let wait = 700, drawnArea = false, pinned = false;
+  let wait = 700, drawnArea = false, pinned = "";
   for (;;) {
     let job;
     try { job = await api.getJob(id); }
@@ -404,7 +417,7 @@ async function openJob(id, mine) {
       if (s) { const { center: [lng, lat], km } = s; map.area(s.center, km * 1000); map.fit([[lng - km / 85, lat - km / 111], [lng + km / 85, lat + km / 111]], 50, 13); }
     }
     const first = job.state === "running" && job.events.findLast((e) => e.at)?.at;
-    if (first && !pinned) { pinned = true; map.pin("guess", "guess", [first.lon, first.lat], { label: "First match, still checking" }); }
+    if (first && pinned !== `${first.lat} ${first.lon}`) { pinned = `${first.lat} ${first.lon}`; map.pin("guess", "guess", [first.lon, first.lat], { label: "First match, still checking" }); }
     panel(progressPanel(job));
     await new Promise((r) => setTimeout(r, wait)); wait = Math.min(wait * 1.2, 2500);
     if (mine !== route) return;
@@ -483,9 +496,13 @@ async function curves(id, mine) {
 }
 let tracedJob = null;
 tracer.addEventListener("seek", (e) => player.seek(e.detail));
+let asking = false; // a second press would start a second search
 tracer.addEventListener("search", async ({ detail }) => {
+  if (asking) return;
+  asking = true;
   try { location.hash = `job-${(await api.rerun(tracedJob.id, { ...tracedJob.form, settings: null, passes: null, ...detail })).id}`; }
   catch (e) { toast(e.message); }
+  finally { asking = false; }
 });
 
 /** The recordings made after `job`'s sound was first uploaded: every search of it is among them. */

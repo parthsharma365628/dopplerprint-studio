@@ -23,7 +23,7 @@ export const unplaced = (r) => (narrowed(r) ? ["Can't tell the exact spot, only 
 const apart = (r) => ["Places more than a kilometre apart fit this sound about as well.",
   !(r.start?.hi - r.start?.lo <= 20) && "If you know the start time to within 10 seconds, search again with that.",
   new Set((r.aircraft || []).map((a) => a.icao24).filter(Boolean)).size < 2 && "A longer recording with a second plane in it helps.",
-  "Another recording from the same spot can be searched together with this one."].filter(Boolean).join(" ");
+  r.recordings?.length ? "A further recording from the same spot, with other planes than these have, can be added to them." : "Another recording from the same spot can be searched together with this one."].filter(Boolean).join(" ");
 /** Whether the match beat chance and only the exact spot is open: an area to show, with a guess in it, but never an answer. */
 export const narrowed = (r) => r?.status === "inconclusive" && r.reasons?.length === 1 && r.reasons[0].code === "far_spots" && !!r.posterior?.answer;
 /** The best spot of a result that isn't an answer. Older engines leave it in `location`. */
@@ -178,7 +178,7 @@ export function clockSection(c, off) {
   if (c.corrected) return h("section", { id: "clock-check", className: "note" }, h("h2", {}, "The clock was probably wrong"),
     h("p", {}, `The sound fits no start within ${secondsText(c.given_tolerance_s)} of the time given. It does fit if the recording started ${than(off)}, so this answer is for that start.`), known);
   if (c.better_s != null) return h("section", { id: "clock-check", className: "note" }, h("h2", {}, "The clock may be wrong"),
-    h("p", {}, `The sound fits better if the recording started ${than(c.better_s)} than the time given. That is just outside the ${secondsText(c.given_tolerance_s)} allowed, so this answer is only the best within them. Allow more give or take and search again.`));
+    h("p", {}, `The sound fits better if the recording started ${than(c.better_s)} than the time given. That is ${Math.abs(c.better_s) - c.given_tolerance_s <= 20 ? "just " : ""}outside the ${secondsText(c.given_tolerance_s)} allowed, so this answer is only the best within them. Allow more give or take and search again.`));
   return h("section", { id: "clock-check", className: c.far_off ? "note" : "" }, h("h2", {}, c.far_off ? "The clock may be wrong" : "Clock"), known, h("p", {}, known ? "" : best, c.pinned
     ? `No other start within ${secondsText(c.searched_s)} fits, so the sound itself backs the start time.`
     : `The sound can't confirm the start time: other starts fit about as well, the earliest ${than(c.earliest_s)} and the latest ${than(c.latest_s)}.`),
@@ -232,7 +232,7 @@ export function resultPanel(cur, on, chosen) {
     if (truth) out.push(h("p", { className: "truth" }, truthText(truth)));
   }
   if (r && (r.events_found > 0 || r.events_found === 0) && job?.outcome?.status !== "error") out.push(h("section", {}, h("h2", {}, "The curves behind this"),
-    h("p", {}, FROM[r.passes_from] || "The answer rests on the pitch curves traced from the sound."),
+    h("p", {}, FROM[r.passes_from] || !answer(r) && "These pitch curves were traced from the sound and compared with the flights." || "The answer rests on the pitch curves traced from the sound."),
     job?.attempt > 1 && h("p", { className: "note" }, `This was search ${job.attempt} of this recording. Each new try is another chance to match by luck, so trust it less than a first answer.`),
     h("p", {}, h("a", { className: "button", href: `#trace-${job ? job.id : `example-${cur.id}`}` }, job ? "See and fix the curves" : "See how they were found"))));
   if (job?.outcome?.status === "error") out.push(h("section", {}, h("h2", {}, "The curves"),
