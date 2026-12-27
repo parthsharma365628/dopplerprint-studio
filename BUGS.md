@@ -4266,3 +4266,52 @@ one steady tone, noise, 4 kHz and 192 kHz sampling, 60 dB too loud, 70 dB too qu
   On 44 real recordings, each with two setups: 39 right before and after, 19 wrong before and 17 after; better with the time known to 10 s, slightly worse at 2 minutes. It doesn't change the
   answer for the owner's recording, which was decided by the chance check ([measurements](docs/research/line_ends_2026-12-26.md)).
   Proof: `a_line_ends_where_the_plane_fades_not_where_the_wind_does`, `only_a_lasting_fade_at_the_end_counts`.
+
+### BUG-20261227-15 (P3) — Web clock estimate loses its direction
+- Status: IN PROGRESS
+- Found: 2026-12-27 19:33 IST (Muse, PR #75 87a9572 patch review; renumbered 2026-12-27 22:33 IST from BUG-20261227-12, whose ID Claude's far-spots entry took in the repo)
+- Where: crates/dp-serve/src/web/result.js (clockSection, the new known line) using secondsText from explain.js, which formats Math.abs(s)
+- Trigger: a found result whose clock_check.offset_s is negative, e.g. -45
+- Wrong result: the page says "Estimated clock error: 45 seconds", identical for +45 and -45, so the reader cannot tell which way to correct the clock. The text report keeps the sign ({:+.0}). The web check only asserts the +45 case.
+
+### BUG-20261227-16 (P3) — Web search stopped for missing ground heights has no way to ask for flat ground
+- Status: IN PROGRESS
+- Found: 2026-12-27 19:33 IST (Muse, PR #75 87a9572 patch review; renumbered 2026-12-27 22:33 IST from BUG-20261227-13, ID collision with Claude's repo entry)
+- Where: crates/dp-core/src/app/inputs.rs (terrain error text) and the serve form, which gained no flat-ground control; only the CLI sets LocateRequest.flat_ground
+- Trigger: a web (serve) search with downloads off or a failed tile download, so ground heights are missing (BUG-20261227-11 behaviour)
+- Wrong result: the search stops and tells the web user to "use --flat-ground", a flag the page does not offer; the only ways forward are a connection or the command line, neither said on the page.
+
+### BUG-20261227-17 (P3) — WebM blocks for a track that isn't declared count as sound
+- Status: IN PROGRESS
+- Found: 2026-12-27 19:33 IST (Muse, PR #75 87a9572 patch review; renumbered 2026-12-27 22:33 IST from BUG-20261227-14, ID collision with Claude's repo entry)
+- Where: crates/dp-serve/src/web/webm.js (webmSound: sound += … for every SimpleBlock/BlockGroup block, without reading its track number)
+- Trigger: a WebM/MKV declaring one sound track (say track 1) whose only blocks carry payload for another track number (say 2)
+- Wrong result: the file passes the BUG-20261227-09 empty-sound check and is sent, but holds no decodable sound for the declared track, so it fails later instead of being refused as holding no sound.
+
+### BUG-20261227-18 (P3) — The far-spots message tells the reader to do what they may already have done
+- Status: IN PROGRESS
+- Found: 2026-12-27 22:33 IST (Muse, PR #75 915ff8e patch review)
+- Where: crates/dp-core/src/app/posterior.rs (far_spots_message, unconditional advice) and crates/dp-serve/src/web/explain.js (far_spots tip)
+- Trigger: a far_spots result from a search whose start was already given to within 10 seconds (16 of 55 such searches in Claude's own table now end can't-tell), or a recording that already has another plane in it
+- Wrong result: the message says "A start time known to within 10 seconds, or a recording with another plane in it, can tell them apart" and the web tip says to search again with a start known to a few seconds, with no sign the reader already did that, so the only advice offered is a loop.
+
+### BUG-20261227-19 (P3) — The far-spots percentage can round up to the 40 % it failed
+- Status: IN PROGRESS
+- Found: 2026-12-27 22:33 IST (Muse, PR #75 915ff8e patch review)
+- Where: crates/dp-core/src/app/posterior.rs (far_spots_message: only {:.0}%)
+- Trigger: within_1km between 0.395 and 0.40, which is under the NEAR_LIKELY gate
+- Wrong result: the message reads "only 40% of the probability lies within a kilometre of it" for an answer refused for having less than 40 %, contradicting the rule as stated in docs/USAGE.md.
+
+### BUG-20261228-01 (P3) — Share card and saved report contradict the narrowed verdict
+- Status: IN PROGRESS
+- Found: 2026-12-28 00:33 IST (Muse, PR #75 merge b7580e9 patch review)
+- Where: crates/dp-serve/src/web/card.js:20,28, crates/dp-serve/src/web/report.js:94,106 (unchanged in this diff)
+- Trigger: save a picture/report for a sole-far_spots (narrowed) result
+- Wrong result: title "Can't tell where this was recorded", then the new reason message ("narrows it down to an area of N km²…") followed by "The evidence isn't strong enough, so no location is given. This says nothing for or against any place." The evidence was strong enough to beat chance and the app does give an area; the card/report also omit the area, guess and region caveats entirely (no map, since answer() is null), and the offer dialogs still say it "gives no location". Safe direction privacy-wise, but the shared artefact misstates the result; the new web check doesn't cover card/report for narrowed.
+
+### BUG-20261228-02 (P3) — Narrowed result with possible matches shows no area under an "only the area" heading
+- Status: IN PROGRESS
+- Found: 2026-12-28 00:33 IST (Muse, PR #75 merge b7580e9 patch review)
+- Where: crates/dp-serve/src/web/result.js:208,211,217 (narrowed(r) && !match), crates/dp-serve/src/web/app.js:438-439 (first possible match auto-opened for any non-found result with possible)
+- Trigger: sole-far_spots result that also has possible matches (rival flights within margin, or any many-days search, where possible is kept even for one pick)
+- Wrong result: heading says "Can't tell the exact spot, only the area", but the area section, region map and chance section are all suppressed because a possible match is chosen; the reader instead gets the possible flight's spot (copyable, "Possible, not confirmed") and its map, which has no region. The text report for the same result does show guess + possible list.
