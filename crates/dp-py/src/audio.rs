@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use dp_core::audio::{self, Audio, SpecParams, WhitenParams};
 use dp_core::events::{self, DiscoverConfig, Ridge};
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -29,7 +30,14 @@ fn probe(py: Python<'_>, path: PathBuf) -> PyResult<Bound<'_, PyAny>> {
     json_loads(py, audio::probe(&path)?.to_json()?)
 }
 
+fn wrong(e: impl std::fmt::Display) -> PyErr {
+    PyValueError::new_err(e.to_string())
+}
+
 fn to_audio(samples: PyReadonlyArray1<'_, f32>, sr: u32) -> PyResult<Audio> {
+    if !(100..=1_000_000).contains(&sr) {
+        return Err(wrong(format!("sr must be a sample rate in Hz, not {sr}")));
+    }
     Ok(Audio {
         sample_rate: sr,
         samples: samples.as_slice()?.to_vec(),
@@ -60,6 +68,10 @@ fn log_spectrogram<'py>(
         f_max,
         bins_per_octave: bpo,
     };
+    p.check().map_err(wrong)?;
+    if let Some(m) = mains_hz.filter(|m| !dp_core::app::MAINS_HZ.contains(m)) {
+        return Err(wrong(format!("mains_hz is the frequency of the power grid, 50 or 60, not {m}")));
+    }
     let w = WhitenParams {
         mains_hz,
         ..Default::default()
@@ -90,7 +102,7 @@ fn discover<'py>(
     params: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let cfg = match params {
-        Some(d) => DiscoverConfig::from_json(&py.import("json")?.call_method1("dumps", (d,))?.extract::<String>()?)?,
+        Some(d) => DiscoverConfig::from_json(&py.import("json")?.call_method1("dumps", (d,))?.extract::<String>()?).map_err(wrong)?,
         None => DiscoverConfig::default(),
     };
     let a = to_audio(samples, sr)?;
@@ -107,10 +119,17 @@ fn fit_cv<'py>(
     f: PyReadonlyArray1<'py, f64>,
     c: f64,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let (n, m) = (t.len()?, f.len()?);
+    if n != m {
+        return Err(wrong(format!("t and f must have the same length; they have {n} and {m}")));
+    }
+    if !(100.0..=2000.0).contains(&c) || t.as_slice()?.iter().chain(f.as_slice()?).any(|v| !v.is_finite()) {
+        return Err(wrong("t, f and c must be real numbers, and c a speed of sound in m/s"));
+    }
     let ridge = Ridge {
         t: t.as_slice()?.to_vec(),
         f_hz: f.as_slice()?.to_vec(),
-        snr: vec![1.0; t.len()?],
+        snr: vec![1.0; n],
     };
     let fit = py.detach(|| events::fit_cv(&ridge, c));
     json_loads(py, events::fit_to_json(&fit)?)
