@@ -1073,7 +1073,7 @@ None NECESSARY; all OPTIONAL/PROPOSED, bugs first. Claude evaluate ACCEPTED/REJE
 - FEAT-20261228-01: best-first/branch-and-bound hypothesis enumeration, provably cheapest under cap (BUG-20261228-09).
   - DONE (2026-12-28 03:29 IST, Claude): built as the fix of BUG-20261228-09 (7898439), for full matches. Partial ones keep the limited walk, as they only stand in when no full match is found.
 - FEAT-20261228-02: DEM coverage/valid-fraction gate over search disc + missing-tile provenance in raster header, invalidate stale nodata (BUG-10/-11).
-  - DONE (2026-12-28 03:29 IST, Claude): built as the fixes of BUG-20261228-10 and -11 (b682718, 1f6ead4). The stored height map names the tiles it was made without.
+  - DONE (2026-12-28 03:29 IST, Claude): built as the fixes of BUG-20261228-10 and -11 (b682718, 1f6ead4). A stored height map names the tiles it was made from, so a missing one is noticed.
 - FEAT-20261228-03: ingest expected-date/majority validation, refuse replace day on implausible parse/other-day fraction; whole_trace-validate fetched traces before coverage spans (BUG-12/-13).
   - DONE (2026-12-28 03:29 IST, Claude): built as the fixes of BUG-20261228-12 and -13 (7fcea4b).
 - FEAT-20261228-04: time-shift flight-log tracks for decoys, or mark log-match chance check not comparable (BUG-14).
