@@ -4724,3 +4724,68 @@ one steady tone, noise, 4 kHz and 192 kHz sampling, 60 dB too loud, 70 dB too qu
 - Checks run for BUG-20261228-03 to -49: all 119 browser checks, those of dp-serve and dp-cli, dp-core's own and `app_locate`.
   22 browser checks were run in a second go, after most of them had timed out while other work kept the machine busy.
   Not run: a GPU, a Mac, Windows, a phone, the Python package from Python.
+
+### BUG-20261228-50 (P2) — WebM DocType-long and duplicate codec/setup elements carry metadata through stripping
+- Status: RESOLVED (commit `99441ed`)
+- Found: 2026-12-28 03:33 IST, PR #76 head 972ec8c patch review (residual of BUG-20261228-38)
+- Where: crates/dp-serve/src/web/webm.js (inside(): DOCTYPE branch validates first 16 bytes only, never blanks; codec/setup overwritten by later duplicate CodecID/CodecPrivate, only last validated/truncated)
+- Trigger: WebM DocType element ~100 bytes starting webm\0…, or a first CodecID/CodecPrivate with arbitrary text followed by a valid second one
+- Wrong result: trailing/earlier bytes kept verbatim in the stripped output (original file returned if nothing else removed); "no field can carry words along" overclaimed. Non-Opus/Vorbis CodecPrivate up to 64 bytes and malformed Opus setup <=19 bytes also kept verbatim.
+- 2026-12-28 04:05 IST (Claude): the kind of file has to be short and read whole, a second name or set-up is refused, an Opus set-up has to begin as one, and others may hold 8 bytes (FLAC its 42). Check: `web_checks.js "BUG-20261228-38"`.
+
+### BUG-20261228-51 (P2) — Audio-only and non-MP4/WebM containers renamed as audio still upload whole with metadata
+- Status: RESOLVED (commit `99441ed`)
+- Found: 2026-12-28 03:33 IST, PR #76 head 972ec8c patch review (residual of BUG-20261228-07)
+- Where: crates/dp-serve/src/web/video.js (container() sniffs MP4-family/EBML only; hidden() false => soundOnly() returns file untouched)
+- Trigger: audio-only MP4/WebM with GPS/tags renamed to an audio name; AVI/WMV/MPEG-TS/FLV renamed .mp3 with audio/* MIME; ISO-BMFF starting with styp/sidx/uuid; WebM with Cluster/unknown-size element before Tracks; MP4 whose first moov has no vide but a second does
+- Wrong result: file uploaded/stored whole with picture/metadata, no warning. Server-side there is still no sniffing at all (FEAT-20261228-07 DONE is browser-path only), so a direct API client bypasses stripping entirely.
+- 2026-12-28 04:05 IST (Claude): AVI, FLV and MPEG streams, a picture in a second index and sound before the track list count as video under any name, and are never sent unasked. Left on purpose: a recording that is sound alone keeps its notes, as its time is read from them, and goes only to this computer. For the same reason the server doesn't look: someone who calls it directly sends a file to themselves. ASF is not told apart, as it holds sound files too. Check: `web_checks.js "BUG-20261228-07"`.
+
+### BUG-20261228-52 (P3) — Audio hole-filling misses the second hole and a hole in the first interval
+- Status: RESOLVED (commit `3e63684`)
+- Found: 2026-12-28 03:33 IST, PR #76 head 972ec8c patch review (residual of BUG-20261228-43)
+- Where: crates/dp-core/src/audio/decode.rs (Gaps::missing/gave: inserted silence counted in gave(mono.len()) as previous packet's samples; min-step tracker absorbs first interval before testing it)
+- Trigger: 20 ms packets at 0/100/200 ms (second 80 ms hole measured as 0), or first observed interval itself a hole (0 then 100 ms)
+- Wrong result: silence not inserted, later audio shifts earlier than container timestamps claim — the original -43 failure mode. Holes over LONGEST x previous packet and zero-sample packets also silently unfilled, no cut_short.
+- 2026-12-28 04:05 IST (Claude): when a packet's stated length agrees with its sound, a hole is one from the first packet on. The second hole was missed for the same reason, not because silence was counted: `gave` is called before it is put in. A file that gives no lengths still needs one packet that follows closely. Test: `a_hole_in_the_times_of_a_container_becomes_silence_too`.
+
+### BUG-20261228-53 (P3) — measure.sh still exits 0 when the named test runs and fails
+- Status: DISPUTED
+- Found: 2026-12-28 03:33 IST, PR #76 head 972ec8c patch review (residual of BUG-20261228-25)
+- Where: tools/measure.sh (test pipeline cargo … | tee | { grep -vE … || true; }, pipeline status is the always-true grep group, no pipefail)
+- Trigger: measure.sh <test> where the test exists and fails
+- Wrong result: script exits 0; new check only catches "no such test". Claude's "every script named here ends with a failure" overclaimed (others syntax-checked only).
+- 2026-12-28 04:05 IST (Claude): the script has `set -euo pipefail` in its third line, so the pipeline gives cargo's own exit code. Tried with a cargo
+  that runs one test and ends with 101: measure.sh ends with 101, and with 0 when it ends with 0.
+
+### BUG-20261228-54 (P3) — Release tag-move failure only warns; zip still publishes under stale tag
+- Status: RESOLVED (commit `3afb50e`)
+- Found: 2026-12-28 03:33 IST, PR #76 head 972ec8c patch review (residual of BUG-20261228-29)
+- Where: .github/workflows/mac-app.yml, .github/workflows/windows-app.yml (PATCH git/refs/tags force-move before upload; failure emits :: and publishing proceeds)
+- Trigger: tag PATCH refused/fails, or upload fails after tag moved
+- Wrong result: new zip/notes under a tag still pointing at the first build with a green workflow (original provenance bug plus a log line), or tag at new commit with old zip/notes. Publish steps main-only, not run.
+- 2026-12-28 04:05 IST (Claude): the step now ends when the tag can't be moved, before anything is uploaded. Only runs on `main`, so not seen yet.
+
+### BUG-20261228-55 (P3) — Plane-coming accepts previous place's planes when place is cleared
+- Status: RESOLVED (commit `25a268d`)
+- Found: 2026-12-28 03:33 IST, PR #76 head 972ec8c patch review (residual of BUG-20261228-23)
+- Where: crates/dp-serve/src/web/coming.js (stale check next_place && next_place !== near)
+- Trigger: change/clear the rough place to empty while a coming request is in flight
+- Wrong result: place() null makes the check false, old place's planes accepted and shown.
+- 2026-12-28 04:05 IST (Claude): any change of place drops the answer, also to none; the page then asks for a place. Check: `web_checks.js "BUG-20261228-23"`.
+
+### BUG-20261228-56 (P3) — Several-recordings still extracts unbounded silent/oversize files
+- Status: RESOLVED (commit `25a268d`)
+- Found: 2026-12-28 03:33 IST, PR #76 head 972ec8c patch review (residual of BUG-20261228-22)
+- Where: crates/dp-serve/src/web/several.js (take(): known()/same() run on every file before room check; silent/stuck/too-big files don't consume room)
+- Trigger: folder of many oversize/silent/duplicate videos beyond the table limit
+- Wrong result: each is still read/extracted one by one; "no more are read than fit in the table" overclaimed. Web check only tests a duplicate; full table not tried (Claude).
+- 2026-12-28 04:05 IST (Claude): a sound over the limit is not read, and reading ends after as many unusable files as the table holds; the page says how many were not looked at. That end has no check of its own.
+
+### BUG-20261228-57 (P3) — bench_chance settings.json poisons an OUT_DIR that produced no results
+- Status: RESOLVED (commit `7ad084c`)
+- Found: 2026-12-28 03:33 IST, PR #76 head 972ec8c patch review (new in BUG-20261228-06 fix)
+- Where: tools/bench_chance.py (same_as_before() writes settings.json before any case runs; mismatch refuses reuse regardless of existing results)
+- Trigger: first run interrupted/fails before any --*.json (or clips()/pick() fails after settings written), rerun same OUT_DIR with different seed/program
+- Wrong result: refused, demanding a new OUT_DIR, though nothing reusable is present.
+- 2026-12-28 04:05 IST (Claude): the settings only count once there are runs or sound made for them. Tried by hand both ways.
