@@ -186,6 +186,26 @@ fn damaged_spots_become_silence_of_the_same_length() {
     assert!(e.to_string().contains("too damaged"), "{e:#}");
 }
 
+/// BUG-20261228-43: the reader itself passes over what it can't make out. The sound behind it must stay at its time, and
+/// sound that is lost with it has to be told.
+#[test]
+fn a_hole_in_a_container_with_times_keeps_what_follows_in_place() {
+    let (all, info) = decode_bytes("whole.webm", &fixture("tone250.webm")).unwrap();
+    assert!(!info.cut_short);
+    let n = fixture("tone250.webm").len();
+    let (mut kept, mut cut) = (0, 0);
+    for at in (n / 4..n * 3 / 4).step_by(n / 40) {
+        let mut b = fixture("tone250.webm");
+        b[at..at + 600].fill(0xFF);
+        let (a, info) = decode_bytes(&format!("hole{at}.webm"), &b).unwrap();
+        eprintln!("{at}: {:.2} s, {} skipped, cut short: {}", a.duration_s(), info.skipped_packets, info.cut_short);
+        let whole = (a.duration_s() - all.duration_s()).abs() < 0.05;
+        assert!(whole != info.cut_short, "{at}: {} s of {}", a.duration_s(), all.duration_s());
+        if whole { kept += 1 } else { cut += 1 }
+    }
+    assert!(kept > 0 && cut > 0, "{kept} {cut}");
+}
+
 /// Float samples as a crash leaves them, in a file that is marked as one that may pass 4 GB.
 #[test]
 fn numbers_that_are_no_sound_are_left_out() {
