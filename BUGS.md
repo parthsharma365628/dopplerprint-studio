@@ -2865,3 +2865,38 @@ own spectrogram shows each pitch relative to its own usual level, so the mean in
 - Where: .github/workflows/windows-app.yml and mac-app.yml publish steps (gh release delete-asset ... || true)
 - Trigger: delete-asset fails (API/permission/asset name drift) after new zip upload
 - Wrong result: workflow stays green and old-named Dopplerprint-Windows.zip / Dopplerprint-Mac.zip remains downloadable and goes stale, contrary to PR claim "publishing removes the old-named zips". No later step verifies asset list.
+
+### BUG-20261227-01 (P2) — audio stretched by 10 % gave a wrong "found", 1.35 km off
+- Status: DISPUTED (a limit of the method; written down in commit `f6362f3`)
+- Found: Muse's overnight tests, 27 December 2026, branch `claude/project-thread-uixp2g`; number given here
+- Trigger: a recording slowed down by 10 %, searched with the true start time
+- Wrong result: found, low confidence, 1.35 km from the true spot
+- 2026-12-27 09:14 IST (Claude): not reproduced as found: slowed by 10 %, the test flyover gives "can't tell" at 3 settings (30 s, 60 s and 120 s; 4 and 10 km). Slowed by 2 and 5 % and
+  sped up by 10 % it is found 28, 81 and 244 m off. The scores (140, 137, 143) are as good as the true recording's (142), so a check on the sound can't tell them apart:
+  a changed speed looks like another speed, distance and engine note. Stricter checks would lose right answers instead. README, Known limits, now says so.
+
+### BUG-20261227-02 (P2) — Find a plane: wrong heading without a warning when microphone places are swapped
+- Status: RESOLVED (commit `176cf4e`)
+- Found: Muse's overnight tests, 27 December 2026; number given here
+- Trigger: two of three places exchanged between recordings
+- Wrong result: one flight, wrong heading, nothing said
+- 2026-12-27 09:14 IST (Claude): the other orders of the places are solved too. If one fits clearly better there is no answer and the page names the places; if one merely fits too, the
+  answer carries a request to check. Proof: all 5 wrong orders of `tests/fixtures/plane` now give no
+  answer (2 as mixed up, 3 because nothing fits), the right order is still found at 278°; test `mixed_up_places_are_noticed`; 810 simulated runs in
+  docs/research/plane_from_microphones_2026-12-25.md. Left: an exchange that fits equally well (2 to 9 %) is answered wrongly, with the request to check. Two microphones always do.
+
+### BUG-20261227-03 (P2) — long digital silence stops the plane from being heard
+- Status: RESOLVED (commit `c9b8689`)
+- Found: Muse's overnight tests, 27 December 2026; number given here
+- Trigger: as much silence (zeros) as sound, or more
+- Wrong result: no aircraft pass found
+- 2026-12-27 09:14 IST (Claude): reproduced with 120 to 600 s of zeros around the 120 s test flyover, 0 passes each. Frames without any sound are now left out of every running level. Proof: the
+  same five files give the one pass at the same moment and note; test `digital_silence_does_not_hide_a_pass`, and `silence_does_not_change_how_the_sound_looks` for the second
+  engine. The passes found in the 40 phone clips are byte for byte the same as before.
+
+### BUG-20261227-04 (P3) — start time in some WAV files is ignored
+- Status: RESOLVED (commit `8d85f76`)
+- Found: Muse's overnight tests, 27 December 2026; number given here
+- Trigger: WAV with an `ICRD` date that ends in a zero byte, as ffmpeg writes it
+- Wrong result: start time unknown
+- 2026-12-27 09:14 IST (Claude): the zero byte was read as part of the date. Proof: test `wav_date_ending_in_a_zero_byte_is_read`.
