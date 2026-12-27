@@ -171,7 +171,11 @@ impl Video {
                     let inside = |f: &mut File, (s, n), k| find_box(f, s, s + n, k);
                     let hdlr = inside(&mut f, (start, end - start), b"mdia").and_then(|b| inside(&mut f, b, b"hdlr"));
                     let mut head = [0u8; 12];
-                    v.picture |= hdlr.is_some_and(|(at, n)| n >= 12 && f.seek(SeekFrom::Start(at)).and_then(|_| f.read_exact(&mut head)).is_ok() && &head[8..] == b"vide");
+                    let picture = hdlr.is_some_and(|(at, n)| n >= 12 && f.seek(SeekFrom::Start(at)).and_then(|_| f.read_exact(&mut head)).is_ok() && &head[8..] == b"vide");
+                    // A single picture is the cover of a piece of sound, not a video.
+                    let sizes = [b"mdia", b"minf", b"stbl", b"stsz"].iter().try_fold((start, end - start), |b, k| inside(&mut f, b, k)).filter(|(_, n)| *n >= 12);
+                    let cover = picture && sizes.is_some_and(|(at, _)| f.seek(SeekFrom::Start(at)).and_then(|_| f.read_exact(&mut head)).is_ok() && head[8..] == 1u32.to_be_bytes());
+                    v.picture |= picture && !cover;
                 }
                 b"meta" => v.notes(&mut f, start, end),
                 // Where converters such as ffmpeg put them.
@@ -207,7 +211,7 @@ impl Video {
             rest = &rest[size..];
         }
         let Some(date) = date else { return };
-        self.apple_date = find_box(f, start, end, b"ilst")
+        let said = find_box(f, start, end, b"ilst")
             .and_then(|(s, n)| find_box(f, s, s + n, &date.to_be_bytes()))
             .and_then(|(s, n)| find_box(f, s, s + n, b"data"))
             .filter(|(_, n)| (9..=64).contains(n))
@@ -216,6 +220,11 @@ impl Video {
                 f.seek(SeekFrom::Start(s + 8)).and_then(|_| f.read_exact(&mut b)).ok()?;
                 String::from_utf8(b).ok()
             });
+        // A second list without a readable date doesn't undo the first.
+        let reads = |d: &Option<String>| d.as_deref().is_some_and(|d| parse_instant(d).is_ok());
+        if !reads(&self.apple_date) {
+            self.apple_date = said.or(self.apple_date.take());
+        }
     }
 }
 
@@ -344,6 +353,15 @@ mod tests {
             assert_eq!(time(track(name, b"vide"), notes(head, &[("com.apple.quicktime.make", "Apple"), ("com.apple.quicktime.software", "26.1")])), FileTime::Unknown);
         }
         assert_eq!(time(track(b"trak", b"vide"), bx(b"udta", &notes(&[0; 4], &iphone))), made("QuickTime creationdate"));
+        // BUG-20261226-61: a second list that names the date without giving one.
+        let empty = bx(b"meta", &[bx(b"hdlr", &[0; 24]), bx(b"keys", &[&[0, 0, 0, 0, 0, 0, 0, 1][..], &bx(b"mdta", b"com.apple.quicktime.creationdate")].concat())].concat());
+        assert_eq!(time(track(b"trak", b"vide"), [notes(&[], &iphone), bx(b"udta", &empty)].concat()), made("QuickTime creationdate"));
+        // BUG-20261226-62: a cover picture doesn't make a sound file a video, while two pictures do.
+        let pictures = |n: u32| {
+            let stbl = bx(b"minf", &bx(b"stbl", &bx(b"stsz", &[&[0; 8][..], &n.to_be_bytes()].concat())));
+            bx(b"trak", &bx(b"mdia", &[bx(b"hdlr", &[&[0; 8][..], b"vide", &[0; 12]].concat()), stbl].concat()))
+        };
+        assert_eq!((time(pictures(1), vec![]), time(pictures(2), vec![])), (made("MP4 creation_time"), FileTime::Unknown));
         // Without a picture nothing changes.
         assert_eq!(time(vec![], vec![]), made("MP4 creation_time"));
         // Lengths that lie end the reading, and nothing else.
