@@ -85,10 +85,10 @@ function flyNow() {
   if (!at || !cur?.start) { $("live").textContent = ""; hud.show(null); $("callout").hidden = true; return; }
   const t = cur.start + player.t, flight = flightAt(player.t);
   const s = map.fly(flight, t, at, cur.ground);
-  $("live").textContent = !s ? "" : `Plane ${metresText(s.range)} away${s.delay === null ? "" : `, heard ${s.delay.toFixed(1)} s late`}${s.shift ? `, pitch ${Math.abs((s.shift - 1) * 100).toFixed(0)}% ${s.shift >= 1 ? "high" : "low"}` : ""}.`;
+  $("live").textContent = !s ? "" : cur.flat ? "How far away it was can't be told without its height." : `Plane ${metresText(s.range)} away${s.delay === null ? "" : `, heard ${s.delay.toFixed(1)} s late`}${s.shift ? `, pitch ${Math.abs((s.shift - 1) * 100).toFixed(0)}% ${s.shift >= 1 ? "high" : "low"}` : ""}.`;
   hud.show(cur.flat ? null : s); // a height nobody could tell isn't shown
   const reg = flight && cur.result.aircraft?.find((a) => a.icao24 && a.icao24 === flight.p.icao24)?.registration;
-  $("callout").textContent = s && cur.flat ? "Plane, height unknown" : s ? `${reg || flight.p.icao24?.toUpperCase() || "Plane"}, ${heightText(s.height)} ${s.sea ? "above the sea" : "up"}` : "";
+  $("callout").textContent = s && cur.flat ? `${cur.several ? "Possible plane" : "Plane"}, height unknown` : s ? `${cur.several ? "Possible plane" : reg || flight.p.icao24?.toUpperCase() || "Plane"}, ${heightText(s.height)} ${s.sea ? "above the sea" : "up"}` : "";
 }
 map.addEventListener("land", () => {
   if (!cur?.mic) return;
@@ -559,14 +559,14 @@ async function showPlane(answer, which, mine) {
   previews++; map.clear(); test = null; measured = []; pass = -1; closeTool();
   const at = r.recordings.map((m) => [m.lon, m.lat]), f = r.flights[which], line = (x) => ({ type: "LineString", coordinates: x.track });
   const flights = r.flights.map((x, i) => new Flight({ properties: { id: i, times: x.times.map((t) => START + t), engine: "piston" }, geometry: line(x) }));
-  cur = { plane: at, flat: f.height_m === null, title, result: { duration_s: r.duration_s }, mic: at[0], start: START, ground: 0, flights: [flights[which]],
+  cur = { plane: at, flat: f.height_m === null, several: r.status !== "found", title, result: { duration_s: r.duration_s }, mic: at[0], start: START, ground: 0, flights: [flights[which]],
     events: [{ matched: true, flight_id: which, t_cpa_s: r.recordings[0].closest_s, curve: { harmonic: r.curve.harmonic, fit: r.curve.fit, ridge: r.curve.fit } }] };
   const me = cur;
   map.set({ showCoverage: false, picking: false });
   map.put("tracks", r.flights.map((x, i) => ({ type: "Feature", properties: { hit: i === which, id: i }, geometry: line(x) })));
   map.put("region", [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [f.region] } }]);
   map.paths(at[0], 0, flights.map((flight, i) => ({ flight, hit: i === which })), [START, START + r.duration_s]);
-  at.forEach((p, i) => map.pin(`mic${i}`, "mic", p, { label: `Mic ${i + 1}` }));
+  at.forEach((p, i) => map.pin(`mic${i}`, "mic", p, { label: `Mic ${answer.numbers?.[i] ?? i + 1}` }));
   viewable(!cur.flat); frame(); repaint();
   timeline.load({ events: cur.events, duration: r.duration_s }); player.load(blob, r.duration_s); player.tone = toneOf(cur.events); player.emit("state");
   chart(); dock(); player.seek(Math.max(0, f.times[0] + 0.5)); // the path is only known from where it was first heard
@@ -656,7 +656,7 @@ async function stopFilm() {
 player.addEventListener("state", () => { if (!filming) return; if (player.playing) filming.resume(); else if (player.t >= player.dur) stopFilm(); else filming.pause(); });
 /** What a saved picture says under the map. */
 const words = () => ({
-  title: cur?.plane ? "A plane's path from the sound at known places. Tested on simulated planes only" : cur?.possible ? `Possible, not confirmed: ${coordText(cur.mic[1], cur.mic[0])}` : cur?.mic ? `Recorded near ${coordText(cur.mic[1], cur.mic[0])}` : cur?.result ? "Can't tell where this was recorded" : "DopplerPin",
+  title: cur?.plane && cur.several ? "One of several paths that fit the sound, and it can't tell which. Tested on simulated planes only" : cur?.plane ? "A plane's path from the sound at known places. Tested on simulated planes only" : cur?.possible ? `Possible, not confirmed: ${coordText(cur.mic[1], cur.mic[0])}` : cur?.mic ? `Recorded near ${coordText(cur.mic[1], cur.mic[0])}` : cur?.result ? "Can't tell where this was recorded" : "DopplerPin",
   line: [cur?.id && "Sample, not a recording of yours", cur?.title, cur?.result?.confidence && `confidence ${cur.result.confidence.level}`, dayFirst(cur?.result?.clock?.start_utc)].filter(Boolean).join(", "), note: $("callout").textContent,
 });
 $("wide").onclick = () => {

@@ -82,7 +82,7 @@ export class PlaneForm extends EventTarget {
     m.clear = h("button", { type: "button", className: "plain", hidden: true, onclick: () => this.choose(m, null) }, "Take it out");
     m.place = h("input", { id: id("place"), autocomplete: "off", inputMode: "text", placeholder: "40.42460, -83.21200", oninput: () => this.moved(m) });
     m.when = h("input", { id: id("when"), autocomplete: "off", oninput: () => this.say.replaceChildren() }); m.label = h("span", {});
-    m.here = h("button", { type: "button", id: id("here"), onclick: () => { m.when.value = clockText(m.audio.currentTime); this.say.replaceChildren(); } }, "The clap is where the player is");
+    m.here = h("button", { type: "button", id: id("here"), onclick: () => { m.when.value = m.clap = clockText(m.audio.currentTime); this.say.replaceChildren(); } }, "The clap is where the player is");
     m.el = h("fieldset", { className: "plane-mic" }, h("legend", {}, `Recording ${n}${i === 2 ? " (optional, but much better)" : ""}`),
       m.pick, h("label", { className: "drop", htmlFor: m.pick.id }, m.name), m.audio, m.clear,
       h("label", {}, "Where the microphone was", m.place), h("p", {}, h("button", { type: "button", id: id("map"), onclick: () => { this.picking = m; this.dispatchEvent(new Event("pickplace")); } }, "Pick it on the map")),
@@ -107,6 +107,8 @@ export class PlaneForm extends EventTarget {
   }
   take(m, file) {
     m.busy = false;
+    // Another recording was made at another time, and maybe at another place.
+    if (m.file) { m.clap = m.time = m.when.value = m.place.value = ""; m.at = null; this.dispatchEvent(new Event("places")); }
     if (m.audio.src) URL.revokeObjectURL(m.audio.src);
     m.file = file; m.name.textContent = file ? file.name : "Choose a recording"; m.clear.hidden = m.audio.hidden = !file; m.here.hidden = !file || this.clocks !== "clap";
     if (file) m.audio.src = URL.createObjectURL(file); else m.audio.removeAttribute("src");
@@ -131,26 +133,27 @@ export class PlaneForm extends EventTarget {
       recordings.push({ name: m.file.name, lat: m.at[1], lon: m.at[0], at_s, bytes: m.file.size });
     }
     if (this.most && used.some((m) => m.file.size > this.most)) return { wrong: "One of the recordings is too big. Cut it down to the few minutes with the plane.", el: used.find((m) => m.file.size > this.most).pick };
-    return { clocks: this.clocks, recordings, files: used.map((m) => m.file) };
+    return { clocks: this.clocks, recordings, files: used.map((m) => m.file), numbers: used.map((m) => m.i + 1) };
   }
   async send() {
-    if (this.asking) return;
+    if (this.asking || !this.engine) return; // Enter sends a form too
     const v = this.values();
     if (v.wrong) { this.say.textContent = v.wrong; v.el.focus(); return; }
     this.say.replaceChildren(); this.asking = new AbortController(); this.go.disabled = true; this.go.textContent = "Listening…"; this.halt.hidden = false;
     try {
       const result = await findPlane(v, this.asking.signal);
-      this.answer = { result, blob: v.files[0], title: v.recordings[0].name };
+      this.answer = { result, blob: v.files[0], title: v.recordings[0].name, numbers: v.numbers };
       this.dispatchEvent(new Event("found"));
     } catch (e) { this.say.textContent = this.asking.signal.aborted ? "" : e.message; }
     this.asking = null; this.go.disabled = false; this.go.textContent = "Find the plane"; this.halt.hidden = true;
   }
-  mounted(engine) { this.none.hidden = !!engine; this.go.disabled = !engine || !!this.asking; this.most = engine?.max_upload_bytes; }
+  mounted(engine) { this.engine = engine; this.none.hidden = !!engine; this.go.disabled = !engine || !!this.asking; this.most = engine?.max_upload_bytes; }
 }
-const clockText = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+// Rounded first, so that 59.96 s doesn't become 0:60.0.
+const clockText = (s) => { const t = Math.round(s * 10) / 10, m = Math.floor(t / 60 + 1e-9); return `${m}:${Math.max(0, t - 60 * m).toFixed(1).padStart(4, "0")}`; };
 
 /** The answer in words. `which` is the flight on show and `choose(i)` shows another. */
-export function planePanel({ result: r, example }, which, choose) {
+export function planePanel({ result: r, example, numbers }, which, choose) {
   const f = r.flights[which], again = h("p", {}, h("a", { className: "button", href: "#plane" }, example ? "Try your own recordings" : "Change the recordings"));
   if (r.status !== "found" && r.status !== "several") return [h("h1", {}, "Can't tell where the plane was"), h("p", { className: "lead" }, r.message), untested(), again];
   const one = r.status === "found", pm = (text) => h("small", {}, ` give or take ${text}`), row = (k, ...v) => [h("dt", {}, k), h("dd", {}, v)];
@@ -164,7 +167,7 @@ export function planePanel({ result: r, example }, which, choose) {
       row("Direction", `${compass(f.heading_deg, true)}, ${String(Math.round(f.heading_deg) % 360).padStart(3, "0")}°`, pm(`${Math.max(1, Math.round(f.heading_pm))}°`)),
       row("Height", f.height_m === null ? "Can't tell. It passed too far to the side." : [heightText(f.height_m), " above the microphones", pm(heightText(f.height_pm))]),
       row("Place", "The dashed outline on the map", pm(metresText(f.reach_m)))),
-    h("section", {}, h("h2", {}, "How near it came"), h("dl", {}, r.recordings.map((m, i) => row(`Mic ${i + 1}`, `${metresText(f.nearest[i].distance_m)} away`, h("small", {}, ` ${m.name}, heard passing at ${clockAt(m.closest_s)}${m.passes > 1 ? `, one of ${m.passes} passes in it` : ""}`))))),
+    h("section", {}, h("h2", {}, "How near it came"), h("dl", {}, r.recordings.map((m, i) => row(`Mic ${numbers?.[i] ?? i + 1}`, f.height_m === null ? "Can't tell without the height" : `${metresText(f.nearest[i].distance_m)} away`, h("small", {}, ` ${m.name}, heard passing at ${clockAt(m.closest_s)}${m.passes > 1 ? `, one of ${m.passes} passes in it` : ""}`))))),
     r.clocks === "clap" && h("p", { className: "hint" }, `Lined up by the loudest short sound near the times you gave: ${new Intl.ListFormat("en").format(r.recordings.map((m) => clockText(m.clap_s)))}. If that wasn't the clap, the result is wrong.`),
     h("p", { className: "hint" }, "“Give or take” should hold the true value 9 times in 10. That was checked on simulated planes only. The path is drawn for the part that was heard."),
     example && h("p", { className: "hint" }, `The true answer: ${speedText(example.speed_mps)}, heading ${String(example.heading_deg).padStart(3, "0")}°, ${heightText(example.height_m)} up. The path came out within ${heightText(Math.max(5, Math.ceil(example.off_m / 5) * 5))} of the true one.`),
