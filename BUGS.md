@@ -4074,35 +4074,35 @@ real recordings; measurements Claude-reported.
 
 
 ### BUG-20261227-05 (P2, PR #74) — sound-only MP4 returned whole still keeps notes below `minf`, in `edts` and in `dinf`
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-27 09:33 IST, at PR #74 head `0ca7236` (main `aff6166`)
 - Where: crates/dp-serve/src/web/video.js:65-68 (`bare` checks top/moov/trak/mdia/minf children only), :145 (bare + fragmented/mvex/unknown-codec/even-size returns the file itself)
 - Trigger: sound-only fragmented (or unknown-codec / even-sample-size) MP4/MOV with a `udta`/meta thumbnail+GPS inside `stbl`, a `udta` inside `edts`, or a `dinf/dref/url ` path with place/device text
 - Wrong result: whole file sent/stored with thumbnail/place bytes, no ask, contrary to "never the place, the device or a thumbnail" (video.js:2, docs/WEB.md). Node probe at `0ca7236`: fragmented sound-only MP4 with GPS+THUMBNAIL in stbl/udta, and another with edts/udta + dinf url GPS, both returned the identical File. Claude's ledger note admits only "a maker's name for the sound track can stay in a fragmented file" — stbl/edts/dinf notes are beyond that. Residual of BUG-20261226-83/-85.
 
 ### BUG-20261227-06 (P3, PR #74) — rewritten MP4 copies leaf index boxes whole; trailing bytes kept
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-27 09:33 IST, at PR #74 head `0ca7236`
 - Where: crates/dp-serve/src/web/video.js:14 (TRACK leaf boxes `elst/stts/stsc/stsz/stco/co64/sgpd/sbgp: 0` = whole body), :47 (setup boxes esds/wave/chan/etc copied whole), :51-52
 - Trigger: sound track whose `stsz` (or stts/elst/esds/…) box carries extra bytes after its declared entries, e.g. a GPS/thumbnail string appended inside the box
 - Wrong result: trailing bytes copied verbatim into the "sound only" file sent/stored. Node probe: GPS+THUMBNAIL appended inside `stsz` present in output. Crafted/tool-embedded metadata, not a plain phone file. Residual of BUG-20261226-85. (Related, not counted separately: the creationdate check at video.js:18 is shape-only — `2026-13-40T25:61:61Z` is kept, so "only a real date and time is kept" is overstated; digits/punctuation only, no place text can fit.)
 
 ### BUG-20261227-07 (P3, PR #74) — WebM/MKV duplicate TrackType: last one wins, picture track accepted as sound
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-27 09:33 IST, at PR #74 head `0ca7236`
 - Where: crates/dp-serve/src/web/webm.js:50 (`type` overwritten per TYPE element), :54,67
 - Trigger: a TrackEntry with two TrackType elements, first 1 (video) then 2 (audio) — invalid Matroska, crafted
 - Wrong result: file judged sound-alone and returned whole, picture blocks included, no ask. Node probe: such a WebM returned the identical File. Residual of BUG-20261226-84 (valid encodings are now read correctly; this needs a malformed file).
 
 ### BUG-20261227-08 (P3, PR #74) — WebM/MKV notes kept: MuxingApp/WritingApp, EBML-head and post-cluster Void contents
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-27 09:33 IST, at PR #74 head `0ca7236`
 - Where: crates/dp-serve/src/web/webm.js:7 (INFO keep-list includes 0x4d80 MuxingApp, 0x5741 WritingApp, kept whole), :61 (EBML head interior never inspected), :57-59 (`past` skips Void/CRC after an unknown-size cluster, so their contents are never blanked)
 - Trigger: sound-only WebM/MKV whose MuxingApp/WritingApp names the app/device (real encoders write these), or with note bytes inside a Void in the EBML head or after an unknown-size cluster
 - Wrong result: those notes go along in the file sent/stored, contrary to webm.js:1 "without its notes" / docs/WEB.md "never the … device". Node probes: GPS+THUMBNAIL as MuxingApp and as WritingApp both returned the identical File; GPS in an EBML-head Void returned identical; GPS in a Void after an open cluster survived blanking. Residual of BUG-20261226-83.
 
 ### BUG-20261227-09 (P3, PR #74) — empty sound still accepted on the bare-MP4 and WebM paths
-- Status: OPEN
+- Status: IN PROGRESS
 - Found: 2026-12-27 09:33 IST, at PR #74 head `0ca7236`
 - Where: crates/dp-serve/src/web/video.js:145 (bare return before the empty check at :149-150), crates/dp-serve/src/web/webm.js:67-68 (no cluster/block check)
 - Trigger: fragmented sound-only MP4 with no sound samples, or sound-only WebM/MKV with a sound track but no cluster
