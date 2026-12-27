@@ -54,6 +54,7 @@ pub fn get(path: &str) -> Option<(&'static [u8], &'static str)> {
         "card.js" => JS,
         "report.js" => JS,
         "video.js" => JS,
+        "webm.js" => JS,
         "result.js" => JS,
         "scene.js" => JS,
         "scope.js" => JS,

@@ -1,6 +1,8 @@
 // The sound of a phone video without its picture, so that a video of gigabytes sends, plays and is kept like a voice memo. Nothing is decoded: the bytes of
 // the sound are copied. Of the file's own notes only the date it was made and whether Android made it go along, never the place, the device or a thumbnail.
 
+import { webmSound } from "./webm.js";
+
 const MP4 = /\.(mp4|mov|m4v|3gp|3g2)$/i, OTHER = /\.(webm|mkv|avi|wmv|mpe?g|mts|m2ts|ts|flv|ogv)$/i;
 /** Files that can hold a video. */
 export const isVideo = (f) => !/^audio\//.test(f.type) && (MP4.test(f.name) || OTHER.test(f.name) || /^video\//.test(f.type));
@@ -8,8 +10,12 @@ export const isVideo = (f) => !/^audio\//.test(f.type) && (MP4.test(f.name) || O
 const INDEX_MAX = 256 << 20;
 /** Sound whose sample sizes are written out. */
 const KNOWN = ["mp4a", "alac", "Opus", "samr", "sawb", "ac-3"];
-/** What stays of the sound track. Its own notes don't. */
-const TRACK = { tkhd: 0, edts: 0, mdia: { mdhd: 0, hdlr: 0, minf: 0 } };
+/** What stays of the sound track, and of each box the most bytes that mean something. Its own notes don't stay. */
+const TRACK = { tkhd: 96, edts: { elst: 0 }, mdia: { mdhd: 36, minf: { smhd: 8, stbl: { stts: 0, stsc: 0, stsz: 0, stco: 0, co64: 0, sgpd: 0, sbgp: 0 } } } };
+/** What the description of the sound may hold, by where its boxes begin for each version of it. */
+const SETUP = ["esds", "wave", "chan", "btrt", "alac", "dOps", "damr", "dac3", "srat"], SETUP_AT = [36, 52, 72];
+/** A date with its time, as phones write it. */
+const WHEN = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?(Z|[+-]\d\d:?\d\d)$/;
 const DATE = "com.apple.quicktime.creationdate", ANDROID = "com.android.version";
 
 const text = (s) => new TextEncoder().encode(s);
@@ -33,8 +39,34 @@ function box(kind, ...parts) {
   for (const p of parts) { out.set(p, at); at += p.length; }
   return out;
 }
+/** Says what a track holds, and nothing else. */
+const handler = (kind) => box("hdlr", new Uint8Array(8), text(kind), new Uint8Array(13));
+/** The description of the sound without foreign boxes in it. */
+function described(v, stsd) {
+  const [entry] = boxes(v, stsd.body + 8, stsd.end), at = SETUP_AT[v.getUint16(entry.at + 16)]; if (!at || entry.at + at > entry.end) no("its kind of sound isn't known here");
+  const bytes = body(v, { body: entry.body, end: entry.at + at }), setup = [...boxes(v, entry.at + at, entry.end)].filter((b) => SETUP.includes(b.type)).map((b) => box(b.type, body(v, b)));
+  return box("stsd", new Uint8Array([0, 0, 0, 0, 0, 0, 0, 1]), box(entry.type, bytes, ...setup));
+}
 /** A copy of a box with only what `want` names in it. */
-const only = (v, b, want) => box(b.type, ...(want ? [...boxes(v, b.body, b.end)].filter((x) => x.type in want).map((x) => only(v, x, want[x.type])) : [body(v, b)]));
+function only(v, b, want) {
+  if (typeof want === "number") return box(b.type, body(v, want ? { body: b.body, end: Math.min(b.end, b.body + want) } : b));
+  const inner = [...boxes(v, b.body, b.end)], kept = inner.filter((x) => x.type in want).map((x) => only(v, x, want[x.type]));
+  if (b.type === "mdia") kept.splice(1, 0, handler("soun"));
+  if (b.type === "stbl") kept.unshift(described(v, inner.find((x) => x.type === "stsd")));
+  if (b.type === "minf") kept.splice(-1, 0, box("dinf", box("dref", new Uint8Array([0, 0, 0, 0, 0, 0, 0, 1]), box("url ", new Uint8Array([0, 0, 0, 1])))));
+  return box(b.type, ...kept);
+}
+/** Whether one piece of a fragmented file's index says only where samples are. */
+function plainPiece(v) {
+  const [moof] = boxes(v, 0, v.byteLength);
+  return [...boxes(v, moof.body, moof.end)].every((b) => b.type === "mfhd" || (b.type === "traf" && [...boxes(v, b.body, b.end)].every((x) => ["tfhd", "tfdt", "trun", "sbgp", "sgpd"].includes(x.type))));
+}
+/** Whether sound that has to be sent as it lies carries nothing but itself: every box is one of these, and all tracks are sound. */
+function bare(v, moov, top) {
+  const inside = (b, names) => [...boxes(v, b.body, b.end)].every((x) => names.includes(x.type));
+  return top.every((x) => ["ftyp", "styp", "sidx", "moov", "moof", "mdat", "mfra", "wide"].includes(x)) && inside(moov, ["mvhd", "trak", "mvex"])
+    && [...boxes(v, moov.body, moov.end)].filter((b) => b.type === "trak").every((t) => kindOf(v, t) === "soun" && inside(t, ["tkhd", "edts", "mdia"]) && inside(child(v, t, "mdia"), ["mdhd", "hdlr", "minf"]) && inside(child(v, t, "mdia", "minf"), ["smhd", "dinf", "stbl"]));
+}
 
 const kindOf = (v, trak) => { const b = child(v, trak, "mdia", "hdlr"); return b && type(v, b.body + 8); };
 
@@ -75,7 +107,8 @@ function read(v, meta) {
       const inner = { body: meta.body + skip, end: meta.end }, keys = child(v, inner, "keys"), values = child(v, inner, "ilst"); if (!keys) continue;
       const names = [...boxes(v, keys.body + 8, keys.end)].map((b) => new TextDecoder().decode(body(v, b))), n = names.indexOf(DATE) + 1;
       const item = n > 0 && values && [...boxes(v, values.body, values.end)].find((b) => v.getUint32(b.at + 4) === n), data = item && child(v, item, "data");
-      return { date: data && data.end - data.body <= 64 ? body(v, data) : null, android: names.some((x) => x.startsWith("com.android.")) };
+      const said = data ? new TextDecoder().decode(body(v, data).subarray(8)) : "";
+      return { date: WHEN.test(said) ? new Uint8Array([0, 0, 0, 1, 0, 0, 0, 0, ...text(said)]) : null, android: names.some((x) => x.startsWith("com.android.")) };
     } catch { /* not laid out this way */ }
   }
   return {};
@@ -89,22 +122,17 @@ function notes(v, top) {
   return [box("udta", box("meta", new Uint8Array(4), box("hdlr", new Uint8Array(8), text("mdta"), new Uint8Array(13)), box("keys", count, ...all.map(([k]) => box("mdta", text(k)))), box("ilst", ...all.map(([, x], i) => box(i + 1, box("data", x))))))];
 }
 
-/** Whether a WebM or MKV says that it holds sound and no picture, as recorders on web pages make them. */
-async function soundInside(file) {
-  const b = new Uint8Array(await file.slice(0, 1 << 20).arrayBuffer()), has = (...want) => b.some((_, i) => want.every((x, k) => b[i + k] === x));
-  return has(0x1a, 0x45, 0xdf, 0xa3) && has(0x83, 0x81, 2) && !has(0x83, 0x81, 1);
-}
-
-/** The file with only its first sound track, or the file itself when it holds no picture. Throws, with `silent` when there is no sound, when the picture can't be left out: then nothing may be sent unless the person says so. */
+/** The file with only its first sound track, or the file itself when that is all it holds. Throws, with `silent` when there is no sound, when the picture can't be left out: then nothing may be sent unless the person says so. */
 export async function soundOnly(file) {
   if (!isVideo(file)) return file;
-  if (!MP4.test(file.name)) return (await soundInside(file)) ? file : no("this kind of video can't be taken apart here");
-  let kind = null, index = null, pieces = false; const data = [];
+  if (!MP4.test(file.name)) return webmSound(file);
+  let kind = null, index = null, pieces = false; const data = [], top = []; let loose = false; // a piece with notes in it
   for (let at = 0; at + 8 <= file.size;) {
     const v = new DataView(await file.slice(at, at + 16).arrayBuffer()), name = type(v, 4); let size = v.getUint32(0), head = 8;
     if (size === 1 && v.byteLength === 16) { size = Number(v.getBigUint64(8)); head = 16; } else if (size === 0) size = file.size - at;
     if (size < head || at + size > file.size) no("the file is cut short");
-    if (name === "moof") pieces = true;
+    top.push(name);
+    if (name === "moof") { pieces = true; if (size > INDEX_MAX) no("a piece of its index is too big"); loose ||= !plainPiece(new DataView(await file.slice(at, at + size).arrayBuffer())); }
     if (name === "ftyp") kind = file.slice(at, at + size);
     if (name === "mdat") data.push([at + head, at + size]);
     if (name === "moov") { if (size > INDEX_MAX) no("its index is too big"); index = [at, at + size]; }
@@ -113,16 +141,18 @@ export async function soundOnly(file) {
   if (!index) no("it has no index");
   const v = new DataView(await file.slice(...index).arrayBuffer()), [moov] = boxes(v, 0, v.byteLength), all = [...boxes(v, moov.body, moov.end)], traks = all.filter((b) => b.type === "trak");
   const pictures = traks.filter((t) => kindOf(v, t) === "vide"), kept = traks.find((t) => kindOf(v, t) === "soun");
-  if (!pictures.length && kept) return file;
+  // Sound alone goes as it is only if it can't be rewritten and has nothing beside it.
+  if (!pictures.length && kept && (pieces || all.some((b) => b.type === "mvex") || !KNOWN.includes(track(v, kept).codec) || track(v, kept).even) && !loose && bare(v, moov, top)) return file;
   if (!traks.length) no("it has no tracks");
   if (!kept) throw Object.assign(new Error("it has no sound"), { silent: true });
   if (pieces || all.some((b) => b.type === "mvex")) no("it is stored in fragments");
-  const sound = track(v, kept);
+  const sound = track(v, kept), total = sound.pieces.reduce((n, [from, to]) => n + to - from, 0);
+  if (!total) throw Object.assign(new Error("its sound is empty"), { silent: true });
   if (!KNOWN.includes(sound.codec) || sound.even || !sound.pieces.length) no("its kind of sound isn't known here"); // one size for all may count frames, not bytes
   if (!apart(sound.pieces, traks.filter((t) => t !== kept).flatMap((t) => track(v, t).pieces), data)) no("its index can't be right");
   // The picture's track stays as an empty "skip" box, which readers pass over. The engine looks there to know that this was a video.
-  const make = () => box("moov", ...all.filter((b) => b.type === "mvhd").map((b) => only(v, b)), only(v, kept, TRACK), ...pictures.map(() => box("skip", box("mdia", box("hdlr", new Uint8Array(8), text("vide"), new Uint8Array(13))))), ...notes(v, all));
-  const total = sound.pieces.reduce((n, [from, to]) => n + to - from, 0); let at = (kind?.size || 0) + make().length + 8;
+  const make = () => box("moov", ...all.filter((b) => b.type === "mvhd").map((b) => only(v, b, 112)), only(v, kept, TRACK), ...pictures.map(() => box("skip", box("mdia", handler("vide")))), ...notes(v, all));
+  let at = (kind?.size || 0) + make().length + 8;
   if (at + total > 0xffffffff) no("its sound is too big");
   const parts = [];
   sound.pieces.forEach(([from, to], i) => {

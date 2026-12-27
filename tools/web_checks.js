@@ -859,9 +859,9 @@ const CHECKS = {
     await p.click("#use-whole"); await heard(2); assert.ok(sent[1].equals(stuck["old.mkv"]), "only when the person says so"); assert.ok(await p.isHidden("#with-picture")); assert.match(await p.textContent("#file-note"), /with its picture/);
     await put("codec.mp4", stuck["codec.mp4"]); await p.waitForSelector("#with-picture:not([hidden])"); await put("walk.mp3", mp3, "audio/mpeg"); await heard(3); assert.ok(await p.isHidden("#with-picture"), "the question goes with its file");
     const silent = edit((v, s) => v.write("text", s, "latin1")); await put("silent.mov", silent); await p.waitForFunction(() => /no sound/.test(document.querySelector("#form-error").textContent)); assert.ok(await p.isHidden("#with-picture")); assert.equal(sent.length, 3);
-    // Sound alone in a file that could hold a video goes as it is.
-    const sound = fs.readFileSync(path.join(data, "tone250.webm")); await put("memo.webm", sound, "video/webm"); await heard(4); assert.ok(sent[3].equals(sound));
-    const opus = fs.readFileSync(path.join(data, "tone250-opus.mp4")); await put("memo.mp4", opus, "video/mp4"); await heard(5); assert.ok(sent[4].equals(opus));
+    // Sound alone in a file that could hold a video goes without a question.
+    const sound = fs.readFileSync(path.join(data, "tone250.webm")); await put("memo.webm", sound, "video/webm"); await heard(4); assert.equal(sent[3].length, sound.length);
+    const opus = fs.readFileSync(path.join(data, "tone250-opus.mp4")); await put("memo.mp4", opus, "video/mp4"); await heard(5); assert.ok(sent[4].includes("Opus") && !sent[4].includes("skip"));
     // Several at once: left out and named. For a plane: not taken.
     await go(p, base, "several"); await p.setInputFiles("#several-files", [["codec.mp4", stuck["codec.mp4"]], ["silent.mov", silent], ["home.mov", told]].map(([name, buffer]) => ({ name, mimeType: "video/mp4", buffer }))); await heard(6);
     assert.ok(sent[5].equals(got)); assert.match(await p.textContent("#page"), /no sound: silent\.mov\..*couldn't be taken out of the video: codec\.mp4\./s); assert.equal(await p.locator(".several-table tbody tr").count(), 1);
@@ -871,6 +871,45 @@ const CHECKS = {
     await p.waitForFunction(() => document.querySelectorAll(".plane-mic audio:not([hidden])").length === 2); await p.click("#plane-go"); await p.waitForSelector("text=Can't tell where the plane was"); assert.ok(body.equals(Buffer.concat([got, got])));
     assert.deepEqual(p.problems, []);
     function put2(n, name, buffer) { return p.setInputFiles(`#plane-file-${n}`, { name, mimeType: "video/mp4", buffer }); }
+  },
+
+  async "BUG-20261226-83 to 86: sound alone goes without its notes, a hidden picture is noticed, and an empty sound track is no sound"(b, base) {
+    const data = path.join(WEB, "../../../dp-core/src/audio/testdata"), read = (n) => fs.readFileSync(path.join(data, n)), video = read("tone250-video.mov"), webm = read("tone250.webm"), SECRET = /40\.7128|THUMBNAIL/;
+    const box = (kind, ...parts) => { const body = Buffer.concat(parts.map((x) => Buffer.from(x))), head = Buffer.alloc(8); head.writeUInt32BE(body.length + 8); head.write(kind, 4, "latin1"); return Buffer.concat([head, body]); };
+    // Puts `x` at the end of the box named by the last of `names`, and makes every box around it longer. Nothing after the index moves, since it comes last or `late` moves it.
+    const into = (file, names, x) => { let at = 0; const sizes = []; for (const n of names) { at = n === "moov" ? file.lastIndexOf(n) - 4 : file.indexOf(n, at + 8) - 4; sizes.push(at); } const end = at + file.readUInt32BE(at), out = Buffer.concat([file.subarray(0, end), x, file.subarray(end)]); for (const s of sizes) out.writeUInt32BE(out.readUInt32BE(s) + x.length, s); return out; };
+    const p = await open(b, base); await go(p, base, "new");
+    const take = (name, buffer) => p.evaluate(async ([name, s]) => {
+      const { soundOnly } = await import("./video.js"), f = new File([Uint8Array.from(atob(s), (c) => c.charCodeAt(0))], name);
+      try { const o = await soundOnly(f), a = await o.arrayBuffer(); let t = ""; for (const x of new Uint8Array(a)) t += String.fromCharCode(x); return { same: o === f, bytes: t, sound: await new OfflineAudioContext(1, 1, 48000).decodeAudioData(a).then((x) => x.length, () => 0) }; } catch (e) { return { no: e.message, silent: !!e.silent }; }
+    }, [name, Buffer.from(buffer).toString("base64")]);
+    const clean = (r, what) => { assert.ok(!r.no, `${what}: ${r.no}`); assert.doesNotMatch(r.bytes, SECRET, what); assert.ok(r.sound > 180000, `${what} plays: ${r.sound}`); };
+    const gps = box("udta", box("meta", "+40.7128-074.0060 THUMBNAIL"));
+    // 83: no picture, but notes beside the sound.
+    const opus = read("tone250-opus.mp4"), last = opus.lastIndexOf("moov") > opus.lastIndexOf("mdat"), told = last ? into(opus, ["moov"], gps) : Buffer.concat([opus, box("free", "+40.7128 THUMBNAIL")]);
+    clean(await take("memo.mp4", told), "sound with a place"); const sent = await take("memo.mp4", told); assert.ok(!sent.same && !sent.bytes.includes("skip"), "it was no video");
+    const pieces = read("tone250-pieces.m4a"), loose = await take("pieces.mp4", Buffer.concat([pieces, gps])); assert.match(loose.no, /fragments/);
+    // 83 and 84: WebM. An element the page doesn't know is blanked, and nothing else moves.
+    const segment = webm.indexOf(Buffer.from([0x18, 0x53, 0x80, 0x67])), size = Buffer.from([1, 0, 0, 0, 0, 0, 0, 0]), open8 = webm[segment + 4] === 1; assert.ok(open8, "the sample gives the segment's length in 8 bytes");
+    const longer = (x) => { const out = Buffer.concat([webm, x]); size.copy(out, segment + 4); out.writeUIntBE(out.length - segment - 12, segment + 6, 6); return out; };
+    const tags = (n) => { const text = Buffer.from("+40.7128 THUMBNAIL".padEnd(n)); return Buffer.concat([Buffer.from([0x12, 0x54, 0xc3, 0x67, 0x40 | (text.length >> 8), text.length & 255]), text]); };
+    for (const n of [18, 100, 119, 120, 121, 130, 700]) { const f = longer(tags(n)), r = await take("memo.webm", f); clean(r, `WebM with ${n} bytes of notes`); assert.equal(r.bytes.length, f.length); }
+    clean(await take("memo.webm", Buffer.concat([webm, Buffer.from([0xec, 0x92]), Buffer.from("40.7128 THUMBNAIL ")])), "notes behind a WebM");
+    const type = webm.indexOf(Buffer.from([0x83, 0x81, 2])); assert.ok(type > 0); const picture = Buffer.from(webm); picture[type + 2] = 1; assert.match((await take("a.webm", picture)).no, /sound alone/);
+    const track = (kind) => Buffer.from([0x16, 0x54, 0xae, 0x6b, 0x86, 0xae, 0x84, 0x83, 0x82, 0, kind]); assert.match((await take("late.webm", longer(track(1)))).no, /sound alone/); clean(await take("wide.webm", longer(track(2))), "a sound track written wide");
+    assert.ok((await take("cut.webm", webm.subarray(0, webm.length - 50))).no); assert.ok((await take("a.avi", Buffer.from("RIFF"))).no);
+    // A live recording doesn't say how long its segment is.
+    const live = Buffer.from(webm); live.fill(255, segment + 5, segment + 12); clean(await take("live.webm", live), "a live recording");
+    // 85: notes inside the sound track itself, and a date that is something else.
+    const at = video.indexOf("soun"), moov = video.lastIndexOf("moov"), trak = video.lastIndexOf("trak", at), stbl = video.indexOf("stbl", at), minf = video.lastIndexOf("minf", stbl), mdia = video.lastIndexOf("mdia", at), stsd = video.indexOf("stsd", stbl), codec = video.indexOf("mp4a", stsd);
+    for (const [name, chain] of Object.entries({ trak: [moov, trak], mdia: [moov, trak, mdia], minf: [moov, trak, mdia, minf], stbl: [moov, trak, mdia, minf, stbl], codec: [moov, trak, mdia, minf, stbl, stsd, codec] })) {
+      const start = chain.at(-1) - 4, end = start + video.readUInt32BE(start), out = Buffer.concat([video.subarray(0, end), gps, video.subarray(end)]); for (const s of chain) out.writeUInt32BE(out.readUInt32BE(s - 4) + gps.length, s - 4);
+      const r = await take("home.mov", out); clean(r, `notes in ${name}`); assert.ok(r.bytes.includes("2026-05-14T10:02:00-0700"));
+    }
+    const dated = Buffer.from(video), day = dated.indexOf("2026-05-14T10:02:00-0700"); dated.write("+40.7128-074.0060/ NYC st", day, 24, "latin1"); clean(await take("home.mov", dated), "a place for a date");
+    // 86: nothing in the sound track.
+    const stsz = video.indexOf("stsz", stbl) + 4, none = Buffer.from(video); none.fill(0, stsz + 12, stsz + 12 + 4 * none.readUInt32BE(stsz + 8)); assert.equal((await take("mute.mov", none)).silent, true);
+    assert.deepEqual(p.problems, []);
   },
 
   async "FEAT-20261225-15 a file just chosen is checked for a usable plane, and can be sent whatever the check says"(b, base) {
