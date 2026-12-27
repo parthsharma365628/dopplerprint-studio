@@ -1,6 +1,6 @@
 // A result as one page for someone without the app: no scripts and nothing fetched, so it opens anywhere and prints.
 import { h, save, toast } from "./dom.js";
-import { answer, chance, claimed, clockSection, facts, noise, spots, FROM } from "./result.js";
+import { answer, chance, claimed, clockSection, facts, noise, spots, FROM, unplaced } from "./result.js";
 import { searched } from "./possible.js";
 import { joint, recordings } from "./together.js";
 import { ENGINE, confidenceText, metresText, areaText, coordText, sentence } from "./explain.js";
@@ -91,7 +91,7 @@ export function page(c, { spec, pic, credit }) {
   const name = at ? "Where a recording was made" : "A recording that couldn't be placed", all = r.posterior?.area_km2, reasons = r.reasons?.length ? r.reasons : [{ message: r.message }];
   const body = h("body", {},
     h("p", { className: "top" }, `DopplerPin report, ${stamp(Date.now())}`), !job && h("p", { className: "note" }, "This is a sample that comes with DopplerPin, not someone's recording."),
-    at ? h("h1", {}, `Recorded near ${coordText(at[1], at[0])}`) : h("h1", {}, "Can't tell where this was recorded"),
+    at ? h("h1", {}, `Recorded near ${coordText(at[1], at[0])}`) : h("h1", {}, unplaced(r)[0]),
     h("p", {}, "Recording: ", h("strong", {}, title)),
     noise(r),
     at ? [
@@ -103,7 +103,7 @@ export function page(c, { spec, pic, credit }) {
       pic ? h("figure", {}, h("img", { src: pic.url, alt: "Map of the spot, the region around it and the flights", width: MAP[0], height: MAP[1] }),
         h("figcaption", {}, `The darker the shading, the better a spot fits.${all != null ? " The dashed red line is the region." : ""} Blue lines are the matched flights, grey ones other flights, and the dashed blue line is the area searched.${pic.missing ? " Part of the background map couldn't be loaded." : ""} ${credit}.`))
         : h("p", { className: "hint" }, "The map couldn't be drawn on the computer that made this report."),
-    ] : [reasons.filter((x) => x.message).map((x) => h("p", {}, sentence(unnamed(x.message, r)))), r.possible?.length > 0 && h("p", {}, `${r.possible.length === 1 ? "One flight could" : `${r.possible.length} flights could`} fit, but none is confirmed.`), h("p", {}, "The evidence isn't strong enough, so no location is given. This says nothing for or against any place.")],
+    ] : [reasons.filter((x) => x.message).map((x) => h("p", {}, sentence(unnamed(x.message, r)))), r.possible?.length > 0 && h("p", {}, `${r.possible.length === 1 ? "One flight could" : `${r.possible.length} flights could`} fit, but none is confirmed.`), h("p", {}, unplaced(r)[1])],
     claimed(r, {}), recordings(r, job, !at),
     planes(at ? r : {}),
     dur > 0 && (spec || events.some((e) => e.curve)) && h("section", { id: "sound" }, h("h2", {}, "The sound"),

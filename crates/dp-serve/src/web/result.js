@@ -16,6 +16,9 @@ export function answer(r) {
   const p = r.posterior?.answer || r.location;
   return [p.lon, p.lat];
 }
+/** The verdict on a result that is no answer, and what it means for someone who only sees a picture or page of it: never where the area is. */
+export const unplaced = (r) => (narrowed(r) ? ["Can't tell the exact spot, only the area", "The match is better than luck would give, but spots far apart fit, so no location is given. Where the area lies is left out here."]
+  : ["Can't tell where this was recorded", "The evidence isn't strong enough, so no location is given. This says nothing for or against any place."]);
 /** What could still tell spots far apart from each other, leaving out what this search already had. */
 const apart = (r) => ["Places more than a kilometre apart fit this sound about as well.",
   !(r.start?.hi - r.start?.lo <= 20) && "If you know the start time to within 10 seconds, search again with that.",
@@ -210,7 +213,7 @@ export function resultPanel(cur, on, chosen) {
   } else {
     const reasons = r?.reasons?.length ? r.reasons : [{ code: "", message: r?.message || job?.outcome?.message }];
     const failed = job?.outcome?.status === "error";
-    out.push(h("h1", {}, failed ? "The search didn't finish" : narrowed(r) ? "Can't tell the exact spot, only the area" : "Can't tell where this was recorded"),
+    out.push(h("h1", {}, failed ? "The search didn't finish" : unplaced(r)[0]),
       reasons.map((x) => h("p", {}, sentence(x.message))),
       !failed && !narrowed(r) && h("p", {}, "That is a real result: the evidence isn't strong enough, so no location is given."),
       narrowed(r) && !match && area(r, on),

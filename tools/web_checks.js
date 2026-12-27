@@ -224,6 +224,14 @@ const CHECKS = {
     p = await page([...reasons, { code: "chance_match", message: "may be chance." }]); assert.equal(await p.$("#narrowed"), null); assert.equal(await p.$(".pin-guess"), null); await p.close();
   },
 
+  async "BUG-20261228-01: a picture and a report of a narrowed result say the same as the page, and not where"(b, base) {
+    const d = sample("one-pass"), r = { ...d.result, status: "inconclusive", location: null, confidence: null, reasons: [{ code: "far_spots", message: "the sound narrows it down to an area of 23 km²." }], rejected: { ...d.result.location } };
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("inconclusive"), ...files({ ...d, result: r }) }); await go(p, base, `job-${ID}`); await p.waitForSelector("#narrowed");
+    const [card, paper] = await p.evaluate(async (r) => { const { lines } = await import("./card.js"), { page } = await import("./report.js"), c = { result: r, job: { id: "x" }, title: "walk.wav", events: [] }; return [lines(c).map((l) => l[1]).join(" "), page(c, { spec: null, pic: null, credit: "" })]; }, r);
+    for (const t of [card, paper]) { assert.match(t, /only the area/); assert.match(t, /better than luck/); assert.match(t, /23 km²/); assert.doesNotMatch(t, /isn't strong enough|40\.4\d|83\.2\d/); }
+    assert.deepEqual(p.problems, []); await p.close();
+  },
+
   async "Advice before sharing fits the verdict and never repeats the place"(b, base) {
     const d = sample("one-pass"), advice = async (status, r) => {
       const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job(status), ...files({ ...d, result: { ...d.result, ...r } }) });

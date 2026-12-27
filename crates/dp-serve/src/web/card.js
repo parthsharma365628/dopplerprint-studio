@@ -1,6 +1,6 @@
 // A result as one picture to pass on: the verdict in the page's own words, how sure it is, the map with its region, and the sound. Made here, sent nowhere.
 import { h, toast } from "./dom.js";
-import { answer, CLAIM, claimFit } from "./result.js";
+import { answer, CLAIM, claimFit, unplaced } from "./result.js";
 import { pins, sound } from "./report.js";
 import { confidenceText, metresText, areaText, coordText, sentence, NOISY } from "./explain.js";
 import { dayFirst } from "./when.js";
@@ -17,7 +17,7 @@ export function lines(c) {
   const planes = (r.aircraft || []).filter((a) => a.icao24).map((a) => [a.registration || a.icao24.toUpperCase(), a.type_code && `(${a.type_code})`].filter(Boolean).join(" "));
   return [
     !job && ["small", "This is a sample that comes with DopplerPin, not someone's recording."],
-    ["title", at ? `Recorded near ${coordText(at[1], at[0])}` : "Can't tell where this was recorded"],
+    ["title", at ? `Recorded near ${coordText(at[1], at[0])}` : unplaced(r)[0]],
     ["small", title],
     ...(at ? [
       second?.probability >= 0.3 && ["strong", `Or near ${coordText(second.lat, second.lon)}, ${metresText(second.distance_km * 1000)} ${second.direction}. The two fit about as well as each other.`],
@@ -25,7 +25,7 @@ export function lines(c) {
       ["text", all != null ? `The outlined region covers ${areaText(all)}. It should hold the true spot 9 times in 10.` : "This search gives no region, so it can't say how far off the spot may be."],
       r.clock?.start_utc && ["text", `Recording started ${dayFirst(r.clock.start_utc)}`],
       planes.length > 0 && ["text", `Heard: ${planes.slice(0, 4).join(", ")}${planes.length > 4 ? ` and ${planes.length - 4} more` : ""}`],
-    ] : [reason && ["text", sentence(unnamed(reason.message))], ["text", "The evidence isn't strong enough, so no location is given. This says nothing for or against any place."]]),
+    ] : [reason && ["text", sentence(unnamed(reason.message))], ["text", unplaced(r)[1]]]),
     // The claimed place itself isn't named: on a card that can't tell, it would look like an answer.
     claim && ["strong", `${CLAIM[claim]}.`],
     r.noisy && ["text", `This recording is noisy. ${NOISY}`],
