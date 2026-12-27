@@ -4113,6 +4113,22 @@ real recordings; measurements Claude-reported.
 - Wrong result: file returned as usable sound instead of the `silent` no-sound refusal; check/search then fails on no audio. Node probes: both returned the identical File. Residual of BUG-20261226-86 (rewritten-MP4 path is fixed).
 - 2026-12-27 18:07 IST (Claude): no sound bytes in any block, or nothing in the contents of an MP4, counts as no sound. Proof: web check "BUG-20261227-09".
 
+### BUG-20261227-10 (P2) — Days published as one file are never downloaded
+- Status: RESOLVED (commit `626b8b8`)
+- Found: 2026-12-27, by Muse in the NASA tests (ESID 878 on 2024-04-09); entry written by Claude
+- Where: crates/dp-core/src/app/fetch.rs (only `.tar.aa`, `.tar.ab`, … were looked for)
+- Trigger: a day whose archive is a single `.tar`, as in early 2024
+- Wrong result: "doesn't list usable .tar parts", no search.
+- 2026-12-27 18:26 IST (Claude): a single `.tar` is taken when there are no parts. Proof: `a_day_in_one_file_is_found`, and online `flights --near 34.03,-97.0 --start 2024-04-09T19:00Z` with an empty cache now lists 5 flights (93 s, about 120 MB). Not tried: a search of ESID 878 itself, whose sound is inside a file of several GB.
+
+### BUG-20261227-11 (P2) — One missing ground tile puts the whole area at sea level
+- Status: RESOLVED (commit `99395a1`)
+- Found: 2026-12-27, by Muse in the NASA tests (ESID 916 and others near a tile edge); entry written by Claude
+- Where: crates/dp-core/src/app/inputs.rs (`terrain`)
+- Trigger: an area reaching into a neighbouring 1° tile that isn't in the cache (offline), or one failed download (online)
+- Wrong result: flat ground at sea level for all of it, with an answer that looked like any other; only the "Terrain" line said so. A cached raster that held only the middle of the area was also used as if it covered it.
+- 2026-12-27 18:26 IST (Claude): with a connection every tile the area reaches was already fetched; a failed one is now tried three times. If heights are still missing, nothing is searched and the report says why; `--flat-ground` asks for the old way. Two searches at once no longer write the same raster or tile file. Proof: `without_ground_heights_nothing_is_searched_unless_asked_to`, and `spans` in `bilinear_and_nodata`.
+
 ## Hourly watch update 2026-12-27 09:33 IST (Muse, main `aff6166`, open PR #74 `0ca7236`)
 
 - Main unchanged since 08:33. PR #74 opened 09:14 IST (head `0ca7236`, base `aff6166`): silence/mixup/WAV-date fixes + video notes. Repo BUGS.md in PR records BUG-20261226-83..86 RESOLVED (commit `ad083e3`) and adds BUG-20261227-01 DISPUTED (limit), -02/-03/-04 RESOLVED claimed — merged into this ledger above with Muse patch verdicts; none VERIFIED (cargo/browser/macOS/Windows/GPU/phone/real recordings not run by Muse; web_checks/cargo/simulations Claude-reported).

@@ -129,7 +129,7 @@ async function show(data) {
   map.put("tracks", tracks.map((f) => ({ ...f, properties: { hit: hit(f), id: f.properties.id } })));
   if (at) {
     heat(); map.put("region", regions());
-    map.paths(at, cur.ground, tracks.map((f) => ({ flight: new Flight(f), hit: hit(f) })).filter((x) => x.flight.usable), [cur.start, cur.start + r.duration_s], /^flat ground at the local geoid/.test(r.terrain || ""));
+    map.paths(at, cur.ground, tracks.map((f) => ({ flight: new Flight(f), hit: hit(f) })).filter((x) => x.flight.usable), [cur.start, cur.start + r.duration_s], /^flat ground/.test(r.terrain || ""));
   }
   viewable(at && cur.flights.length > 0);
   if (r?.area) map.area([r.area.lon, r.area.lat], r.area.radius_km * 1000);

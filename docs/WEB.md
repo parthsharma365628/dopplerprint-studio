@@ -86,7 +86,7 @@ from the microphone. `map.js` turns a moment of a flight into what the scene dra
 WebGL 2 the site stays on the flat map.
 
 - Heights in `track` features are above the ellipsoid, and `run.ground_h_ell_m` is the ground the engine used. When the
-  engine had no terrain (`terrain` begins "flat ground at the local geoid height") that ground is sea level. The
+  engine had no terrain (`terrain` begins "flat ground") that ground is sea level. The
   instruments then say "above sea level" until the browser has loaded real terrain, and "above ground" after that.
 - The bank angle is worked out from how fast the plane turns; flight logs don't carry it. The plane is drawn larger than
   life so it can be seen. Its path, height and the sound spheres are to scale unless "Heights" is changed in Layers.

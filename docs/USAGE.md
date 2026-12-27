@@ -147,8 +147,9 @@ is only as good as the log.
 A day already in the cache is always used. Either way a yes/no question shows the size first; `--yes`
 skips the question, `--offline` never downloads, and `--max-cache-gb` (default 20) refuses a download that
 would grow the cache past it. Downloads resume after an interruption: they wait about two minutes for a lost connection, and a later run goes on from what was kept. Ground heights for the search area (~60 MB per 1° tile, USGS or Copernicus)
-are downloaded without asking, up to 1 GB; `--offline`, or `serve` with downloads off, uses only cached ones. Without them the ground is taken as
-flat at the local geoid height, and the report says so.
+are downloaded without asking, up to 1 GB; `--offline`, or `serve` with downloads off, uses only cached ones. An area that reaches into
+neighbouring tiles needs those too. Without all of them nothing is searched and the report says what is missing; `--flat-ground` searches as if
+the ground were at sea level, which on high ground can put the spot far off.
 
 <a id="weather"></a>**Weather.** The search models sound with the wind and temperature at the recording's time
 and place: hourly temperature, humidity and wind on the 10 m, 80–180 m and 1000–300 hPa levels from the
