@@ -410,6 +410,11 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         _ if rival.is_some_and(|m| m < req.engine.rival_margin(best.score)) => {
             rep.doubt(Code::OtherTime, "a flight at another of the times searched fits these passes nearly as well as the best one, so there is no telling which of them was heard.");
         }
+        // docs/research/far_spots_2026-12-27.md. The probability is calibrated for the standard engine only.
+        _ if let Some(p) = rep.posterior.as_ref().filter(|p| p.far_spots()) => {
+            let msg = p.far_spots_message();
+            rep.doubt(Code::FarSpots, msg);
+        }
         _ => rep.status = Status::Found,
     }
     if rep.status == Status::Found {

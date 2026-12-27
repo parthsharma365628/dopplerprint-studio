@@ -170,30 +170,35 @@ The physics is in [docs/PHYSICS.md](docs/PHYSICS.md) and the design in [docs/ARC
 
 ## How often it is right
 
-Measured on the 40 phone clips of [Zenodo record 24075029](https://zenodo.org/records/24075029), on 26 December 2026, without wind data. The start time
+Measured on the 40 phone clips of [Zenodo record 24075029](https://zenodo.org/records/24075029), on 27 December 2026, without wind data. The start time
 was known to 10 seconds and the place to 2 km, which is better than most people will have.
 
 | | Within 1 km | Over 1 km off | Can't tell |
 |---|---|---|---|
-| Right start time, 40 clips | **29** | 4 | 7 |
+| Right start time, 40 clips | **29** | 2 | 9 |
+| The same with the time known to 2 minutes and the place to 5 km | **1** | 1 | 38 |
 
-- With a start time that was wrong on purpose, 2 of the 40 clips still got an answer. Every one of those is a mistake
-  ([where a curve ends](docs/research/line_ends_2026-12-26.md) has these figures).
+- With a start time that was wrong on purpose, 2 of the 40 clips still got an answer, in both rows. Every one of those is a mistake.
+- **Give the start to within seconds if you can.** With 2 minutes of doubt, places kilometres apart fit one straight pass equally well, and the app says that it can't tell.
+  Before it did, 5 of the 40 came out right and 11 wrong ([spots far apart](docs/research/far_spots_2026-12-27.md)).
 - Some of these clips were also used to tune the engine, so expect worse on new recordings.
 
 **On new recordings:** ten outdoor clips from NASA's Eclipse Soundscapes project, each from a different place and none used for tuning. All
-were cut around a moment when a propeller plane is known to have passed close by.
+were cut around a moment when a propeller plane is known to have passed close by. These were run before the app said "can't tell" for spots far apart, so
+the 2-minute row will have fewer answers now.
 
 | | Within 1 km | Over 1 km off | Can't tell |
 |---|---|---|---|
 | Time to 10 seconds, place to 2 km | **5** | 3 | 2 |
 | Time to 2 minutes, place to 5 km | **5** | 1 | 4 |
 
-- The three wrong answers are at sites where the recorder's clock seems to have been 25 to 78 seconds off. Unless you are sure of the clock, give a
+- Fifteen other sites, all from 9 April 2024, with the app as it is now: 4 within 1 km, 4 over 1 km off and 7 can't tell with the time to 10 seconds; 1, 1 and 13 with it to 2
+  minutes. With a wrong start time none of the 15 got an answer ([figures](docs/research/far_spots_2026-12-27.md)).
+- The three wrong answers in the table are at sites where the recorder's clock seems to have been 25 to 78 seconds off. Unless you are sure of the clock, give a
   2-minute window. The search now notices a wrong clock when only another start fits, which puts two of the three right
   ([clock errors](docs/research/clock_error_2026-12-26.md)); mostly it can't.
 - Ten clips are few, and the 2-minute runs were made after the first results were known. No wind data was used.
-- These clips were not tried with a wrong start time, so they don't show how often the app answers when it shouldn't.
+- The ten clips were not tried with a wrong start time, so they don't show how often the app answers when it shouldn't.
 
 **Most ordinary recordings can't be located.** When the [AircraftWitness](https://arxiv.org/abs/2611.08791) study ran the original
 Dopplerprint on 73 clips, it answered 16, and 4 of those answers were within 1 km. This version hasn't been run on those clips.

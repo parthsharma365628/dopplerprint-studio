@@ -85,6 +85,8 @@ pub enum Code {
     ChanceMatch,
     /// Flights at another of the times searched fit nearly as well.
     OtherTime,
+    /// Spots more than a kilometre apart fit about as well.
+    FarSpots,
     /// One of several possible matches, shown on its own.
     Possible,
     /// The other recordings given with this one agree on a spot that it doesn't fit.

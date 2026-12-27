@@ -17,6 +17,9 @@ pub const NOMINAL: f64 = 0.9;
 const MAX_MODES: usize = 4;
 /// What counts as the right place when answers are measured (m).
 const NEAR_M: f64 = 1000.0;
+/// An answer needs at least this much of the probability within `NEAR_M` of it. Chosen on 40 phone clips, tried on other
+/// recordings: docs/research/far_spots_2026-12-27.md.
+const NEAR_LIKELY: f64 = 0.4;
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Posterior {
@@ -70,6 +73,18 @@ pub struct Answer {
 }
 
 impl Posterior {
+    /// Too much of the probability lies more than a kilometre from the answer to call it found.
+    pub fn far_spots(&self) -> bool {
+        self.within_1km < NEAR_LIKELY
+    }
+
+    pub fn far_spots_message(&self) -> String {
+        format!(
+            "spots more than a kilometre apart fit about as well as this one: only {:.0}% of the probability lies within a kilometre of it. A start time known to within 10 seconds, or a recording with another plane in it, can tell them apart.",
+            100.0 * self.within_1km
+        )
+    }
+
     /// The same for several recordings of one spot. Two flights that flew along one line leave the mirror as open as one
     /// flight does, so the side only counts as settled when the mirror has dropped out of the region.
     pub fn of_several(mut self) -> Self {
@@ -211,6 +226,17 @@ mod tests {
         assert!(mirrored(30.0, true).side_resolved);
         let p = mirrored(0.5, true);
         assert!(p.modes.iter().any(|m| m.mirror) && !p.side_resolved, "{p:?}");
+    }
+
+    #[test]
+    fn far_apart_spots_that_fit_as_well_are_no_answer() {
+        let clear = mirrored(30.0, false);
+        assert!(clear.within_1km > 0.95 && !clear.far_spots(), "{clear:?}");
+        let even = mirrored(0.0, false);
+        assert!(even.within_1km < 0.55, "{even:?}");
+        let less = Posterior { within_1km: 0.39, ..even.clone() };
+        assert!(less.far_spots() && !Posterior { within_1km: NEAR_LIKELY, ..even }.far_spots());
+        assert!(less.far_spots_message().contains("only 39% of the probability"), "{}", less.far_spots_message());
     }
 
     #[test]
