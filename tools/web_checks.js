@@ -217,6 +217,9 @@ const CHECKS = {
     assert.equal(await p.evaluate(() => globalThis.dopplerprint.map.data.region.features?.length > 0), true, "the area is on the map at once");
     assert.match(await p.textContent("#sharing"), /gives an area away/); assert.doesNotMatch(await p.textContent("body"), /Copy coordinates|Recorded near/);
     if (process.env.SHOTS) { await sleep(1500); await p.screenshot({ path: `${process.env.SHOTS}/narrowed.png` }); } assert.deepEqual(p.problems, []); await p.close();
+    // BUG-20261227-18: what was already given isn't asked for again.
+    const tips = async (r) => { const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("inconclusive"), ...files({ ...d, result: { ...d.result, status: "inconclusive", location: null, confidence: null, reasons, rejected: d.result.location, ...r } }) }); await go(p, base, `job-${ID}`); await p.waitForSelector("#narrowed"); const t = await p.textContent("#panel"); await p.close(); return t; };
+    assert.match(await tips({ start: { lo: 0, hi: 240 } }), /know the start time to within 10 seconds.*second plane/); const known = await tips({ start: { lo: 0, hi: 20 }, aircraft: [d.result.aircraft[0], { ...d.result.aircraft[0], icao24: "a00001" }] }); assert.doesNotMatch(known, /know the start time|second plane in it/); assert.match(known, /Another recording from the same spot/);
     // With luck not ruled out as well there is no area to trust.
     p = await page([...reasons, { code: "chance_match", message: "may be chance." }]); assert.equal(await p.$("#narrowed"), null); assert.equal(await p.$(".pin-guess"), null); await p.close();
   },

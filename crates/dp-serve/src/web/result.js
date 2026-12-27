@@ -16,6 +16,11 @@ export function answer(r) {
   const p = r.posterior?.answer || r.location;
   return [p.lon, p.lat];
 }
+/** What could still tell spots far apart from each other, leaving out what this search already had. */
+const apart = (r) => ["Places more than a kilometre apart fit this sound about as well.",
+  !(r.start?.hi - r.start?.lo <= 20) && "If you know the start time to within 10 seconds, search again with that.",
+  new Set((r.aircraft || []).map((a) => a.icao24).filter(Boolean)).size < 2 && "A longer recording with a second plane in it helps.",
+  "Another recording from the same spot can be searched together with this one."].filter(Boolean).join(" ");
 /** Whether the match beat chance and only the exact spot is open: an area to show, with a guess in it, but never an answer. */
 export const narrowed = (r) => r?.status === "inconclusive" && r.reasons?.length === 1 && r.reasons[0].code === "far_spots" && !!r.posterior?.answer;
 /** The best spot of a result that isn't an answer. Older engines leave it in `location`. */
@@ -213,7 +218,7 @@ export function resultPanel(cur, on, chosen) {
       !failed && claimed(r, on),
       !failed && match && [h("section", {}, h("h2", {}, tabs.length > 1 ? "Planes that could fit" : "A plane that could fit"), bar), shown],
       !failed && recordings(r, job), !failed && searched(r?.days),
-      h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, (failed ? [failedTip(reasons[0].message)] : [...new Set(codes(r).map((c) => TIPS[c === "unchecked" && r.days?.checkable === false ? "any_time" : c]).filter(Boolean))]).map((t) => h("li", {}, t)))));
+      h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, (failed ? [failedTip(reasons[0].message)] : [...new Set(codes(r).map((c) => c === "far_spots" ? apart(r) : TIPS[c === "unchecked" && r.days?.checkable === false ? "any_time" : c]).filter(Boolean))]).map((t) => h("li", {}, t)))));
     if (narrowed(r) && !match) out.push(h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)));
     else if (r && !failed && !match) out.push(considered(r, on));
     else if (match && r.decoy) out.push(h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)));

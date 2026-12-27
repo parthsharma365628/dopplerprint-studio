@@ -55,7 +55,7 @@ pub fn render(r: &Report) -> String {
             if let Some(p) = r.narrowed() {
                 let _ = writeln!(s, "Best guess:  {:.5}, {:.5}, not confirmed", p.answer.lat, p.answer.lon);
                 posterior_lines(&mut s, p);
-                let _ = writeln!(s, "Try:         a start time known to within 10 seconds, or a recording with a second plane in it");
+                let _ = writeln!(s, "Try:         {}", r.narrower().join(", or "));
             } else if let Some(x) = &r.rejected {
                 let _ = writeln!(s, "Not trusted: {:.5}, {:.5} scored best but failed the check above", x.lat, x.lon);
             }
@@ -261,6 +261,10 @@ mod tests {
         let said = render(&r);
         assert!(r.narrowed().is_some() && said.contains("Best guess:  0.00000, 0.00000, not confirmed") && said.contains("90% region:  0.40 km²"), "{said}");
         assert!(!said.contains("Found:") && r.location.is_none(), "{said}");
+        // What was already given isn't asked for again (BUG-20261227-18).
+        assert!(said.contains("Try:         a start time known to within 10 seconds"), "{said}");
+        r.start = Some(crate::app::when::StartPrior { lo: -10.0, hi: 10.0, nominal: 0.0, source: String::new() });
+        assert!(render(&r).contains("Try:         a recording with a second plane in it, or another recording"), "{}", render(&r));
         // With another doubt as well there is no area to trust either.
         r.doubt(Code::ChanceMatch, "chance");
         assert!(r.narrowed().is_none() && !render(&r).contains("Best guess"));

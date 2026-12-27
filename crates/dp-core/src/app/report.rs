@@ -15,6 +15,9 @@ const MAX_ALTERNATIVES: usize = 3;
 /// Below this per-event z a matched curve is not distinguishable from noise.
 pub const MIN_EVENT_Z: f64 = 4.0;
 
+/// A start known to this many seconds is as good as one can ask for.
+const CLOSE_START_S: f64 = 10.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
@@ -208,6 +211,20 @@ impl Report {
     /// The area of a match that beat chance but fits spots far apart. Never an answer: its best spot is a guess.
     pub fn narrowed(&self) -> Option<&super::posterior::Posterior> {
         self.posterior.as_ref().filter(|_| self.status == Status::Inconclusive && self.reasons.len() == 1 && self.reasons[0].code == Code::FarSpots)
+    }
+
+    /// What could still tell the spots of a narrowed match apart, leaving out what this search already had.
+    pub fn narrower(&self) -> Vec<&'static str> {
+        let loose = self.start.as_ref().is_none_or(|s| s.hi - s.lo > 2.0 * CLOSE_START_S);
+        let mut out = Vec::new();
+        if loose {
+            out.push("a start time known to within 10 seconds");
+        }
+        if self.aircraft.iter().map(|a| &a.icao24).collect::<std::collections::HashSet<_>>().len() < 2 {
+            out.push("a recording with a second plane in it");
+        }
+        out.push("another recording from the same spot, searched together with this one (--also)");
+        out
     }
 
     /// Marks the report inconclusive and moves any location to `rejected`.
