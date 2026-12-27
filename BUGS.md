@@ -4334,323 +4334,393 @@ one steady tone, noise, 4 kHz and 192 kHz sampling, 60 dB too loud, 70 dB too qu
 - A chance check that fails to load its flights now also stops a search that ends in an area, as it always did for a found one. Kept: without the check the area can't be trusted.
 
 ### BUG-20261228-03 (P2) — Compare treats unconfirmed candidate as another program's answer
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `6ccdabd`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-serve/src/web/compare.js:197-211
 - Trigger: import inconclusive GeoJSON candidate reliable:false, or nested status inconclusive with location
 - Wrong result: read() ignores reliability/status, draws candidate as other answer, judge() reports agreement/disagreement; violates only-found rule
+- 2026-12-28 03:29 IST (Claude): `compare.js` looks for a "no answer" at every level it reads a spot from: a status other than found, `reliable: false`, `found: false`, in our own GeoJSON the point's `reliable` and the run's status. Check: `web_checks.js "BUG-20261228-03"`, five such files and two real answers.
 
 ### BUG-20261228-04 (P2) — Docs tell users to install upstream PyPI package
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `a3a1863`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: docs/USAGE.md:4, docs/ARCHITECTURE.md:12, docs/GEO.md:100; Cargo.toml:11-12, pyproject.toml:29-31
 - Trigger: follow pip install dopplerprint
 - Wrong result: installs upstream different program (CONTRIBUTING.md:42, release.yml:3: fork not on PyPI); metadata links also upstream
+- 2026-12-28 03:29 IST (Claude): docs/USAGE.md, ARCHITECTURE.md, GEO.md and the QGIS plugin's own messages now say to install from this repository, and that PyPI has the upstream program under that name. Cargo.toml and pyproject.toml link here. Installing through the `pip install "git+https…"` line itself was not tried.
 
 ### BUG-20261228-05 (P2) — Windows launcher silently reuses any server on port 8737
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `e33a2ec`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: tools/windows/Start DopplerPin.bat:7-12
 - Trigger: another copy/service answers GET /api/info on 8737 with different data/downloads setting
 - Wrong result: opens that server, recordings go to other copy, download choice ignored; bypasses per-folder claim/next-port in dp-serve only.rs/lib.rs
+- 2026-12-28 03:29 IST (Claude): the launcher no longer looks for just any server on 8737. It starts the app, which knows by the folder's lock whether these recordings are open already, shows that one, and takes the next free port when another program has 8737. When it was open already, the launcher says that the answer about downloads was not used. The second start in `tools/windows/smoke.ps1` tests this, and only runs in the Windows workflow.
 
 ### BUG-20261228-06 (P2) — bench_chance stale-result reuse keyed only by case/setup/arm
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `4847927`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: tools/bench_chance.py:205,213-225
 - Trigger: rerun same OUT_DIR after changing binary/engine/cache/seed/params/clip
 - Wrong result: old audio/results reported as new measurement
+- 2026-12-28 03:29 IST (Claude): `settings.json` in OUT_DIR holds the hash of the program and the script, the flight files, the clips and every setting that changes a run. Another one stops with the name of what differs. Tried by hand with another seed, engine and program. More cases or arms still go on where a run ended.
 
 ### BUG-20261228-07 (P2) — Renamed video bypasses picture/metadata stripping
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `72352fb`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-serve/src/web/video.js:8,126-127, form.js:156
 - Trigger: MP4/MOV/WebM with picture+GPS renamed .m4a/.mp3/.opus or audio/* MIME
 - Wrong result: isVideo extension/MIME-based excludes audio/*, soundOnly returns whole file, uploaded/stored whole without warning; also Several/Find-a-plane
+- 2026-12-28 03:29 IST (Claude): the first bytes and the tracks decide, not the name or type: MP4 and WebM under any name, `.m4a`, `.wav` or none, lose their picture. Sound without a picture stays the same file. Used by the form, "Several" and "Find a plane". Check: `web_checks.js "BUG-20261228-07"`.
 
 ### BUG-20261228-08 (P2) — serve --allow-download false still geocodes place names online
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `3125e52`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-cli/src/cmd/serve.rs:13, serve_backend.rs:24-46,110-112,133-136
 - Trigger: downloads off, enter uncached place name (estimate alone enough)
 - Wrong result: place query sent to external geocoder despite never-download; request() never sets offline:!allow_download
+- 2026-12-28 03:29 IST (Claude): with downloads off the engine runs as with `--offline`, so no place lookup, heights, weather or live positions are asked for, and a message says what is missing. Test: `with_downloads_off_nothing_is_asked_of_the_network`.
 
 ### BUG-20261228-09 (P2) — Hypothesis enumeration can exclude cheaper combinations
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `7898439`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-core/src/search/hypothesis.rs:255-263,324-350
 - Trigger: busy cell >=3 events, first event cheapest option has >=512 compatible combos
 - Wrong result: depth-first budget fills, later options never enumerated though documented max_hypotheses cheapest
+- 2026-12-28 03:29 IST (Claude): a best-first search with a lower bound gives the cheapest full matches whatever the number of flights. Partial ones keep the limited walk: they are too many to prove, and only stand in when no full match is found. Test compares it with trying every combination..
 
 ### BUG-20261228-10 (P2) — Explicit --dem accepted without coverage check
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `b682718`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-core/src/app/inputs.rs:172-174; pipeline.rs:231
 - Trigger: DEM covers part/none of search area
 - Wrong result: uncovered cells silently sea-level flat height, report says supplied DEM; bypasses BUG-20261227-11 policy
+- 2026-12-28 03:29 IST (Claude): `--dem` files have to cover the search circle and hold heights there, or the search stops and says so. Tests in `app/inputs.rs`.
 
 ### BUG-20261228-11 (P2) — Missing DEM tiles permanently cached as nodata/sea-level
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `1f6ead4`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-core/src/dem/resolve.rs:50-67, fetch.rs:80-132, raster.rs:69-76
 - Trigger: land tile absent/403/404 both sources or stale .missing
 - Wrong result: classified Ocean, nodata raster written/reported as 30m model, find_cached reuses without valid-fraction/source check
+- 2026-12-28 03:29 IST (Claude): only a 404 from the store counts as sea, it is asked again after 30 days, and a stored height map made without a tile is used only as long as that tile is known to be sea. Both stores were seen to answer 404 for a missing tile.
 
 ### BUG-20261228-12 (P2) — Ingest date from first readable trace can replace good day
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `7fcea4b`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-core/src/adsb/ingest.rs:71,96-99,184-197,218-223; fetch.rs:256-266
 - Trigger: first trace timestamp other UTC day incl non-aircraft
 - Wrong result: sets day0, intended-day traces dropped as other_day, near-empty store replaces existing for stray date before mismatch noticed
+- 2026-12-28 03:29 IST (Claude): `ingest` checks that most positions are of the date given before it replaces the stored day.
 
 ### BUG-20261228-13 (P2) — Newly fetched area traces trusted without whole_trace validation
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `7fcea4b`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-core/src/app/flights.rs:684,694-721; adsb/partial.rs:295-329
 - Trigger: archive entry corrupt/wrong aircraft/date fails whole_trace
 - Wrong result: counted found, saved unchecked, coverage spans written, aircraft silently missing, later searches trust span
+- 2026-12-28 03:29 IST (Claude): a fetched trace is read through to its end before it counts as covered.
 
 ### BUG-20261228-14 (P2) — Chance check asymmetric when match uses user's flight log
-- Status: IN PROGRESS
+- Status: DISPUTED
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-core/src/app/run.rs:185-188,431-437; adsb/flightlog.rs:316-339
 - Trigger: --flight-log aircraft is best match
 - Wrong result: decoys merge unshifted log only if overlaps shifted window, normally cannot replicate; p_chance biased low
+- 2026-12-28 03:29 IST (Claude): not changed, on purpose. The check asks whether flights that can't be the right ones fit as well, so the real time's
+  flights have to be missing from it, from a log of one's own as from the public one. Moving the log along with the window would bring the
+  match itself back: a flight that fits at the right time fits as well when it is moved by the same amount, and every right answer
+  would be turned down. What is left is one flight more at the real time than at the others, well within the difference in traffic the
+  check already allows (`MIN_TRAFFIC`, 0.5).
 
 ### BUG-20261228-15 (P3) — Oversize recording leaves previous recording armed
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `a02f12a`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: web/form.js:172,283-294
 - Trigger: valid/reuse then choose file over maxUpload
 - Wrong result: error shown but previous file/reuse/state remain; Locate submits previous
+- 2026-12-28 03:29 IST (Claude): a file over the limit clears the one before it, its preview and its saved time, and says "Not used". Check: `web_checks.js "BUG-20261228-15"`, where Locate then sends nothing.
 
 ### BUG-20261228-16 (P3) — Stale show() completion overwrites current timeline/player
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `a02f12a`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: web/app.js:117-155,322-335
 - Trigger: switch possible tabs/navigate/preview while spectrogram decoding, earlier finishes last
 - Wrong result: no token check, same-job guard passes, old events/tone/player/chart overwrite newer
+- 2026-12-28 03:29 IST (Claude): a page that was left while its sound was read doesn't draw any more: each opening has a number, compared after the wait. The case itself has no check of its own.
 
 ### BUG-20261228-17 (P3) — Choosing another file during Locate upload silently discarded
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `a02f12a`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: web/app.js:352-362, form.js:281
 - Trigger: choose/drop different recording during upload
 - Wrong result: completion unconditionally clears form.file, navigates to first job, new file lost
+- 2026-12-28 03:29 IST (Claude): when another file was chosen during the upload, it stays on the form and a note says that the first is being searched. Check: `web_checks.js "BUG-20261228-15"`.
 
 ### BUG-20261228-18 (P3) — Scope estimate error leaves stale disk-allowance, sends max_gb:null
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `a02f12a`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: web/scope.js:147,186-211
 - Trigger: over-limit estimate, change search, next estimate errors, checkbox ticked, submit
 - Wrong result: disk row not hidden/reset, max_gb:null or blocked by stale question
+- 2026-12-28 03:29 IST (Claude): a failed estimate hides and unticks the question about disk space, and no `max_gb` is sent. Check: `web_checks.js "BUG-20261228-18"`.
 
 ### BUG-20261228-19 (P3) — First-match progress pin never moves
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `a02f12a`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: web/app.js:376-377,406-407
 - Trigger: later poll first-match spot changes
 - Wrong result: text newest coords, pinned guess pin stale, text/map disagree
+- 2026-12-28 03:29 IST (Claude): the "first match" pin moves when a better one comes. No check of its own.
 
 ### BUG-20261228-20 (P3) — Curve section calls non-answer the answer
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `a02f12a`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: web/result.js:222-223
 - Trigger: inconclusive/narrowed with curves, no tuned passes
 - Wrong result: text 'The answer rests on pitch curves' despite no answer
+- 2026-12-28 03:29 IST (Claude): without an answer the panel says that the curves were traced and compared with the flights. Check: `web_checks.js "BUG-20261228-20"`.
 
 ### BUG-20261228-21 (P3) — Trace Search again duplicate jobs on double-click
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `a02f12a`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: web/trace.js:200, app.js:486-489
 - Trigger: double-click before navigation
 - Wrong result: button not disabled/no in-flight guard, two rerun jobs
+- 2026-12-28 03:29 IST (Claude): a second press does nothing while the first is under way. Check: `web_checks.js "BUG-20261228-21"`, three presses and one search.
 
 ### BUG-20261228-22 (P3) — Several-recordings extracts every video before limits
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `a02f12a`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: web/several.js:111-117
 - Trigger: folder >100 videos/duplicates/oversize
 - Wrong result: soundOnly awaited for all before duplicate/size/100-row checks, long extraction of discarded files
+- 2026-12-28 03:29 IST (Claude): the file as chosen is compared before its sound is taken out, and no more are read than fit in the table. Check: `web_checks.js "BUG-20261228-22"`; the full table was not tried.
 
 ### BUG-20261228-23 (P3) — Plane coming can show previous place planes
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `a02f12a`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: web/coming.js:119-137
 - Trigger: change rough place while request in flight
 - Wrong result: response accepted without rechecking place(), old area list until next ask
+- 2026-12-28 03:29 IST (Claude): an answer for a place that has been changed since is dropped, and the new place is asked about 3 seconds later. Check: `web_checks.js "BUG-20261228-23"`.
 
 ### BUG-20261228-24 (P3) — Flight-log limit exceeded by overlapping selections
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `a02f12a`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: web/form.js:139-145
 - Trigger: select more logs before first sendLog finishes
 - Wrong result: both loops check length>=5 before pushes, >5 attached/sent
+- 2026-12-28 03:29 IST (Claude): flight logs are taken in one lot at a time, so the limit holds. Check: `web_checks.js "BUG-20261228-15"`, three lots of four at once.
 
 ### BUG-20261228-25 (P3) — Measurement/gate scripts report failure but exit 0
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `9287b63`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: tools/gate.sh:33-36, gate_events.py:11-12, measure.sh:8, gpu_parity.sh:31-32,64,69, run_dopplergeist_baselines.sh:17, bench_vs_dg/variants.sh:15
 - Trigger: gate no event near truth; build compile fail; parity FAIL; baseline fail
 - Wrong result: stages/scripts exit successfully despite failure/no tests
+- 2026-12-28 03:29 IST (Claude): every script named here ends with a failure when a stage, build, comparison or baseline failed; `gate_events.py` when a true pass has no event near it; `measure.sh` when no test has that name. `gate_events.py` was tried both ways. The others need the recordings or the GPU box and were only checked for syntax.
 
 ### BUG-20261228-26 (P3) — Corpus helpers accept stale/unverified files
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `f7da900`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: tools/corpus/common.py:48-72,96-115
 - Trigger: truncated download no checksum; archive replaced same name; same-size corrected source
 - Wrong result: kept forever / old extraction / copy skipped by size only
+- 2026-12-28 03:29 IST (Claude): a download without a checksum has to be as long as the server says, also one from before; another archive under the same name is unpacked again; copies are compared by content; a release's checksums are fetched anew. Tried with a local server that cuts off.
 
 ### BUG-20261228-27 (P3) — bench_vs_dg scoring silently omits missing cases
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `d1459d6`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: tools/bench_vs_dg/score.py:181-183
 - Trigger: score partial/interrupted run
 - Wrong result: absent case dirs skipped no warning, aggregates present smaller n as complete
+- 2026-12-28 03:29 IST (Claude): cases without a folder are listed first in the summary and in `results.json`, and the script ends with a failure. Not run: it needs a benchmark folder.
 
 ### BUG-20261228-28 (P3) — hum_scout hard-coded scratch path, never retries error rows
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `6985643`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: tools/hum_scout.py:21,106-108,177-178
 - Trigger: run other machine; rerun screen after fixing error cause
 - Wrong result: data to unrelated /tmp path; error rows counted done
+- 2026-12-28 03:29 IST (Claude): data goes to `data/_downloads/humsrc`, failed clips are screened again and the last row of a clip counts. The reading of the rows was tried, not the screening.
 
 ### BUG-20261228-29 (P3) — Rolling Mac/Windows release tags don't move with zip
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `b55d862`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: .github/workflows/mac-app.yml:116-119, windows-app.yml:72-75
 - Trigger: later release run uploads new zip
 - Wrong result: tag/source stays first commit while zip/notes say later SHA, provenance broken
+- 2026-12-28 03:29 IST (Claude): both workflows move the tag to the commit they were built from before they upload. If GitHub refuses that, a warning shows. Only runs on `main`, so not seen yet.
 
 ### BUG-20261228-30 (P3) — Malformed phone request silently turns phone access off
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `0ee8f97`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-serve/src/http.rs:411-428
 - Trigger: POST /api/phone invalid JSON/{}/on:yes while on; ip:123
 - Wrong result: invalid on -> switch.off success not 400; non-string ip ignored, turns on likeliest address
+- 2026-12-28 03:29 IST (Claude): an `on` that isn't true or false, or an `ip` that isn't an address, gets a 400 and changes nothing. Test in `dp-serve/tests/http.rs`.
 
 ### BUG-20261228-31 (P3) — Phone switch-off doesn't revoke in-flight non-mutating requests
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `0ee8f97`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: http.rs:249-405,496-510
 - Trigger: phone starts look/plane/estimate/overhead/trace/fit/log read, owner turns off
 - Wrong result: no post-entry closed() recheck on several paths, result delivered/log kept; residual of -19/-79
+- 2026-12-28 03:29 IST (Claude): whether the phone's address was turned off is asked again after every answer was worked out, and a log that came in meanwhile is deleted. No test of its own.
 
 ### BUG-20261228-32 (P3) — --max-upload-mb is not largest accepted upload
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `0ee8f97`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-serve/src/lib.rs:36-38, http.rs:291-340,378-383,581
 - Trigger: --max-upload-mb 1, upload 49MB flight log or three 1MB plane recordings
 - Wrong result: logs always 50MB kept; plane limit per recording 3x total
+- 2026-12-28 03:29 IST (Claude): flight logs keep to the upload limit too (never over 50 MB), and the recordings for "Find a plane" count together, in the app and on the page. Tests in `dp-serve/tests/http.rs`.
 
 ### BUG-20261228-33 (P3) — Invalid flight-log references silently omitted
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `0ee8f97`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: http.rs:619-625, jobs/worker.rs:40, store.rs:170-173
 - Trigger: logs id x / empty name / non-canonical name
 - Wrong result: filter_map drops entry, search proceeds without log/error; known() validates also not logs
+- 2026-12-28 03:29 IST (Claude): a flight log that isn't there any more is a 400 with its name. Test: `flight_logs_are_kept_only_when_they_can_be_read`.
 
 ### BUG-20261228-34 (P3) — Form validation truncates place/claim, accepts unsearchable radius
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `0ee8f97`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: http.rs:484-493,584-602
 - Trigger: near/claim >200 chars, start >64, radius_km 100
 - Wrong result: silent truncation may search different place; radius to 500 passes, backend max 50, job queued then fails; json_body truncates 256KiB, rejects Application/JSON case
+- 2026-12-28 03:29 IST (Claude): a field that is too long is refused with its name instead of being cut off, a radius ends at 50 km, details over 256 KB get a 413, and the content type may be in any case. Test: `details_that_are_too_long_or_cannot_be_searched_are_refused`.
 
 ### BUG-20261228-35 (P3) — Deleting running recording falsely says deleted
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `a02f12a`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: web/app.js:259-262, library.js:25, http.rs:541-554
 - Trigger: delete while running/starts before click
 - Wrong result: API 202 stopping keeps recording, UI ignores body toasts Recording deleted
+- 2026-12-28 03:29 IST (Claude): deleting a recording that is being searched says so, waits up to a minute for the search to end, then deletes it. Check: `web_checks.js "BUG-20261228-21"`.
 
 ### BUG-20261228-36 (P3) — Concurrent reruns duplicate attempt numbers
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `0ee8f97`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: http.rs:455-460
 - Trigger: two simultaneous reruns same source
 - Wrong result: both scan before enqueue, same attempt; scan loads every job.json
+- 2026-12-28 03:29 IST (Claude): searches of one recording get their number and are saved one after the other. Test: `searches_started_together_get_numbers_of_their_own`. Still reads every job.json, which was not slow enough to change.
 
 ### BUG-20261228-37 (P3) — Unused flight logs/crashed look uploads retained indefinitely
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `0ee8f97`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: http.rs:390,552,582, store.rs:158-193
 - Trigger: upload log never use/delete only job; crash during look/plane
 - Wrong result: logs >=24h and until unrelated trigger, restart no clean; looks audio >1h until next look/plane; privacy
+- 2026-12-28 03:29 IST (Claude): a recording's own logs go with it, and what a crash left goes at the next start. Test: `flight_logs_are_kept_only_when_they_can_be_read`.
 
 ### BUG-20261228-38 (P3) — Metadata stripping copies some leaf boxes verbatim
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `72352fb`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: web/video.js:129-152, web/webm.js:5-70
 - Trigger: crafted MP4 ftyp extra bytes; WebM notes in DocType/Language/SeekHead/Cues/Audio/CodecPrivate/DateUTC
 - Wrong result: ftyp sliced whole no cap; keep-listed leaves not walked, original returned if nothing removed
+- 2026-12-28 03:29 IST (Claude): the kind of file is written anew from known names only; in a WebM every number has to be one, the kind of sound has to look like one, and its set-up ends where the format says. Anything else is blanked or refused. Check: `web_checks.js "BUG-20261228-38"`.
 
 ### BUG-20261228-39 (P3) — Default-port Host header rejected
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `0ee8f97`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-serve/src/lib.rs:88-97, http.rs:144-147
 - Trigger: serve --port 80 browse 127.0.0.1
 - Wrong result: browser omits :80, allow-list only host:80, all 421; ports near 65535 retry saturated
+- 2026-12-28 03:29 IST (Claude): a page on port 80 is accepted without the port in its name, and ports past 65535 aren't tried. Test: `the_usual_port_is_left_out_by_browsers`.
 
 ### BUG-20261228-40 (P3) — CLI numeric arguments insufficiently validated
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `890a3e2`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-cli/src/cmd/locate.rs:69,83-122, flights.rs:45, serve.rs:20, discover.rs:20-35
 - Trigger: --max-cache-gb nan/inf/-1, --mains 10/-50/nan, --max-events 0, discover wins/f-max invalid
 - Wrong result: NaN cache 0, inf unlimited, mains notch/no-op, zero events misleading no-events not usage error
+- 2026-12-28 03:29 IST (Claude): settings out of range, not a number or misspelled are refused with their name, on the command line, in the app and from Python. Tests: `settings_no_image_can_be_made_with_are_refused`, `numbers_that_cannot_be_meant_are_refused` (settings: 9515391).
 
 ### BUG-20261228-41 (P3) — CLI panics on broken pipe
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `9515391`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-cli/src/cmd/locate.rs:129-138, flights.rs:104-109
 - Trigger: locate --json | head -c 10
 - Wrong result: println panics EPIPE instead of quiet pipe exit
+- 2026-12-28 03:29 IST (Claude): output goes through one function that ends quietly when the reader has gone. Tested with a writer that fails that way.
 
 ### BUG-20261228-42 (P3) — Python bindings truncate/accept panic-inducing params
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `0690bd9`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-py/src/audio.rs:43-116, app.rs:14-20
 - Trigger: fit_cv mismatched lengths; log_spectrogram sr/hop 0 etc; locate_json misspelled field
 - Wrong result: zip silently shorter; overflow/panic not ValueError; unknown field ignored, near typo -> nationwide/default
+- 2026-12-28 03:29 IST (Claude): the audio functions raise a ValueError for settings that can't be used. The other half was no bug: a misspelled field in `locate_json` was refused already (`deny_unknown_fields`). Built, not called from Python.
 
 ### BUG-20261228-43 (P3) — Damaged audio packets shift later audio; reset/panic truncates
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `fdcb0eb`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-core/src/audio/decode.rs:287-324,410-424
 - Trigger: format error / ResetRequired / panic after good audio
 - Wrong result: format error read past no silence inserted, later audio earlier; reset/panic remainder silently discarded
+- 2026-12-28 03:29 IST (Claude): holes in a recording's own clock become silence, so later passes keep their time, and a recording that ends early is named. Tests in `audio`.
 
 ### BUG-20261228-44 (P3) — Clock better-start/interval can misstate fitting range
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `612fd1a`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-core/src/app/clock.rs:53-65,98-115
 - Trigger: fitting candidates far outside tolerance/both sides; answer at range edge
 - Wrong result: 'just outside' for far start; uncertain half-range centred on answer not midpoint, interval misstated
+- 2026-12-28 03:29 IST (Claude): `uncertain_s` is the larger distance to either side, and "just outside" is only said within 20 s, on the site too (a02f12a).
 
 ### BUG-20261228-45 (P3) — Whitening compresses silent gaps, falsifies adjacency
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `b96c486`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-core/src/audio/whiten.rs:55-94
 - Trigger: long silence between segments
 - Wrong result: sounding frames concatenated, median window in frame count not elapsed, minutes-apart frames adjacent
+- 2026-12-28 03:29 IST (Claude): noise is measured in each stretch between silences on its own. Test: `stretches`.
 
 ### BUG-20261228-46 (P3) — Unknown trace type prevents registry engine classification
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `6e1314a`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-core/src/adsb/typedb.rs:94-110
 - Trigger: trace type absent from table, registry known type
 - Wrong result: any non-empty trace type suppresses registry lookup, Unknown/non_aircraft wrong
+- 2026-12-28 03:29 IST (Claude): a type the table doesn't know no longer keeps the registry from being asked. Test beside it.
 
 ### BUG-20261228-47 (P3) — Missing-velocity fill doesn't wrap longitude
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `dcd1cb3`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-core/src/adsb/clean.rs:202-226
 - Trigger: neighbours cross antimeridian
 - Wrong result: raw lon diff ~360deg, absurd velocity affects interpolation/CPA/emission
+- 2026-12-28 03:29 IST (Claude): the difference in longitude goes the short way round. Test beside it.
 
 ### BUG-20261228-48 (P3) — Many-days estimate overwrites same-date needs
-- Status: IN PROGRESS
+- Status: RESOLVED (commit `7fcea4b`)
 - Found: 2026-12-28 01:36 IST, main b7580e9 full-codebase sweep
 - Where: crates/dp-core/src/app/many.rs:72-85
 - Trigger: adjacent blocks need different parts same UTC date
 - Wrong result: BTreeMap extend keeps last Need, download/disk underestimated
+- 2026-12-28 03:29 IST (Claude): the needs of a search are joined, so none is lost. Test beside it.
+
+### BUG-20261228-49 (P3) — Narrowed advice always asks for another recording together, even after a together search
+- Status: RESOLVED (commit `92b0dca`)
+- Found: 2026-12-28 02:33 IST, PR #76 head 016d8de patch review
+- Where: crates/dp-core/src/app/report.rs:217-228 (narrower() always pushes the --also line, ignores self.recordings), crates/dp-serve/src/web/result.js (apart() always appends the together line, ignores r.recordings)
+- Trigger: a sole-far_spots result from several recordings searched together with only one backing the spot (the case the research note now records), with a close start and two planes already matched
+- Wrong result: the only "Try"/"What to try" advice left is to search another recording together with this one — what the reader already did; the -18 loop survives for together searches.
+- Needs verification: area() tested-gate uses r.area/!r.days/calibrated !== false; older results without calibrated still get the 21/23 figures. README 19/20 not recomputed from raw runs.
+- 2026-12-28 03:29 IST (Claude): after a search of several, both the text and the site suggest a further recording with other planes added to them (site: a02f12a). Test: `a_match_without_one_spot_gives_its_area_and_a_guess`.
+
+## Answers to the notes of the full sweep and of 2026-12-28 02:33 IST (2026-12-28 03:29 IST, Claude)
+
+- "Find a plane" now counts its recordings together (BUG-20261228-32). `Posterior::calibrated` was written into every result that has an
+  area, so no older result is without it.
+- CI jobs, pinned actions, checksums and a Linux download: see FEAT-20261228-06.
+- Values in `viewer.html` that aren't escaped are numbers and names the engine makes itself; names from outside go through `esc`.
+- The other notes are left as they are: they need files changed by hand on the owner's own computer, or are limits already written down.
+- Checks run for BUG-20261228-03 to -49: all 119 browser checks, those of dp-serve and dp-cli, dp-core's own and `app_locate`.
+  22 browser checks were run in a second go, after most of them had timed out while other work kept the machine busy.
+  Not run: a GPU, a Mac, Windows, a phone, the Python package from Python.
