@@ -114,6 +114,8 @@ impl LocateBackend for AppBackend {
 
     fn plane(&self, mics: &[PlaneMic], clocks: &str) -> anyhow::Result<Value> {
         let clocks = parse(&clocks.into(), "way of lining up")?.context("Say how the recordings are lined up")?;
+        // Reading long recordings takes a while; what is wrong with the form is said first.
+        app::plane::check(&mics.iter().map(|m| (m.name.as_str(), m.lat, m.lon, m.at_s)).collect::<Vec<_>>(), clocks)?;
         let read = |m: &PlaneMic| -> anyhow::Result<app::plane::Mic> {
             let audio = dp_core::audio::decode(&m.audio).with_context(|| format!("“{}” can't be read", m.name))?;
             Ok(app::plane::Mic { name: m.name.clone(), audio, lat: m.lat, lon: m.lon, at_s: m.at_s })

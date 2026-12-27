@@ -114,7 +114,7 @@ on the form, the example and every result. Keep that note until real recordings 
 - Recordings must be 0.5 to 2 km apart, the only distances that were simulated.
 - Only `found` is one answer. `several` (always with two microphones) shows each flight in turn and calls none of them the plane's. `unknown` shows no path.
 - A height that can't be told is left out everywhere, so such a result has no 3D view and no instruments.
-- With several passes in a recording, the clearest set that can be one plane by time is used. The result says at what time each pass was heard.
+- With several passes in a recording, the clearest set that can be one plane by time and fits a flight is used; when one pass fits a flight in two pairings, none is given. The result says at what time each pass was heard.
 - The example is simulated: `plane_from_mics_audio` wrote `samples/plane.json` (rounded) and `samples/plane.mp3`.
 
 ## A phone on the same network

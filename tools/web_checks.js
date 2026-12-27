@@ -1744,6 +1744,51 @@ const CHECKS = {
     // Without an engine the page says that nothing was added.
     const q = await open(b, base, { "GET /api/info": { status: 404, json: {} } }); await go(q, base, "new"); await q.setInputFiles("#file", ["a.mp3", "b.mp3"].map((name) => ({ name, mimeType: "audio/mpeg", buffer: mp3 }))); await q.waitForSelector("text=The files you chose weren't added"); await q.close();
   },
+
+  async "BUG-20261226-58: a sound track that is turned off is not the one that is taken"(b, base) {
+    const p = await open(b, base); await go(p, base, "new"); const file = fs.readFileSync(path.join(WEB, "../../../dp-core/src/audio/testdata/tone250-video.mov")), moov = file.lastIndexOf("moov") - 4;
+    assert.ok(moov > file.lastIndexOf("mdat")); const from = file.lastIndexOf("trak", file.indexOf("soun", moov)) - 4, own = file.subarray(from, from + file.readUInt32BE(from)), off = Buffer.from(own);
+    off[off.indexOf("tkhd") + 7] &= 0xfe; off.writeUInt32BE(0, off.indexOf("stco") + 8); off.writeUInt32BE(0, off.indexOf("stsz") + 12);
+    const out = Buffer.concat([file.subarray(0, from), off, file.subarray(from)]); out.writeUInt32BE(out.readUInt32BE(moov) + off.length, moov);
+    const r = await soundOf(p, "home.mov", out); assert.ok(!r.no, r.no); assert.ok(r.sound > 180000, "the one that is on plays"); await p.close();
+  },
+
+  async "BUG-20261226-60: a result card without its map or its sound is still a card"(b, base) {
+    const p = await open(b, base); await go(p, base, "new"); const c = { ...sample("one-pass"), title: "walk.wav" };
+    const got = await p.evaluate(async (c) => { const { draw, offerCard } = await import("./card.js"), out = await draw(c, { spec: null, pic: { url: "data:image/png;base64,AAAA" }, credit: "" });
+      const gone = () => Promise.reject(new Error("gone")); offerCard(c, { spec: gone(), map: gone, credit: "" }); return out.height; }, c);
+    assert.ok(got > 400); await p.waitForSelector("#card-save:enabled"); assert.deepEqual(p.problems, []); await p.close();
+  },
+
+  async "BUG-20261226-66, 67, 69, 70: the plane form keeps to the recordings in it, and nothing unknown is told"(b, base) {
+    const example = sample("plane"), [f] = example.result.flights, r = example.result; let sent = null;
+    const reply = { ...r, status: "several", message: "Two fit.", check: null, recordings: r.recordings.slice(0, 2), flights: [f, { ...f, height_m: null, height_pm: null }] };
+    const p = await open(b, base, { "POST /api/plane": (q) => { sent = JSON.parse(decodeURIComponent(q.headers()["x-plane"])); return reply; } }); await go(p, base, "plane");
+    const put = (n, name) => p.setInputFiles(`#plane-file-${n}`, { name, mimeType: "audio/mpeg", buffer: mp3 });
+    for (const n of [1, 3]) { await put(n, `${n}.mp3`); await p.fill(`#plane-place-${n}`, `40.42${n}, -83.21`); await p.fill(`#plane-when-${n}`, "0:04"); }
+    // The player's place counts as typed, also after a look at the other way, and never reads 0:60.0.
+    await p.evaluate(() => Object.defineProperty(document.querySelector("#plane audio"), "currentTime", { get: () => 59.96 })); await p.click("#plane-here-1"); assert.equal(await p.inputValue("#plane-when-1"), "1:00.0");
+    await p.check("#plane-times"); await p.check("#plane-clap"); assert.equal(await p.inputValue("#plane-when-1"), "1:00.0");
+    await p.click("#plane-go"); await p.waitForSelector("#plane-flight-1"); assert.equal(sent.recordings[0].at_s, 60); assert.match(await p.textContent("#panel"), /Mic 1.*Mic 3/s); assert.doesNotMatch(await p.textContent("#panel"), /Mic 2/);
+    await p.waitForFunction(() => /^Possible plane, .* up/.test(document.querySelector("#callout").textContent)); await p.click("#plane-flight-1"); await p.waitForFunction(() => document.querySelector("#callout").textContent === "Possible plane, height unknown");
+    assert.match(await p.textContent("#panel"), /Mic 1Can't tell without the height/); assert.doesNotMatch(await p.textContent("#live"), /\d|late|pitch/);
+    // Another file in the row: what was said about the old one goes.
+    await p.click("text=Change the recordings"); await put(1, "other.mp3"); assert.deepEqual([await p.inputValue("#plane-place-1"), await p.inputValue("#plane-when-1"), await p.inputValue("#plane-when-3")], ["", "", "0:04"]);
+    assert.deepEqual(p.problems, []); await p.close();
+    let asked = 0; const q = await open(b, base, { "GET /api/info": { status: 404, json: {} }, "POST /api/plane": () => { asked++; return {}; } }); await go(q, base, "plane"); await q.waitForSelector("text=can't work out a path"); await q.press("#plane-place-1", "Enter"); assert.equal(asked + (await q.textContent("#plane-error")).length, 0); await q.close();
+  },
+
+  async "BUG-20261226-76, 77, 78: a phone that may still be on, a picture nobody waits for, and a report without times"(b, base) {
+    let state = { step: "open" };
+    const p = await open(b, base, { "GET /api/info": { version: "test", max_upload_bytes: 1e9, phone: { on: false } }, "GET /api/phone": () => state, "POST /api/phone": (q) => JSON.parse(q.postData()).on ? { url: "https://192.168.1.5:8747/open/0123456789abcdef", code: ["1"] } : { status: 500, json: { error: "It didn't work." } } });
+    await go(p, base, "new"); await p.click("#phone summary"); await p.click("#phone-on"); await p.click("#phone-off"); await p.waitForSelector("text=It may still be on"); assert.equal(await p.locator("#phone-off").count(), 1);
+    state = { step: null }; await p.click("#phone-off"); await p.waitForSelector("#phone-on");
+    const took = await p.evaluate(async () => { const { Chart } = await import("./map.js").catch(() => ({})), stop = new AbortController(); stop.abort(); const t = performance.now(), m = Chart || Object.values(await import("./map.js")).find((x) => x?.prototype?.still); return [await m.prototype.still.call({}, [], {}, [10, 10], () => {}, stop.signal), performance.now() - t]; });
+    assert.equal(took[0], null); assert.ok(took[1] < 1000);
+    const text = await p.evaluate(async () => { const { recordings } = await import("./together.js"), part = (role) => ({ role, clock: { start_utc: "2026-09-08 13:15:25 UTC" }, start: { nominal: 0 }, aircraft: [{ registration: "N1134F", icao24: "a", type_code: "C172" }] });
+      const job = { file_name: "a.wav", form: { also: [{ id: "x", name: "secret.wav" }] } }, r = { status: "inconclusive", recordings: [part("backs"), part("left_out")] }; return [true, false].map((bare) => recordings(r, job, bare).textContent); });
+    assert.doesNotMatch(text[0], /N1134F|Started|2026|\/09\/|secret/); assert.match(text[1], /N1134F.*secret/s); await p.close();
+  },
 };
 
 (async () => {

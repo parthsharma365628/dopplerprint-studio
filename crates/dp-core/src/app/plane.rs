@@ -48,44 +48,76 @@ const CLAP_NEAR_S: f64 = 1.5;
 const SLOW_MPS: (f64, f64) = (25.0, 320.0);
 /// Most passes of each recording that are considered.
 const PASSES: usize = 6;
+/// Ways to pair the passes up that are tried, the clearest first.
+const SETS: usize = 12;
+/// Quieter than this (of full scale) a sound can't be the clap of someone standing beside the recorder.
+const CLAP_LOUD: f32 = 0.003;
 const DAY_S: f64 = 86_400.0;
 
-/// Finds the aircraft. An error is something the person can put right, in plain words.
-pub fn find(mics: &[Mic], clocks: Clocks) -> Result<Value> {
+/// What can be said to be wrong before any recording is read. An error is something the person can put right, in plain words.
+/// `mics` holds name, latitude, longitude and `Mic::at_s`.
+pub fn check(mics: &[(&str, f64, f64, f64)], clocks: Clocks) -> Result<()> {
     ensure!((2..=3).contains(&mics.len()), "Add two or three recordings.");
     ensure!(
         mics.len() == 3 || clocks == Clocks::Clap,
         "Two recordings can't be lined up by their start times: a small clock error would look like another flight. Use a clap that both hold, or add a third recording."
     );
-    ensure!(mics.iter().all(|m| m.lat.abs() <= 85.0 && m.lon.abs() <= 180.0 && m.at_s.is_finite()), "One of the places or times isn't valid.");
-    let origin = (mics.iter().map(|m| m.lat).sum::<f64>() / mics.len() as f64, mics[0].lon);
-    let places: Vec<[f64; 3]> = mics.iter().map(|m| { let [e, n] = metres(origin, m.lat, m.lon); [e, n, 1.5] }).collect();
+    ensure!(mics.iter().all(|m| m.1.abs() <= 85.0 && m.2.abs() <= 180.0 && m.3.is_finite()), "One of the places or times isn't valid.");
+    let (_, places) = places(&mics.iter().map(|m| (m.1, m.2)).collect::<Vec<_>>());
     for i in 0..mics.len() {
         for j in 0..i {
             let d = gap(places[i], places[j]);
             ensure!(
                 (APART_M.0..=APART_M.1).contains(&d),
                 "“{}” and “{}” were made {} apart. This has only been tried with 0.5 to 2 km between recordings.",
-                mics[j].name, mics[i].name, if d < 1000.0 { format!("{d:.0} m") } else { format!("{:.1} km", d / 1000.0) }
+                mics[j].0, mics[i].0, if d < 1000.0 { format!("{d:.0} m") } else { format!("{:.1} km", d / 1000.0) }
             );
         }
     }
+    Ok(())
+}
+
+/// The origin, and each place in metres from it with the microphone 1.5 m up.
+fn places(at: &[(f64, f64)]) -> ((f64, f64), Vec<[f64; 3]>) {
+    let origin = (at.iter().map(|m| m.0).sum::<f64>() / at.len() as f64, at[0].1);
+    (origin, at.iter().map(|m| { let [e, n] = metres(origin, m.0, m.1); [e, n, 1.5] }).collect())
+}
+
+/// Finds the aircraft. An error is something the person can put right, in plain words.
+pub fn find(mics: &[Mic], clocks: Clocks) -> Result<Value> {
+    check(&mics.iter().map(|m| (m.name.as_str(), m.lat, m.lon, m.at_s)).collect::<Vec<_>>(), clocks)?;
+    let (origin, places) = places(&mics.iter().map(|m| (m.lat, m.lon)).collect::<Vec<_>>());
+    let unknown = |message: &str| json!({
+        "status": "unknown", "message": message, "check": null, "clocks": clocks, "duration_s": mics[0].audio.duration_s(),
+        "recordings": mics.iter().map(|m| json!({ "name": m.name, "lat": m.lat, "lon": m.lon })).collect::<Vec<_>>(),
+        "curve": null, "flights": [],
+    });
     let starts = starts(mics, clocks)?;
-    let heard: Vec<Vec<Event>> = std::thread::scope(|s| {
+    let (heard, counts): (Vec<Vec<Event>>, Vec<usize>) = std::thread::scope(|s| {
         let jobs: Vec<_> = mics.iter().map(|m| s.spawn(move || passes(m))).collect();
-        jobs.into_iter().map(|j| j.join().unwrap_or_else(|_| bail!("One of the recordings couldn't be read."))).collect::<Result<_>>()
-    })?;
+        jobs.into_iter().map(|j| j.join().unwrap_or_else(|_| bail!("One of the recordings couldn't be read."))).collect::<Result<Vec<_>>>()
+    })?.into_iter().unzip();
     if let Some(i) = heard.iter().position(Vec::is_empty) {
         return Ok(unknown(&format!("No propeller plane or helicopter can be made out in “{}”. Every recording has to hold the whole pass.", mics[i].name)));
     }
-    let Some(pass) = same_pass(&heard, &starts, &places) else {
+    let sets = same_pass(&heard, &starts, &places);
+    if sets.is_empty() {
         return Ok(unknown("The passes heard in these recordings are too far apart in time to be one plane. Check how they are lined up, and the places."));
+    }
+    let tried: Vec<(Vec<usize>, Recording, Outcome)> = sets.into_iter().take(SETS).map(|pass| {
+        let first = note(&heard[0][pass[0]]);
+        let curves = pass.iter().zip(&heard).zip(&starts).map(|((&i, h), start)| curve(&h[i], *start, ratio(note(&h[i]), first))).collect();
+        let rec = Recording { mics: places.clone(), curves, lags: vec![] };
+        let out = locate(&rec, &clocks.trust());
+        (pass, rec, out)
+    }).collect();
+    let fits: Vec<bool> = tried.iter().map(|t| !matches!(t.2, Outcome::CantTell(..))).collect();
+    let Some(k) = pick(&tried.iter().map(|t| t.0.as_slice()).collect::<Vec<_>>(), &fits) else {
+        return Ok(unknown("The passes in these recordings can be paired up in more than one way that fits a plane, so none is given. Cut the recordings down to one plane."));
     };
+    let (pass, rec, out) = tried.into_iter().nth(k).expect("picked from it");
     let picked: Vec<&Event> = pass.iter().zip(&heard).map(|(&i, h)| &h[i]).collect();
-    let first = note(picked[0]);
-    let curves: Vec<Curve> = picked.iter().zip(&starts).map(|(e, start)| curve(e, *start, ratio(note(e), first))).collect();
-    let rec = Recording { mics: places.clone(), curves, lags: vec![] };
-    let (status, message, flights) = match locate(&rec, &clocks.trust()) {
+    let (status, message, flights) = match out {
         Outcome::Located(f) => ("found", "One flight fits all the recordings.".to_string(), vec![f]),
         Outcome::Several(f) if mics.len() == 2 => ("several", "Two microphones can't tell which side of them the plane passed, so more than one flight fits. A third recording, off the line between them, would settle it.".into(), f),
         Outcome::Several(f) => ("several", "More than one flight fits these recordings. That happens when the microphones are nearly in a line.".into(), f),
@@ -108,7 +140,7 @@ pub fn find(mics: &[Mic], clocks: Clocks) -> Result<Value> {
         "clocks": clocks,
         "duration_s": mics[0].audio.duration_s(),
         "recordings": mics.iter().enumerate().map(|(i, m)| json!({
-            "name": m.name, "lat": m.lat, "lon": m.lon, "closest_s": picked[i].fit.best.t_cpa_arrive, "clap_s": (clocks == Clocks::Clap).then_some(-starts[i]), "passes": heard[i].len(),
+            "name": m.name, "lat": m.lat, "lon": m.lon, "closest_s": picked[i].fit.best.t_cpa_arrive, "clap_s": (clocks == Clocks::Clap).then_some(-starts[i]), "passes": counts[i],
         })).collect::<Vec<_>>(),
         // The first recording's pass, in its own time.
         "curve": { "harmonic": picked[0].ridge_harmonic.max(1), "fit": picked[0].ridge.t.iter().zip(&picked[0].ridge.f_hz).step_by(picked[0].ridge.t.len().div_ceil(160)).map(|(t, f)| [*t, *f]).collect::<Vec<_>>() },
@@ -123,10 +155,6 @@ fn moved(names: &[&str], order: [usize; 3]) -> String {
         [a, b] => format!("the places of “{}” and “{}” are exchanged", names[a], names[b]),
         _ => (0..3).map(|i| format!("“{}” was made at the place given for “{}”", names[i], names[order[i]])).collect::<Vec<_>>().join(", and "),
     }
-}
-
-fn unknown(message: &str) -> Value {
-    json!({ "status": "unknown", "message": message, "flights": [] })
 }
 
 fn reason(why: Why) -> &'static str {
@@ -151,9 +179,12 @@ fn starts(mics: &[Mic], clocks: Clocks) -> Result<Vec<f64>> {
 fn clap(a: &Audio, t: f64) -> Result<f64> {
     const FRAME_S: f64 = 0.002;
     let n = ((FRAME_S * f64::from(a.sample_rate)) as usize).max(4);
-    let from = ((t - CLAP_NEAR_S).max(0.0) * f64::from(a.sample_rate)) as usize;
-    let to = (((t + CLAP_NEAR_S).max(0.0) * f64::from(a.sample_rate)) as usize).min(a.samples.len());
-    ensure!(t >= 0.0 && from + 20 * n < to, "the clap can't be at {t:.1} s, because the recording is {:.1} s long.", a.duration_s());
+    let (long, rate) = (a.duration_s(), f64::from(a.sample_rate));
+    // Before anything is multiplied: a huge number would overflow below.
+    ensure!((0.0..=long).contains(&t), "the clap can't be at {t:.1} s, because the recording is {long:.1} s long.");
+    let from = ((t - CLAP_NEAR_S).max(0.0) * rate) as usize;
+    let to = (((t + CLAP_NEAR_S) * rate) as usize).min(a.samples.len());
+    ensure!(from + 20 * n < to, "the clap can't be at {t:.1} s, because the recording is {long:.1} s long.");
     let level: Vec<f64> = a.samples[from..to]
         .chunks_exact(n)
         // Changes of the slope: a clap has them, an engine's low notes and the wind hardly do.
@@ -163,19 +194,39 @@ fn clap(a: &Audio, t: f64) -> Result<f64> {
     let mut usual = level.clone();
     usual.sort_by(f64::total_cmp);
     ensure!(level[top] > 15.0 * usual[usual.len() / 2].max(1e-12), "no clap stands out within {CLAP_NEAR_S} s of {t:.1} s.");
+    let peak = a.samples[from + top * n..].iter().take(n).fold(0.0f32, |m, x| m.max(x.abs()));
+    ensure!(peak >= CLAP_LOUD, "the loudest short sound within {CLAP_NEAR_S} s of {t:.1} s is too quiet to be a clap beside the recorder.");
+    // A clap rings for a few hundredths of a second; a click or a gap in the recording is over at once.
+    let rings = level[top..].iter().take((0.02 / FRAME_S) as usize).filter(|l| **l > 0.01 * level[top]).count();
+    ensure!(rings >= 3, "the loudest short sound within {CLAP_NEAR_S} s of {t:.1} s is a click or a gap in the recording, not a clap.");
     // The first moment as loud as a tenth of the peak: an echo or the ringing after it can be the loudest.
     let begin = (top.saturating_sub((0.05 / FRAME_S) as usize)..=top).find(|i| level[*i] > 0.1 * level[top]).unwrap_or(top);
-    Ok((from + begin * n) as f64 / f64::from(a.sample_rate))
+    Ok((from + begin * n) as f64 / rate)
 }
 
-fn passes(m: &Mic) -> Result<Vec<Event>> {
+/// The strongest usable passes, and how many there are in all.
+fn passes(m: &Mic) -> Result<(Vec<Event>, usize)> {
     let tuning = Tuning::default();
     let found = Heard::new(m.audio.clone(), &tuning.config()?, tuning).found;
-    Ok(select(&found, PASSES).into_iter().map(|i| found[i].clone()).filter(usable).collect())
+    Ok(strongest(&found))
 }
 
-/// One pass of each recording that can be the same aircraft by time, the clearest such set.
-fn same_pass(heard: &[Vec<Event>], starts: &[f64], places: &[[f64; 3]]) -> Option<Vec<usize>> {
+fn strongest(found: &[Event]) -> (Vec<Event>, usize) {
+    let all: Vec<Event> = select(found, usize::MAX).into_iter().map(|i| found[i].clone()).filter(usable).collect();
+    let most = select(&all, PASSES).into_iter().map(|i| all[i].clone()).filter(usable).collect();
+    (most, all.len())
+}
+
+/// Which of the sets of passes to answer with, given which of them fit a flight: the clearest that fits, or the clearest at
+/// all when none does. `None` when another that fits shares a pass with it, because then one of the two is a wrong pairing.
+fn pick(sets: &[&[usize]], fits: &[bool]) -> Option<usize> {
+    let k = fits.iter().position(|f| *f).unwrap_or(0);
+    let shares = |s: &[usize]| s.iter().zip(sets[k]).any(|(a, b)| a == b);
+    (0..sets.len()).filter(|&i| i != k && fits[i]).all(|i| !shares(sets[i])).then_some(k)
+}
+
+/// One pass of each recording that can be the same aircraft by time: every such set, the clearest first.
+fn same_pass(heard: &[Vec<Event>], starts: &[f64], places: &[[f64; 3]]) -> Vec<Vec<usize>> {
     let mut sets: Vec<Vec<usize>> = vec![vec![]];
     for (j, h) in heard.iter().enumerate() {
         let near = |set: &Vec<usize>, k: usize| set.iter().enumerate().all(|(i, &p)| {
@@ -186,7 +237,8 @@ fn same_pass(heard: &[Vec<Event>], starts: &[f64], places: &[[f64; 3]]) -> Optio
         sets = sets.iter().flat_map(|s| (0..h.len()).filter(|&k| near(s, k)).map(|k| [s.as_slice(), &[k]].concat()).collect::<Vec<_>>()).collect();
     }
     let clear = |s: &Vec<usize>| s.iter().zip(heard).map(|(&k, h)| h[k].snr).fold(f64::MAX, f64::min);
-    sets.into_iter().max_by(|a, b| clear(a).total_cmp(&clear(b)))
+    sets.sort_by(|a, b| clear(b).total_cmp(&clear(a)));
+    sets
 }
 
 /// The rest note the tracker took for the engine's lowest.
@@ -289,6 +341,31 @@ mod tests {
     }
 
     #[test]
+    fn only_a_clap_counts_as_one() {
+        // BUG-20261226-64: a tick far too quiet to hear, and a gap of one sample.
+        let mut quiet = Audio { sample_rate: 8000, samples: vec![0.0; 80_000] };
+        quiet.samples[40_000] = 1e-5;
+        assert!(clap(&quiet, 5.0).unwrap_err().to_string().contains("too quiet"));
+        quiet.samples[40_000] = 0.8;
+        assert!(clap(&quiet, 5.0).unwrap_err().to_string().contains("not a clap"));
+        // BUG-20261226-65: this overflowed.
+        assert!(clap(&noisy(10, 4.321), 999_999_999_999_999.0).unwrap_err().to_string().contains("10.0 s long"));
+        assert!(clap(&quiet, -1.0).is_err());
+    }
+
+    #[test]
+    fn passes_are_paired_the_way_that_fits() {
+        // BUG-20261226-63: the clearest set can be a wrong pairing, and hid the one that fits.
+        let sets: [&[usize]; 4] = [&[0, 1], &[0, 0], &[1, 1], &[1, 0]];
+        assert_eq!(pick(&sets, &[false, true, false, false]), Some(1));
+        // Two planes, each with a pairing of its own: the clearest.
+        assert_eq!(pick(&sets, &[false, true, true, false]), Some(1));
+        // The same pass in two flights: one of them is wrong.
+        assert_eq!(pick(&sets, &[true, true, false, false]), None);
+        assert_eq!(pick(&sets, &[false; 4]), Some(0));
+    }
+
+    #[test]
     fn mixed_up_places_are_named() {
         assert_eq!(moved(&["a", "b", "c"], [2, 1, 0]), "the places of “a” and “c” are exchanged");
         assert_eq!(moved(&["a", "b", "c"], [1, 2, 0]), "“a” was made at the place given for “b”, and “b” was made at the place given for “c”, and “c” was made at the place given for “a”");
@@ -309,6 +386,7 @@ mod tests {
         assert!(says(&[mic(40.0, 1.0), mic(40.001, 1.0)], Clocks::Clap).contains("111 m apart"));
         assert!(says(&[mic(40.0, 1.0), mic(40.1, 1.0)], Clocks::Clap).contains("11.1 km apart"));
         // Nothing but noise: no plane, and no error either.
-        assert_eq!(find(&[mic(40.0, 1.0), mic(40.01, 1.0)], Clocks::Clap).unwrap()["status"], "unknown");
+        let v = find(&[mic(40.0, 1.0), mic(40.01, 1.0)], Clocks::Clap).unwrap();
+        assert_eq!((&v["status"], v["duration_s"].as_f64(), v["recordings"].as_array().unwrap().len()), (&json!("unknown"), Some(4.0), 2));
     }
 }
