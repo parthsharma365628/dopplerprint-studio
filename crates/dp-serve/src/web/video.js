@@ -66,6 +66,8 @@ function only(v, b, want) {
   return box(b.type, ...kept);
 }
 
+/** Whether a track is turned on. */
+const on = (v, trak) => { const b = child(v, trak, "tkhd"); return !b || (v.getUint8(b.body + 3) & 1) === 1; };
 const kindOf = (v, trak) => { const b = child(v, trak, "mdia", "hdlr"); return b && type(v, b.body + 8); };
 
 /** Where the pieces of a track lie in the file, and where its index says so: {codec, even, pieces: [[from, to]], table, wide}. `even` is the one size given for all samples, or 0. */
@@ -137,7 +139,7 @@ export async function soundOnly(file) {
   }
   if (!index) no("it has no index");
   const v = new DataView(await file.slice(...index).arrayBuffer()), [moov] = boxes(v, 0, v.byteLength), all = [...boxes(v, moov.body, moov.end)], traks = all.filter((b) => b.type === "trak");
-  const pictures = traks.filter((t) => kindOf(v, t) === "vide"), kept = traks.find((t) => kindOf(v, t) === "soun");
+  const pictures = traks.filter((t) => kindOf(v, t) === "vide"), sounds = traks.filter((t) => kindOf(v, t) === "soun"), kept = sounds.find((t) => on(v, t)) || sounds[0]; // players skip a track that is turned off, such as a commentary
   if (!traks.length) no("it has no tracks");
   if (!kept) throw Object.assign(new Error("it has no sound"), { silent: true });
   if (!data.some(([a, b]) => b > a)) throw Object.assign(new Error("it holds no sound"), { silent: true });
