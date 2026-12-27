@@ -107,14 +107,24 @@ fn whole(parts: &[Asset]) -> Result<bool> {
     Ok(end.iter().all(|&b| b == 0))
 }
 
-/// Parts under their usual names. Needs no GitHub API call, which are limited to 60 an hour per network.
+/// The archive under its usual names: parts, or one file for most days before 2026. Needs no GitHub API call, which are limited to 60 an hour per network.
 fn parts_by_name(date: &str, tag: &str) -> Result<Vec<Asset>> {
+    by_name(date, tag, |url| Ok(http::resolve(url)?.map(|f| f.size)))
+}
+
+fn by_name(date: &str, tag: &str, size_of: impl Fn(&str) -> Result<Option<u64>>) -> Result<Vec<Asset>> {
+    let find = |end: &str| -> Result<Option<Asset>> {
+        let name = format!("{tag}.tar{end}");
+        let url = format!("https://github.com/adsblol/globe_history_{}/releases/download/{tag}/{name}", &date[..4]);
+        Ok(size_of(&url)?.map(|size| Asset { name, size, url }))
+    };
     let mut parts = Vec::new();
     for c in 'a'..='z' {
-        let name = format!("{tag}.tar.a{c}");
-        let url = format!("https://github.com/adsblol/globe_history_{}/releases/download/{tag}/{name}", &date[..4]);
-        let Some(http::Found { size, .. }) = http::resolve(&url)? else { break };
-        parts.push(Asset { name, size, url });
+        let Some(part) = find(&format!(".a{c}"))? else { break };
+        parts.push(part);
+    }
+    if parts.is_empty() {
+        parts.extend(find("")?);
     }
     Ok(parts)
 }
@@ -126,22 +136,28 @@ fn listed(date: &str, tag: String) -> Result<Option<Day>> {
         Fetched::Json(v) => v,
         Fetched::NotFound => return Ok(None),
     };
-    let mut parts: Vec<Asset> = v["assets"]
+    let parts = usable(&v);
+    if parts.is_empty() || parts.iter().any(|p| p.size == 0 || !p.url.starts_with("https://github.com/")) {
+        bail!("the adsb.lol release {tag} doesn't list a usable .tar");
+    }
+    Ok(Some(Day { date: date.into(), tag, parts }))
+}
+
+/// The parts of the archive among a release's files, in order, or the one file that holds all of it.
+fn usable(release: &serde_json::Value) -> Vec<Asset> {
+    let all: Vec<Asset> = release["assets"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|a| {
             let name = a["name"].as_str()?.to_string();
-            let is_part = name.rsplit_once(".tar.a").is_some_and(|(_, s)| s.len() == 1);
             let safe = !name.contains(['/', '\\']) && !name.starts_with('.');
-            (is_part && safe).then(|| Asset { size: a["size"].as_u64().unwrap_or(0), url: a["browser_download_url"].as_str().unwrap_or("").into(), name })
+            safe.then(|| Asset { size: a["size"].as_u64().unwrap_or(0), url: a["browser_download_url"].as_str().unwrap_or("").into(), name })
         })
         .collect();
+    let (mut parts, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|a| a.name.rsplit_once(".tar.a").is_some_and(|(_, s)| s.len() == 1));
     parts.sort_by(|a, b| a.name.cmp(&b.name));
-    if parts.is_empty() || parts.iter().any(|p| p.size == 0 || !p.url.starts_with("https://github.com/")) {
-        bail!("the adsb.lol release {tag} doesn't list usable .tar parts");
-    }
-    Ok(Some(Day { date: date.into(), tag, parts }))
+    if parts.is_empty() { rest.into_iter().find(|a| a.name.ends_with(".tar")).into_iter().collect() } else { parts }
 }
 
 /// Download and ingest every date in `dates` that the cache doesn't hold yet. Returns the bytes downloaded.
@@ -297,6 +313,26 @@ mod tests {
         let t = 1_778_778_120.0;
         assert_eq!(dates_between(t - 900.0, t + 3600.0), ["2026-05-14"]);
         assert_eq!(dates_between(t, t + 86_400.0), ["2026-05-14", "2026-05-15"]);
+    }
+
+    #[test]
+    fn a_day_in_one_file_is_found() {
+        // BUG-20261227-10: most days before 2026 aren't cut into parts.
+        let tag = release_tag("2024-04-09", "prod");
+        let names = |there: &[&str]| -> Vec<String> {
+            let find = |url: &str| Ok(there.iter().any(|t| url.ends_with(&format!("globe_history_2024/releases/download/{tag}/{tag}{t}"))).then_some(9));
+            by_name("2024-04-09", &tag, find).unwrap().into_iter().map(|a| a.name.replace(&tag, "")).collect()
+        };
+        assert_eq!(names(&[".tar"]), [".tar"]);
+        assert_eq!(names(&[".tar.aa", ".tar.ab", ".tar"]), [".tar.aa", ".tar.ab"]);
+        assert!(names(&[]).is_empty());
+        let listed = |all: &[&str]| -> Vec<String> {
+            let assets: Vec<_> = all.iter().map(|n| serde_json::json!({ "name": n, "size": 9, "browser_download_url": "https://github.com/x" })).collect();
+            usable(&serde_json::json!({ "assets": assets })).into_iter().map(|a| a.name).collect()
+        };
+        assert_eq!(listed(&["notes.txt", "day.tar"]), ["day.tar"]);
+        assert_eq!(listed(&["d.tar.ab", "d.tar", "d.tar.aa"]), ["d.tar.aa", "d.tar.ab"]);
+        assert!(listed(&["notes.txt", "../x.tar"]).is_empty());
     }
 
     #[test]
