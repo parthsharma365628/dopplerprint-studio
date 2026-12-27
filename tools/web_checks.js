@@ -948,6 +948,17 @@ const CHECKS = {
     await p.close();
   },
 
+  async "BUG-20261227-08: a WebM goes without the app that made it and without anything in its filler"(b, base) {
+    const p = await open(b, base); await go(p, base, "new"); const NOTE = "+40.7128 THUMBNAIL", filled = [0xec, 0x80 | NOTE.length, ...Buffer.from(NOTE)], cluster = (open, ...x) => { const body = Buffer.concat([[0xe7, 0x81, 0], ...x].map((y) => Buffer.from(y))); return Buffer.concat([Buffer.from([0x1f, 0x43, 0xb6, 0x75, open ? 0xff : 0x80 | body.length]), body]); };
+    const plain = webmWith(), headed = Buffer.concat([plain.subarray(0, 5 + (plain[4] === 1 ? 7 : 0)), Buffer.from(filled), plain.subarray(5 + (plain[4] === 1 ? 7 : 0))]); if (plain[4] === 1) headed[11] += filled.length; else headed[4] += filled.length;
+    const named = Buffer.from(plain), app = named.indexOf("Lavf"); assert.ok(app > 0); named.write("40.7", app, "latin1");
+    const group = [0xa0, 0x80 | filled.length, ...filled];
+    for (const [what, file] of [["as it is", plain], ["the app's name", named], ["the file's head", headed], ["a cluster", webmWith(cluster(false, filled))], ["an open cluster", webmWith(cluster(true, filled))], ["behind an open cluster", webmWith(cluster(true), filled, [0x12, 0x54, 0xc3, 0x67, 0x80 | NOTE.length], NOTE)], ["a group", webmWith(cluster(false, group))]]) {
+      const r = await soundOf(p, "memo.webm", file); assert.ok(!r.no, `${what}: ${r.no}`); assert.doesNotMatch(r.bytes, /40\.7|THUMBNAIL|Lavf/, what); assert.ok(r.sound > 180000, `${what} plays`); assert.equal(r.bytes.length, file.length);
+    }
+    await p.close();
+  },
+
   async "FEAT-20261225-15 a file just chosen is checked for a usable plane, and can be sent whatever the check says"(b, base) {
     let answer, wait = 0;
     const p = await open(b, base, { "POST /api/look": async () => { const a = answer; await sleep(wait); return a; } });
