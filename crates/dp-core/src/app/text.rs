@@ -255,6 +255,7 @@ mod tests {
             source: "real".into(),
             area_km2: 0.4,
             answer: crate::app::posterior::Answer { lat: 0.0, lon: 0.0, osm_url: String::new(), from_peak_m: 0.0 },
+            within_1km: 0.9,
             modes: vec![mode(0.77, false), mode(0.23, true)],
             side_resolved: false,
         };
