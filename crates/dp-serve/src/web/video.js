@@ -1,11 +1,34 @@
 // The sound of a phone video without its picture, so that a video of gigabytes sends, plays and is kept like a voice memo. Nothing is decoded: the bytes of
 // the sound are copied. Of the file's own notes only the date it was made and whether Android made it go along, never the place, the device or a thumbnail.
 
-import { webmSound } from "./webm.js";
+import { webmPicture, webmSound } from "./webm.js";
 
 const MP4 = /\.(mp4|mov|m4v|3gp|3g2)$/i, OTHER = /\.(webm|mkv|avi|wmv|mpe?g|mts|m2ts|ts|flv|ogv)$/i;
 /** Files that can hold a video. */
 export const isVideo = (f) => !/^audio\//.test(f.type) && (MP4.test(f.name) || OTHER.test(f.name) || /^video\//.test(f.type));
+/** What a file is by its first bytes, whatever it is called: "mp4", "webm" or null. */
+async function container(file) {
+  const v = new DataView(await file.slice(0, 12).arrayBuffer()); if (v.byteLength < 12) return null;
+  return v.getUint32(0) === 0x1a45dfa3 ? "webm" : ["ftyp", "moov", "mdat", "wide", "free", "skip", "pnot"].includes(type(v, 4)) ? "mp4" : null;
+}
+/** Whether a file that is called a sound holds a picture: a video renamed, or one its phone gives as sound. */
+async function hidden(file, kind) {
+  try {
+    if (kind === "webm") return await webmPicture(file);
+    for (let at = 0; kind && at + 8 <= file.size;) {
+      const v = new DataView(await file.slice(at, at + 16).arrayBuffer()); let size = v.getUint32(0);
+      if (size === 1 && v.byteLength === 16) size = Number(v.getBigUint64(8)); else if (size === 0) size = file.size - at;
+      if (size < 8) return false;
+      if (type(v, 4) === "moov") {
+        if (size > INDEX_MAX) return true;
+        const m = new DataView(await file.slice(at, at + size).arrayBuffer()), [moov] = boxes(m, 0, m.byteLength);
+        return [...boxes(m, moov.body, moov.end)].some((b) => b.type === "trak" && kindOf(m, b) === "vide");
+      }
+      at += size;
+    }
+  } catch { /* not a file any program could read */ }
+  return false;
+}
 /** Largest index read, far above that of a day of video. */
 const INDEX_MAX = 256 << 20;
 /** Sound whose sample sizes are written out. */
@@ -64,6 +87,13 @@ function only(v, b, want) {
   if (b.type === "stbl") kept.unshift(described(v, inner.find((x) => x.type === "stsd")));
   if (b.type === "minf") kept.splice(-1, 0, box("dinf", box("dref", new Uint8Array([0, 0, 0, 0, 0, 0, 0, 1]), box("url ", new Uint8Array([0, 0, 0, 1])))));
   return box(b.type, ...kept);
+}
+
+/** What kind of file it is, of the kinds there are: the list could hold any other text. */
+const BRAND = /^(isom|iso[2-9]|mp4[12]|mp71|avc1|M4[ABPV] |qt  |3g[p2][0-9a-z]|MSNV|dash|cmf[c2])$/;
+function brand(v, head) {
+  const all = []; for (let at = head; at + 4 <= v.byteLength; at += 4) if (at !== head + 4 && BRAND.test(type(v, at))) all.push(type(v, at));
+  return box("ftyp", text(all[0] || "isom"), new Uint8Array(4), ...(all.length ? [...new Set(all)] : ["isom"]).map(text));
 }
 
 /** Whether a track is turned on. */
@@ -127,15 +157,16 @@ function notes(v, top) {
 
 /** The file with only its first sound track. Throws, with `silent` when there is no sound, when the picture can't be left out: then nothing may be sent unless the person says so. */
 export async function soundOnly(file) {
-  if (!isVideo(file)) return file;
-  if (!MP4.test(file.name)) return webmSound(file);
+  const by = await container(file);
+  if (!isVideo(file) && !await hidden(file, by)) return file;
+  if (by !== "mp4" && !(by === null && MP4.test(file.name))) return webmSound(file);
   let kind = null, index = null, pieces = false; const data = [];
   for (let at = 0; at + 8 <= file.size;) {
     const v = new DataView(await file.slice(at, at + 16).arrayBuffer()), name = type(v, 4); let size = v.getUint32(0), head = 8;
     if (size === 1 && v.byteLength === 16) { size = Number(v.getBigUint64(8)); head = 16; } else if (size === 0) size = file.size - at;
     if (size < head || at + size > file.size) no("the file is cut short");
     if (name === "moof") pieces = true;
-    if (name === "ftyp") kind = file.slice(at, at + size);
+    if (name === "ftyp") kind = brand(new DataView(await file.slice(at, at + Math.min(size, 256)).arrayBuffer()), head);
     if (name === "mdat") data.push([at + head, at + size]);
     if (name === "moov") { if (size > INDEX_MAX) no("its index is too big"); index = [at, at + size]; }
     at += size;
@@ -153,7 +184,7 @@ export async function soundOnly(file) {
   if (!apart(sound.pieces, traks.filter((t) => t !== kept).flatMap((t) => track(v, t).pieces), data)) no("its index can't be right");
   // The picture's track stays as an empty "skip" box, which readers pass over. The engine looks there to know that this was a video.
   const make = () => box("moov", ...all.filter((b) => b.type === "mvhd").map((b) => only(v, b, 112)), only(v, kept, TRACK), ...pictures.map(() => box("skip", box("mdia", handler("vide")))), ...notes(v, all));
-  let at = (kind?.size || 0) + make().length + 8;
+  let at = (kind?.length || 0) + make().length + 8;
   if (at + total > 0xffffffff) no("its sound is too big");
   const parts = [];
   sound.pieces.forEach(([from, to], i) => {
