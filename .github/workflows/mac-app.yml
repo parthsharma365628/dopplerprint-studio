@@ -116,7 +116,7 @@ jobs:
           gh release view mac-app >/dev/null 2>&1 || gh release create mac-app --prerelease --target "$SHA" \
             --title "DopplerPin for Mac" --notes "Building..."
           # The source beside the download must be the one it was built from, so the tag goes along.
-          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/mac-app" -f sha="$SHA" -F force=true >/dev/null || echo "::warning::the tag still points at the first build"
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/mac-app" -f sha="$SHA" -F force=true >/dev/null
           gh release upload mac-app DopplerPin-Mac.zip --clobber
           gh release edit mac-app --title "DopplerPin for Mac" --notes "For Apple silicon and Intel, macOS 13 or newer. Unzip, then open DopplerPin. The first time, macOS stops it because it has no Apple certificate: [how to open it](https://github.com/$GH_REPO#on-a-mac). Built from $SHA."
           # The download under the old name would stay there and go stale.

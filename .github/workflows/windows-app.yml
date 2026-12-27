@@ -72,7 +72,7 @@ jobs:
           gh release view windows-app >/dev/null 2>&1 || gh release create windows-app --prerelease --target "$SHA" \
             --title "DopplerPin for Windows" --notes "Building..."
           # The source beside the download must be the one it was built from, so the tag goes along.
-          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/windows-app" -f sha="$SHA" -F force=true >/dev/null || echo "::warning::the tag still points at the first build"
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/windows-app" -f sha="$SHA" -F force=true >/dev/null
           gh release upload windows-app DopplerPin-Windows.zip --clobber
           gh release edit windows-app --title "DopplerPin for Windows" --notes "Unzip, then double-click Start DopplerPin.bat. Built from $SHA."
           # The download under the old name would stay there and go stale.
