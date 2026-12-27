@@ -3790,11 +3790,12 @@ real recordings; measurements Claude-reported.
 - 2026-12-27 01:50 IST (Claude): an iPhone always writes its own date, so an Apple video without a readable one has been edited and gives no start time. **Limit:** Android's own tools write the same mark when they save an edited video, so that export time can't be told from the recording's. The page already warns that an edited file may carry another time, and the README now names Android. Proof: `a_video_gives_its_time_only_when_its_zone_is_known`.
 
 ### BUG-20261226-58 (P3, PR #66) — first sound track wins even if disabled
-- Status: OPEN
+- Status: RESOLVED (commit `0fc04b6`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-serve/src/web/video.js:58,24-38 (tkhd enabled never checked)
 - Trigger: multi-audio video, disabled/commentary track first
 - Wrong result: wrong/silent audio searched, enabled track renamed skip and lost. Probe confirmed.
+- 2026-12-27 18:49 IST (Claude): the first sound track that is turned on is taken; one that is off only when there is no other. Proof: web check "BUG-20261226-58".
 
 ### BUG-20261226-59 (P3, PR #66) — sample-table reads unbounded by box; lying index pulls picture bytes into "sound"
 - Status: RESOLVED (commit `157db20`)
@@ -3805,144 +3806,164 @@ real recordings; measurements Claude-reported.
 - 2026-12-27 01:50 IST (Claude): a list longer than its box is refused, and so is a sound piece that lies outside the file's contents or over a piece of another track. Proof: `node tools/web_checks.js BUG-20261226-55`, cases "long list", "past the end" and "in the picture".
 
 ### BUG-20261226-60 (P3, PR #66) — result card has no fallback if map/spec load fails
-- Status: OPEN
+- Status: RESOLVED (commit `ff1b3cc`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-serve/src/web/card.js:57,63,88-94
 - Trigger: load(pic.url)/map()/spec/SVG rejects (pic===null branch only covers null)
 - Wrong result: no card at all instead of text/sound-only card.
+- 2026-12-27 18:49 IST (Claude): a map or a sound picture that fails is left out and the card is made without it. Proof: web check "BUG-20261226-60".
 
 ### BUG-20261226-61 (P3, PR #66) — second meta box can erase valid iPhone creation date
-- Status: OPEN
+- Status: RESOLVED (commit `dbc0b25`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-core/src/app/filetime.rs:173,176,207
 - Trigger: moov/meta valid creationdate; moov/udta/meta key present but ilst/data missing/invalid
 - Wrong result: apple_date overwritten with None; phone flag true so copy-time mvhd used (compounds -57).
+- 2026-12-27 18:49 IST (Claude): a second list without a readable date no longer replaces the first. Proof: a_video_gives_its_time_only_when_its_zone_is_known.
 
 ### BUG-20261226-62 (P3, PR #66) — audio file with attached-picture track loses mvhd date
-- Status: OPEN
+- Status: RESOLVED (commit `dbc0b25`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-core/src/app/filetime.rs:167-171,38
 - Trigger: M4A/MP4 audio, cover-art vide track, no Apple/Android keys
 - Wrong result: start becomes Unknown/asked-for where previously filled. Fail-safe regression.
+- 2026-12-27 18:49 IST (Claude): a picture track with one single picture is a cover, so the file still counts as sound. Same test.
 
 ### BUG-20261226-63 (P2, PR #67) — Find a plane tries only one pass-set; clear wrong set blocks correct one
-- Status: OPEN
+- Status: RESOLVED (commit `d1a9a95`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5` (PR #67 head `a89ff13`)
 - Where: crates/dp-core/src/app/plane.rs:159-171,81-88
 - Trigger: >=2 passes/planes; compatibility window d/25+d/320+2 (92.6 s at 2.1 km); maximin-SNR set is wrong pairing
 - Wrong result: unknown/misfit or wrong flight, no fallback to other sets, user told may hold different planes.
+- 2026-12-27 18:49 IST (Claude): up to 12 pairings are tried, the clearest first, and the first that fits a flight is used. When one pass fits in two pairings, none is given. Proof: passes_are_paired_the_way_that_fits. Ten simulated passes through the whole chain still give 10 of 10 with three microphones (clap, and start times). Not measured: recordings with several planes.
 
 ### BUG-20261226-64 (P2, PR #67) — clap detector has no absolute floor; inaudible tick = checked clocks
-- Status: OPEN
+- Status: RESOLVED (commit `d1a9a95`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-core/src/app/plane.rs:132-149,27
 - Trigger: quiet window, dropout/click near stated clap time; threshold only >15x median, median floored 1e-12
 - Wrong result: alignment on tick, clocks_checked:true, 2-mic mirror answer as several with no clock doubt. Probe: -100 dBFS impulse passes.
+- 2026-12-27 18:49 IST (Claude): a clap must reach -50 dB of full scale and ring for some milliseconds; a tick or a gap of one sample is refused in words. Proof: only_a_clap_counts_as_one. The limits come from simulated claps, not from real phones.
 
 ### BUG-20261226-65 (P3, PR #67) — huge clap time panics to 500 instead of plain 422
-- Status: OPEN
+- Status: RESOLVED (commit `d1a9a95`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-core/src/app/plane.rs:135-137; web/plane.js:14-18
 - Trigger: clap time e.g. 999999999999999 accepted by form
 - Wrong result: (t-1.5)*rate saturates, from+20*n overflows; catch_unwind gives 500 "failed unexpectedly", contradicting plane.rs:53 user-fixable error contract.
+- 2026-12-27 18:49 IST (Claude): the time is compared with the length before anything is multiplied. Same test.
 
 ### BUG-20261226-66 (P3, PR #67) — clockText emits invalid 0:60.0
-- Status: OPEN
+- Status: RESOLVED (commit `3f2d871`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-serve/src/web/plane.js:138,84,155
 - Trigger: clap at 59.96 s (also 119.97, 3599.97), incl. "clap where player is"
 - Wrong result: field shows 0:60.0, seconds() NaN, user told to say when clap is for page-filled value. Probe confirmed.
+- 2026-12-27 18:49 IST (Claude): rounded before it is split into minutes. Proof: web check "BUG-20261226-66, 67, 69, 70".
 
 ### BUG-20261226-67 (P3, PR #67) — unknown-height/several ambiguity leaks into answer surfaces
-- Status: OPEN
+- Status: RESOLVED (commit `3f2d871`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-core/src/app/plane.rs:232-244; web/plane.js:154; web/app.js:89-91,657
 - Trigger: height can't-tell or status several
 - Wrong result: nearest distance/HUD range/delay/pitch use unclaimed drawn height; several callout still "Plane, ... up"; picture title doesn't distinguish several/found. Contradicts docs/WEB.md height-left-out and only-found-looks-like-answer.
+- 2026-12-27 18:49 IST (Claude): without a height no distance, delay or pitch is told; with several flights the label and the picture say possible. Same check.
 
 ### BUG-20261226-68 (P3, PR #67) — pass count mislabelled; limit-then-filter discards usable passes
-- Status: OPEN
+- Status: RESOLVED (commit `d1a9a95`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-core/src/app/plane.rs:152-155,101; web/plane.js:154
 - Trigger: top-6 passes include unusable, 7th usable exists
 - Wrong result: false "no plane can be made out"; panel "one of N passes" reports capped/filtered count.
+- 2026-12-27 18:49 IST (Claude): unusable passes are left out before the six strongest are taken, and the number told is that of all usable ones. Covered by the tests of plane.rs only in part: no recording with more than six passes was tried.
 
 ### BUG-20261226-69 (P3, PR #67) — plane form state stale, mics renumbered
-- Status: OPEN
+- Status: RESOLVED (commit `3f2d871`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-serve/src/web/plane.js:84,94-102,111-122,154
 - Trigger: replace file (old place/clap/start kept); clap-from-player sets value without input event, switch clocks and back loses it; only recordings 1+3 filled
 - Wrong result: stale metadata searched; recording 3 shown as "Mic 2" in result.
+- 2026-12-27 18:49 IST (Claude): another file in a row clears its place and times, the clap set from the player is kept, and the numbers of the rows are used in the result. Same check.
 
 ### BUG-20261226-70 (P3, PR #67) — no-engine plane form still submits via Enter
-- Status: OPEN
+- Status: RESOLVED (commit `3f2d871`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-serve/src/web/plane.js:64,136
 - Trigger: no engine, press Enter in form (only button disabled)
 - Wrong result: send() request/error instead of no-engine note.
+- 2026-12-27 18:49 IST (Claude): Enter does nothing without an engine. Same check.
 
 ### BUG-20261226-71 (P3, PR #67) — example measurement uses track start when flight time past span
-- Status: OPEN
+- Status: RESOLVED (commit `624d215`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-core/examples/plane_from_mics_audio.rs:73
 - Trigger: at_s after last track time, position(...).unwrap_or(0)
 - Wrong result: error/nearest computed at track[0], corrupting rendered-audio table if it occurred (unknown).
+- 2026-12-27 18:49 IST (Claude): a time after the end now takes the last position. Read only: it did not occur in the tables.
 
 ### BUG-20261226-72 (P3, PR #67) — unknown /api/plane shape contradicts docs
-- Status: OPEN
+- Status: RESOLVED (commit `d1a9a95`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-core/src/app/plane.rs:109-111 vs docs/WEB.md
 - Trigger: status unknown
 - Wrong result: only {status,message,flights:[]} returned, docs promise duration_s/recordings/curve/flights for all statuses. JS handles it, API consumers won't.
+- 2026-12-27 18:49 IST (Claude): an unknown answer has the same fields as the others. Proof: what_was_never_tried_is_refused.
 
 ### BUG-20261226-73 (P3, PR #67) — all audio decoded before cheap validation
-- Status: OPEN
+- Status: RESOLVED (commit `d1a9a95`)
 - Found: 2026-12-26 19:33 IST, at main `dd2d8a5`
 - Where: crates/dp-cli/src/cmd/serve_backend.rs:115-121; app/plane.rs:74-76,154
 - Trigger: invalid places/clap with 2-3 large recordings
 - Wrong result: full decode of every recording (then clone per thread in passes()) before refusal.
+- 2026-12-27 18:49 IST (Claude): places, distances and the way of lining up are checked before any recording is decoded. A clap time that is too late still needs its recording read.
 
 ### BUG-20261226-74 (P3, PR #68) — sound_id ignores sample_rate, refuses different sounds as duplicates
-- Status: OPEN
+- Status: RESOLVED (commit `624d215`)
 - Found: 2026-12-26 19:33 IST, at PR #68 head `dd42e76` (unmerged, residual of -15)
 - Where: crates/dp-core/src/app/together.rs sound_id
 - Trigger: same sample sequence at 8 kHz vs 16 kHz
 - Wrong result: different duration/pitch refused as "hold the same sound". Probe: no sample_rate in hash.
+- 2026-12-27 18:49 IST (Claude): the sample rate is part of what is compared. Proof: the_same_samples_at_another_speed_are_another_sound.
 
 ### BUG-20261226-75 (P3, PR #68) — duplicate test comment cites wrong bug ID
-- Status: OPEN
+- Status: RESOLVED (commit `624d215`)
 - Found: 2026-12-26 19:33 IST, at PR #68 head `dd42e76`
 - Where: crates/dp-core/tests/app_locate.rs
 - Trigger: reading duplicate-copy test
 - Wrong result: comment says BUG-20261226-20 (full paths); duplicate bug is -15. Misleading ledger cross-reference.
+- 2026-12-27 18:49 IST (Claude): the comment names BUG-20261226-15.
 
 ### BUG-20261226-76 (P3, PR #68) — failed phone turn-off renders off while server may still be on
-- Status: OPEN
+- Status: RESOLVED (commit `ff1b3cc`)
 - Found: 2026-12-26 19:33 IST, at PR #68 head `dd42e76`
 - Where: crates/dp-serve/src/web/phone.js set()
 - Trigger: want=false, API throws
 - Wrong result: shown cleared/off state rendered although phone may still be connected; preserve-on-error only covers want=true.
+- 2026-12-27 18:49 IST (Claude): when turning it off fails, the page shows it as on unless the server says that it is off. Proof: web check "BUG-20261226-76, 77, 78".
 
 ### BUG-20261226-77 (P3, PR #68) — already-aborted still() waits for idle/12 s timeout
-- Status: OPEN
+- Status: RESOLVED (commit `ff1b3cc`)
 - Found: 2026-12-26 19:33 IST, at PR #68 head `dd42e76` (residual of -30)
 - Where: crates/dp-serve/src/web/map.js still()
 - Trigger: stop signal already aborted before still() called
 - Wrong result: abort listener never fires, waits idle/12 s before stop.aborted check; closing doesn't promptly stop still.
+- 2026-12-27 18:49 IST (Claude): a stopped request returns at once. Same check.
 
 ### BUG-20261226-78 (P3, PR #68) — can't-tell together report still prints other recordings' times/aircraft
-- Status: OPEN
+- Status: RESOLVED (commit `ff1b3cc`)
 - Found: 2026-12-26 19:33 IST, at PR #68 head `dd42e76` (residual of -28)
 - Where: crates/dp-serve/src/web/together.js bare mode
 - Trigger: can't-tell together report
 - Wrong result: names hidden but start times and "Heard ..." aircraft printed, beyond dialog promise; label scrub exact replaceAll only.
+- 2026-12-27 18:49 IST (Claude): without an answer the list shows neither times nor planes. Same check.
 
 ### BUG-20261226-79 (P3, PR #68) — non-upload mutation passed route entry completes after phone switch-off
-- Status: OPEN
+- Status: RESOLVED (commit `c4a86d6`)
 - Found: 2026-12-26 19:33 IST, at PR #68 head `dd42e76` (residual of -19)
 - Where: crates/dp-serve/src/http.rs closed() checks
 - Trigger: DELETE/ask/settings with slow body passes route entry before off
 - Wrong result: mutation completes after "off"; upload path covered/tested, others not.
+- 2026-12-27 18:49 IST (Claude): checked again after the request has arrived, for questions, flight logs and deleting. Proof: a_phone_gets_in_over_https_with_the_code_only_while_it_is_on.
 
 ## Needs verification (hourly watch 2026-12-26 19:33 IST, not counted as bugs)
 - PR #66: can't-tell card free text (title/reason exact-label scrub only; probe shows coordinates/time variants pass through; real reasons unverified), sound graph fingerprint; symphonia tag fallback may defeat mvhd gate; Samsung com.android.* coverage, creationdate variants, UTF-16 data, 64 KiB keys cap; no-ftyp MOV, AMR/ac-3 decode, several-page concurrency/memory.
@@ -3979,11 +4000,12 @@ real recordings; measurements Claude-reported.
 - 2026-12-27 01:50 IST (Claude): only a Dopplerprint folder beside this one is moved without a question. For one further away the start file names it and moves it only after a Y. Proof: `tools/windows/smoke.ps1`, both answers, in the Windows app workflow. Not tried by hand on Windows.
 
 ### BUG-20261226-82 (P3, PR #71) — old release zip deletion failure swallowed, stale download stays green
-- Status: OPEN
+- Status: RESOLVED (commit `a58adb3`)
 - Found: 2026-12-26 21:33 IST, at PR #71 head `0a0da92` (unmerged)
 - Where: .github/workflows/windows-app.yml and mac-app.yml publish steps (`gh release delete-asset ... || true`)
 - Trigger: delete-asset fails (API/permission/asset name drift) after new zip upload
 - Wrong result: workflow stays green and old-named Dopplerprint-Windows.zip / Dopplerprint-Mac.zip remains downloadable and goes stale, contrary to PR claim "publishing removes the old-named zips". No later step verifies asset list.
+- 2026-12-27 18:49 IST (Claude): the old file is looked for and its removal has to work, else the job fails. Read only: it runs on main after the merge.
 
 ## Hourly watch update 2026-12-26 21:33 IST (Muse, main `6825e86`, open PR #71 `0a0da92`)
 
