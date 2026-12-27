@@ -176,7 +176,7 @@ mod tests {
         for hz in [10.0, -50.0, f64::NAN] {
             assert!(LocateRequest { mains_hz: Some(hz), ..ok.clone() }.check().is_err());
         }
-        let rep = locate(&LocateRequest { max_events: 0, ..ok }, &QuietUi).unwrap();
+        let rep = locate(&LocateRequest { audio: concat!(env!("CARGO_MANIFEST_DIR"), "/src/audio/testdata/tone250.webm").into(), max_events: 0, ..ok }, &QuietUi).unwrap();
         assert_eq!(rep.status, Status::NeedsInput);
         assert!(rep.message.unwrap().contains("--max-events"));
     }
