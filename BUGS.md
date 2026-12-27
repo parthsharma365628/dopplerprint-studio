@@ -4142,7 +4142,7 @@ real recordings; measurements Claude-reported.
 - Trigger: a day whose archive is a single `.tar`, as in early 2024
 - Wrong result: "doesn't list usable .tar parts", no search.
 - 2026-12-27 18:26 IST (Claude): a single `.tar` is taken when there are no parts. Proof: `a_day_in_one_file_is_found`, and online `flights --near 34.03,-97.0 --start 2024-04-09T19:00Z` with an empty cache now lists 5 flights (93 s, about 120 MB). Not tried: a search of ESID 878 itself, whose sound is inside a file of several GB.
-- 2026-12-27 22:20 IST (Claude): ESID 878 tried online with an empty cache: 4 minutes cut from its file of 9 April 2024 (a plane 1.0 km away at 23:52:58 UTC), ±2 min, 10 km. The day was read, 0.81 GB downloaded, 2 min 50 s in all. Result: can't tell (`far_spots`); the best spot was 2.7 km off.
+- 2026-12-27 21:58 IST (Claude): ESID 878 tried online with an empty cache: 4 minutes cut from its file of 9 April 2024 (a plane 1.0 km away at 23:52:58 UTC), ±2 min, 10 km. The day was read, 0.81 GB downloaded, 2 min 50 s in all. Result: can't tell (`far_spots`); the best spot was 2.7 km off.
 
 ### BUG-20261227-11 (P2) — One missing ground tile puts the whole area at sea level
 - Status: RESOLVED (commit `99395a1`)
@@ -4158,7 +4158,7 @@ real recordings; measurements Claude-reported.
 - Where: crates/dp-core/src/app/run.rs, posterior.rs, clock.rs
 - Trigger: one straight pass with a loose start time
 - Wrong result: 16 of 55 right-time searches at ±2 min were over 1 km off and shown as found, against 8 right.
-- 2026-12-27 22:20 IST (Claude): "can't tell" (`far_spots`) when under 40 % of the probability lies within 1 km of the answer. Right / wrong / can't tell on 40 phone clips and 15 NASA sites: ±10 s 34/8/13 before, 33/6/16 now; ±2 min 8/16/31 before, 2/2/51 now; wrong time 0/7/103 before, 0/4/106 now. The 40 % was chosen on the phone clips. Six wrong answers at ±10 s are left; this rule can't catch them ([measurements](docs/research/far_spots_2026-12-27.md)). The result now also estimates the clock error with a give or take, and warns above 30 s. Proof: `far_apart_spots_that_fit_as_well_are_no_answer`, `the_clock_error_is_estimated_and_a_large_one_warned_of`, web check FEAT-20261226-01.
+- 2026-12-27 21:58 IST (Claude): "can't tell" (`far_spots`) when under 40 % of the probability lies within 1 km of the answer. Right / wrong / can't tell on 40 phone clips and 15 NASA sites: ±10 s 34/8/13 before, 33/6/16 now; ±2 min 8/16/31 before, 2/2/51 now; wrong time 0/7/103 before, 0/4/106 now. The 40 % was chosen on the phone clips. Six wrong answers at ±10 s are left; this rule can't catch them ([measurements](docs/research/far_spots_2026-12-27.md)). The result now also estimates the clock error with a give or take, and warns above 30 s. Proof: `far_apart_spots_that_fit_as_well_are_no_answer`, `the_clock_error_is_estimated_and_a_large_one_warned_of`, web check FEAT-20261226-01.
 
 ## Hourly watch update 2026-12-27 09:33 IST (Muse, main `aff6166`, open PR #74 `0ca7236`)
 
