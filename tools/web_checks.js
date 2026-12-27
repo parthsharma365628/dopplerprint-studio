@@ -963,6 +963,12 @@ const CHECKS = {
     await p.close();
   },
 
+  async "BUG-20261227-17: sound for a track that isn't there is no sound"(b, base) {
+    const p = await open(b, base); await go(p, base, "new"); const plain = webmWith(), at = plain.indexOf(Buffer.from([0xd7, 0x81, 1])); assert.ok(at > 0);
+    assert.ok(!(await soundOf(p, "a.webm", plain)).no); const other = Buffer.from(plain); other[at + 2] = 2; const r = await soundOf(p, "a.webm", other); assert.ok(r.no && r.silent, JSON.stringify({ ...r, bytes: "" }));
+    await p.close();
+  },
+
   async "BUG-20261227-08: a WebM goes without the app that made it and without anything in its filler"(b, base) {
     const p = await open(b, base); await go(p, base, "new"); const NOTE = "+40.7128 THUMBNAIL", filled = [0xec, 0x80 | NOTE.length, ...Buffer.from(NOTE)], cluster = (open, ...x) => { const body = Buffer.concat([[0xe7, 0x81, 0], ...x].map((y) => Buffer.from(y))); return Buffer.concat([Buffer.from([0x1f, 0x43, 0xb6, 0x75, open ? 0xff : 0x80 | body.length]), body]); };
     const plain = webmWith(), headed = Buffer.concat([plain.subarray(0, 5 + (plain[4] === 1 ? 7 : 0)), Buffer.from(filled), plain.subarray(5 + (plain[4] === 1 ? 7 : 0))]); if (plain[4] === 1) headed[11] += filled.length; else headed[4] += filled.length;
