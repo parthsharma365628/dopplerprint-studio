@@ -15,6 +15,8 @@ use crate::search::surface::Surface;
 
 pub const NOMINAL: f64 = 0.9;
 const MAX_MODES: usize = 4;
+/// What counts as the right place when answers are measured (m).
+const NEAR_M: f64 = 1000.0;
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Posterior {
@@ -32,6 +34,8 @@ pub struct Posterior {
     /// Reported location: probability-weighted centre of the peak's core (`modes::answer`); the peak cell
     /// stays in the report's `location`.
     pub answer: Answer,
+    /// Share of the probability of the spots searched that lies within a kilometre of `answer`.
+    pub within_1km: f64,
     /// Heaviest first; `[0]` holds the best spot.
     pub modes: Vec<ModeReport>,
     /// False when every pass is one aircraft that did not turn, or that turned but whose mirror is still in the region: one straight pass cannot tell which side of its track the
@@ -124,6 +128,11 @@ pub fn posterior(ranked: &[Candidate], region: &Region, coarse_step_m: u32, n_ev
         })
         .collect();
     let (lat, lon) = answer(&s, &post, &m, cal.temperature)?;
+    // Of what was scored alone: the calibration's floor stands for places that were not.
+    let own = |i: usize| (post.density[i] - post.floor_density) * post.area[i];
+    let near = |i: usize| { let (a, o) = albers::inverse(s.leaves[i].cell.center()); distance_m(lat, lon, a, o) <= NEAR_M };
+    let all: f64 = (0..s.leaves.len()).map(own).sum();
+    let within_1km = if all > 0.0 { (0..s.leaves.len()).filter(|&i| near(i)).map(own).sum::<f64>() / all } else { 0.0 };
     let answer = Answer { lat, lon, osm_url: osm_url(lat, lon), from_peak_m: distance_m(lat, lon, ranked[0].lat_deg, ranked[0].lon_deg) };
     let p = Posterior {
         nominal: NOMINAL,
@@ -133,6 +142,7 @@ pub fn posterior(ranked: &[Candidate], region: &Region, coarse_step_m: u32, n_ev
         source: stratum.map_or_else(String::new, |s| s.source.clone()),
         area_km2: post.area_above(level),
         answer,
+        within_1km,
         modes: reports,
         side_resolved: flights.len() > 1 || turned && mirror.is_none_or(|k| m.modes[k].region_km2 == 0.0),
     };
