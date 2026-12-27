@@ -19,6 +19,8 @@ const KEEP = {
 };
 /** Longest number. All that stays and is neither sound nor listed in `inside` is one. */
 const WORD = 8;
+/** Parts that hold each of their elements once. */
+const ONCE = [EBML, INFO, TRACK, 0xe1, 0x4dbb, 0xb7];
 const OPEN = [SEGMENT, CLUSTER], no = (why) => { throw new Error(why); };
 
 /** Reads a file a stretch at a time, so that a long recording isn't held whole. */
@@ -55,7 +57,8 @@ const said = (b) => String.fromCharCode(...b);
  */
 function spare(codec, b) {
   if (codec === "A_OPUS") {
-    if (b.length < 19 || said(b.subarray(0, 8)) !== "OpusHead") no("its sound's set-up can't be read");
+    // With more than two channels comes a list of which is which: none has a number over theirs but 255, a silent one.
+    if (b.length < 19 || said(b.subarray(0, 8)) !== "OpusHead" || b[18] && (b[9] > 8 || b.subarray(21, 21 + b[9]).some((x) => x >= b[9] && x < 255))) no("its sound's set-up can't be read");
     const n = b[18] ? 21 + b[9] : 19; return b.length > n ? [[n, b.length, new Uint8Array(b.length - n)]] : []; }
   if (codec === "A_VORBIS") {
     // Three parts: the sound's kind, a list of notes, and the tables. The list becomes one long empty name.
@@ -71,7 +74,9 @@ function spare(codec, b) {
 
 /** Whether a WebM or MKV has a track that isn't sound. Its tracks come before its sound. */
 export async function webmPicture(file) {
-  const bytes = reader(file), head = await element(bytes, 0, file.size), whole = await element(bytes, head.end, file.size); if (whole.id !== SEGMENT) return false;
+  const bytes = reader(file); let whole = await element(bytes, 0, file.size);
+  // Filler or a checksum may come first.
+  while (whole.id !== SEGMENT) { if (whole.end >= file.size) return false; whole = await element(bytes, whole.end, file.size); }
   for (let at = whole.body, end = whole.end ?? file.size; at < end;) {
     const e = await element(bytes, at, end); if (e.id === CLUSTER || e.end === null) return true; // its tracks can't be told
     if (e.id === TRACKS) {
@@ -88,7 +93,7 @@ export async function webmSound(file) {
   const bytes = reader(file), types = [], numbers = [], heard = new Set(), out = [], value = (b) => b.reduce((x, y) => x * 256 + y, 0);
   // Goes through a part and gives where it ended. A cluster without a length lasts until something that can't be in one.
   const inside = async (part, from, limit, open) => {
-    let type = null, number = null, codec = null, setup = null, at = from;
+    let type = null, number = null, codec = null, setup = null, at = from; const seen = new Set();
     while (at < limit) {
       const e = await element(bytes, at, limit); if (open && e.id > 0xffffff) return at;
       if (!KEEP[part].includes(e.id)) { if (e.end === null) no("an element doesn't end"); out.push([at, e.end]); }
@@ -103,8 +108,10 @@ export async function webmSound(file) {
       else if (e.id === CODEC ? codec !== null : e.id === SETUP && setup) no("a track says twice how its sound is written");
       else if (e.id === CODEC) codec = /^A_[A-Z0-9_/.]{1,30}$/.test(said(await bytes(e.body, Math.min(40, e.end - e.body)))) ? said(await bytes(e.body, e.end - e.body)) : "";
       else if (e.id === SETUP) setup = [e.body, e.end];
+      else if (ONCE.includes(part) && seen.has(e.id)) out.push([at, e.end]);
       else if (KEEP[e.id]) { at = await inside(e.id, e.body, e.end ?? limit, e.end === null); continue; }
       else if (e.end - e.body > WORD) out.push([at, e.end]);
+      seen.add(e.id);
       at = e.end;
     }
     if (part === TRACK && type === SOUND) {

@@ -1855,7 +1855,8 @@ const CHECKS = {
     assert.ok((await soundOf(p, "screen.ogg", screen)).no, "a screen recording called a sound");
     // BUG-20261228-51: other kinds of video, a picture in a second index, and sound before the tracks.
     const ts = Buffer.alloc(600); for (let i = 0; i < 600; i += 188) ts[i] = 0x47;
-    for (const [what, x] of [["avi", Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("AVI "), Buffer.alloc(40)])], ["flv", Buffer.concat([Buffer.from("FLV\x01"), Buffer.alloc(40)])], ["ts", ts],
+    for (const [what, x] of [["avi", Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("AVI "), Buffer.alloc(40)])], ["void", Buffer.concat([screen.subarray(0, screen.indexOf(Buffer.from([0x18, 0x53, 0x80, 0x67]))), Buffer.from([0xec, 0x82, 0, 0]), screen.subarray(screen.indexOf(Buffer.from([0x18, 0x53, 0x80, 0x67])))])],
+      ["ogg", Buffer.concat([Buffer.from("OggS"), Buffer.alloc(24), Buffer.from("\x80theora", "latin1"), Buffer.alloc(300)])], ["flv", Buffer.concat([Buffer.from("FLV\x01"), Buffer.alloc(40)])], ["ts", ts],
       ["second", Buffer.concat([mp4Box("ftyp", "isom", Buffer.alloc(4)), mp4Box("moov"), mp4Box("moov", mp4Box("trak", mp4Box("mdia", mp4Box("hdlr", Buffer.alloc(8), "vide", Buffer.alloc(13)))))])],
       ["late", Buffer.concat([el([0x1a, 0x45, 0xdf, 0xa3], el([0x42, 0x82], Buffer.from("webm"))), el([0x18, 0x53, 0x80, 0x67], el([0x1f, 0x43, 0xb6, 0x75], [0xe7, 0x81, 0]))])]]) assert.ok((await soundOf(p, "memo.mp3", x)).no, what); await p.close();
   },
@@ -1877,6 +1878,8 @@ const CHECKS = {
     // BUG-20261228-50: a second name or set-up, and words behind the kind of file.
     const good = webm.subarray(head, head + 19); assert.ok(!(await soundOf(p, "a.webm", track(good, Buffer.alloc(0)))).no);
     for (const twice of [el([0x86], "A_OPUS"), el([0x63, 0xa2], "Bob, +40.7128")]) assert.match((await soundOf(p, "a.webm", track(good, twice))).no, /twice/);
+    const uids = await soundOf(p, "a.webm", track(good, Buffer.concat(["12345678", "+40.7128"].map((x) => el([0x73, 0xc5], x))))); assert.ok(!uids.no, uids.no); assert.doesNotMatch(uids.bytes, /7128/);
+    const many = Buffer.concat([good.subarray(0, 18), Buffer.from([1, 1, 1]), Buffer.from("+40.7128")]); many[9] = 8; assert.match((await soundOf(p, "a.webm", track(many, Buffer.alloc(0)))).no, /set-up/);
     assert.match((await soundOf(p, "a.webm", track(Buffer.from("Bob, +40.7128 is here"), Buffer.alloc(0)))).no, /set-up/);
     const long = track(good, Buffer.alloc(0)); assert.match((await soundOf(p, "a.webm", Buffer.concat([long.subarray(0, 4), el([], el([0x42, 0x82], `webm${"\0".repeat(12)}Bob, +40.7128`)), long.subarray(12)]))).no, /kind of video/);
     await p.close();
