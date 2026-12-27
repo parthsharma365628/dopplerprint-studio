@@ -22,7 +22,7 @@ export function tabBar(tabs, chosen, choose) {
     e.preventDefault(); choose(tabs[(i + step + tabs.length) % tabs.length].rank, true);
   };
   return h("div", { id: "possible-tabs", role: "tablist", "aria-label": "Possible planes", onkeydown: to }, tabs.map((t) =>
-    h("button", { type: "button", role: "tab", id: `possible-tab-${t.rank}`, "aria-controls": "possible", "aria-selected": String(t.rank === chosen), tabIndex: t.rank === chosen ? 0 : -1, onclick: () => choose(t.rank) },
+    h("button", { type: "button", role: "tab", id: `possible-tab-${t.rank}`, "aria-controls": "possible", "aria-selected": String(t.rank === chosen), tabIndex: t.rank === (chosen ?? tabs[0].rank) ? 0 : -1, onclick: () => choose(t.rank) },
       h("strong", {}, t.name), h("span", {}, t.note))));
 }
 

@@ -219,6 +219,8 @@ export function resultPanel(cur, on, chosen) {
       narrowed(r) && !match && area(r, on),
       !failed && noise(r),
       !failed && claimed(r, on),
+      narrowed(r) && !match && tabs.length > 0 && h("section", {}, h("h2", {}, "Other planes that fit"), tabBar(tabs, null, on.possible)),
+      narrowed(r) && match && h("p", {}, h("button", { type: "button", onclick: () => on.possible(0) }, "Back to the area")),
       !failed && match && [h("section", {}, h("h2", {}, tabs.length > 1 ? "Planes that could fit" : "A plane that could fit"), bar), shown],
       !failed && recordings(r, job), !failed && searched(r?.days),
       h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, (failed ? [failedTip(reasons[0].message)] : [...new Set(codes(r).map((c) => c === "far_spots" ? apart(r) : TIPS[c === "unchecked" && r.days?.checkable === false ? "any_time" : c]).filter(Boolean))]).map((t) => h("li", {}, t)))));

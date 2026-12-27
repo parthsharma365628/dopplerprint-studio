@@ -224,6 +224,17 @@ const CHECKS = {
     p = await page([...reasons, { code: "chance_match", message: "may be chance." }]); assert.equal(await p.$("#narrowed"), null); assert.equal(await p.$(".pin-guess"), null); await p.close();
   },
 
+  async "BUG-20261228-02: a narrowed result with other planes that fit opens on its area"(b, base) {
+    const d = sample("one-pass"), at = d.result.location, plane = d.result.aircraft[0], one = (rank, registration) => ({ rank, lat: at.lat, lon: at.lon, score: 140, score_gap: rank - 1, clock: d.result.clock, aircraft: [{ ...plane, registration }] });
+    const r = { ...d.result, status: "inconclusive", location: null, confidence: null, reasons: [{ code: "far_spots", message: "an area." }], rejected: { ...at }, possible: [one(1, "N111AA"), one(2, "N222ZZ")] }, report = (rank) => ({ ...r, posterior: null, possible: undefined, reasons: [{ code: "possible", message: "not confirmed." }], aircraft: r.possible[rank - 1].aircraft });
+    const extra = Object.fromEntries([1, 2].flatMap((n) => [[`GET /api/jobs/${ID}/files/possible-${n}.json`, report(n)], [`GET /api/jobs/${ID}/files/possible-${n}.geojson`, d.geojson]]));
+    const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("inconclusive"), ...files({ ...d, result: r }), ...extra }); await go(p, base, `job-${ID}`); await p.waitForSelector("#narrowed");
+    const regions = () => p.evaluate(() => globalThis.dopplerprint.map.data.region.features.length); assert.ok(await regions() > 0); assert.equal((await p.$$("#possible-tabs button")).length, 2); assert.match(await p.textContent("#panel"), /Could it be luck/);
+    await p.click("#possible-tab-2"); await p.waitForSelector("#possible"); assert.equal(await p.$("#narrowed"), null); assert.match(await p.textContent("#possible"), /not confirmed/);
+    await p.click("text=Back to the area"); await p.waitForSelector("#narrowed"); assert.ok(await regions() > 0); assert.equal(await p.$(".pin-best"), null);
+    assert.deepEqual(p.problems, []); await p.close();
+  },
+
   async "BUG-20261228-01: a picture and a report of a narrowed result say the same as the page, and not where"(b, base) {
     const d = sample("one-pass"), r = { ...d.result, status: "inconclusive", location: null, confidence: null, reasons: [{ code: "far_spots", message: "the sound narrows it down to an area of 23 km²." }], rejected: { ...d.result.location } };
     const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("inconclusive"), ...files({ ...d, result: r }) }); await go(p, base, `job-${ID}`); await p.waitForSelector("#narrowed");

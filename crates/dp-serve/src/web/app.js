@@ -435,7 +435,7 @@ async function finish(job, mine) {
     await drawn;
   };
   let first = whole;
-  if (data.result?.status !== "found" && data.result?.possible?.length) {
+  if (data.result?.status !== "found" && !narrowed(data.result) && data.result?.possible?.length) {
     try { first = await open(data.result.possible[0].rank); chosen = { rank: first.possible, report: first.result }; } catch (e) { console.warn("possible match:", e.message); }
     if (mine !== route) return;
   }
