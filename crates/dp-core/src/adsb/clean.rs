@@ -211,7 +211,7 @@ fn fill_missing_velocity(pts: &mut [CleanPoint]) {
         let dt = b.t - a.t;
         let m_per_deg = 111_320.0;
         let fd = [
-            (b.lon - a.lon) * m_per_deg * p.lat.to_radians().cos() / dt,
+            crate::geo::wrap_lon(b.lon - a.lon) * m_per_deg * p.lat.to_radians().cos() / dt,
             (b.lat - a.lat) * m_per_deg / dt,
             (b.alt_m - a.alt_m) / dt,
         ];
