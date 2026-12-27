@@ -16,7 +16,8 @@ use super::score::EventScore;
 use super::silence::{SilenceMode, SilenceParams};
 use crate::physics::Cpa;
 
-/// Enumeration budget per cell, as a multiple of `max_hypotheses`, before keeping the cheapest.
+/// Enumeration budget per cell for partial hypotheses, as a multiple of `max_hypotheses`, before keeping the cheapest.
+/// They would otherwise be crowded out by those that explain least, which cost the gates least. Full ones need none.
 const ENUM_FACTOR: usize = 8;
 
 /// `Candidate::track_ids` entry of an unexplained event.
@@ -249,10 +250,25 @@ fn cheapest(opts: &[Vec<Choice>], owner: &[usize], windows: &[(f64, f64)], parti
     let mut out = Vec::new();
     let mut stack = Vec::with_capacity(opts.len());
     let budget = p.max_hypotheses.saturating_mul(ENUM_FACTOR);
-    expand(&Listing { opts, owner, windows, partial, p, budget }, &mut stack, &mut out);
-    out.sort_by(|a, b| a.gate_cost.total_cmp(&b.gate_cost));
-    out.truncate(p.max_hypotheses);
+    let list = Listing { opts, owner, windows, partial, p, budget, rest: rest(opts) };
+    if partial {
+        expand(&list, &mut stack, &mut out);
+        out.sort_by(|a, b| a.gate_cost.total_cmp(&b.gate_cost));
+        out.truncate(p.max_hypotheses);
+    } else if p.max_hypotheses > 0 {
+        cheapest_full(&list, 0.0, &mut stack, &mut out);
+    }
     out
+}
+
+/// The least the events from `k` on can add to the gate cost.
+fn rest(opts: &[Vec<Choice>]) -> Vec<f64> {
+    let least = |o: &Vec<Choice>| o.iter().map(|c| c.map_or(0.0, |c| c.1.cost_z)).fold(f64::INFINITY, f64::min);
+    let mut rest = vec![0.0; opts.len() + 1];
+    for k in (0..opts.len()).rev() {
+        rest[k] = rest[k + 1] + least(&opts[k]);
+    }
+    rest
 }
 
 /// What `expand` lists hypotheses from.
@@ -263,7 +279,10 @@ struct Listing<'a> {
     windows: &'a [(f64, f64)],
     partial: bool,
     p: &'a AssocParams,
+    /// Used for partial ones only.
     budget: usize,
+    /// `rest`.
+    rest: Vec<f64>,
 }
 
 impl Listing<'_> {
@@ -297,6 +316,43 @@ fn shared_clock<'a>(taken: impl Iterator<Item = &'a Admit> + Clone) -> f64 {
     taken.clone().map(|a| a.clock).sum::<f64>() / taken.count() as f64
 }
 
+/// The cheapest hypotheses that explain every event, cheapest first and among equals the first met, into `out`. A branch
+/// is left as soon as nothing below it can still be among them.
+fn cheapest_full(list: &Listing<'_>, cost: f64, stack: &mut Vec<Choice>, out: &mut Vec<Hypothesis>) {
+    let most = list.p.max_hypotheses;
+    let k = stack.len();
+    if k == list.opts.len() {
+        let h = hypothesis(stack);
+        let at = out.partition_point(|o| o.gate_cost.total_cmp(&h.gate_cost).is_le());
+        if k > 0 && at < most {
+            out.truncate(most - 1);
+            out.insert(at, h);
+        }
+        return;
+    }
+    for &c in &list.opts[k] {
+        let Some((i, a)) = c else { continue };
+        // The margin is for sums taken in another order.
+        let least = cost + a.cost_z + list.rest[k + 1];
+        if out.len() == most && least > out[most - 1].gate_cost + 1e-9 * (1.0 + least.abs()) {
+            continue;
+        }
+        if stack.iter().enumerate().filter_map(|(j, s)| Some((j, s.as_ref()?))).all(|s| list.compatible(s, (k, i, &a))) {
+            stack.push(c);
+            cheapest_full(list, cost + a.cost_z, stack, out);
+            stack.pop();
+        }
+    }
+}
+
+fn hypothesis(stack: &[Choice]) -> Hypothesis {
+    let clock = shared_clock(stack.iter().flatten().map(|s| &s.1));
+    let gate_cost = stack.iter().flatten().map(|s| s.1.cost_z).sum();
+    let tracks = stack.iter().map(|s| s.map(|s| s.0)).collect();
+    let f0_ranges = stack.iter().map(|s| s.and_then(|s| s.1.f0_range)).collect();
+    Hypothesis { tracks, f0_ranges, clock, unexplained: 0, gate_cost, silence_nats: 0.0 }
+}
+
 fn expand(list: &Listing<'_>, stack: &mut Vec<Choice>, out: &mut Vec<Hypothesis>) {
     let Listing { opts, partial, budget, .. } = *list;
     if out.len() >= budget {
@@ -307,11 +363,7 @@ fn expand(list: &Listing<'_>, stack: &mut Vec<Choice>, out: &mut Vec<Hypothesis>
         if n == 0 || (n < stack.len()) != partial {
             return;
         }
-        let clock = shared_clock(stack.iter().flatten().map(|s| &s.1));
-        let gate_cost = stack.iter().flatten().map(|s| s.1.cost_z).sum();
-        let tracks = stack.iter().map(|s| s.map(|s| s.0)).collect();
-        let f0_ranges = stack.iter().map(|s| s.and_then(|s| s.1.f0_range)).collect();
-        out.push(Hypothesis { tracks, f0_ranges, clock, unexplained: 0, gate_cost, silence_nats: 0.0 });
+        out.push(hypothesis(stack));
         return;
     }
     // A partial pass never walks into a full leaf.
