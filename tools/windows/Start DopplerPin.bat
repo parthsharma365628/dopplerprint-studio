@@ -1,15 +1,6 @@
 @echo off
 setlocal
 title DopplerPin
-set "URL=http://127.0.0.1:8737/"
-
-rem A second copy would share the first one's recordings, so reuse the one that is running.
-curl.exe -s -f -m 3 -o NUL "%URL%api/info"
-if not errorlevel 1 (
-  echo DopplerPin is already running. Opening it in your browser.
-  start "" "%URL%"
-  exit /b 0
-)
 
 rem Before 26/12/26 the download was a folder called Dopplerprint. Bring its data along from
 rem beside this one. Further away it may be another copy still in use, so ask first.
@@ -36,6 +27,13 @@ echo  Your browser will open. Keep this window open while you use DopplerPin; cl
 echo.
 "%~dp0DopplerPin.exe" serve --open --cache "%DATA%" --allow-download %ALLOW%
 
+rem It only ends by itself without a fault when these recordings are open already. It has then shown that one.
+if not errorlevel 1 (
+  echo.
+  echo  Your answer about downloads was not used. To change it, close the other DopplerPin window first.
+  timeout /t 10 >nul 2>&1
+  exit /b 0
+)
 echo.
 echo  DopplerPin stopped. If you didn't stop it, the reason is above.
 pause
