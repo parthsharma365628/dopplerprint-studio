@@ -71,6 +71,9 @@ const soundOf = (p, name, buffer) => p.evaluate(async ([name, s]) => {
 /** An MP4 box. */
 const mp4Box = (kind, ...parts) => { const body = Buffer.concat(parts.map((x) => Buffer.from(x))), head = Buffer.alloc(8); head.writeUInt32BE(body.length + 8); head.write(kind, 4, "latin1"); return Buffer.concat([head, body]); };
 
+/** The WebM sample with `x` put behind its last part, inside its segment. */
+const webmWith = (...x) => { const webm = fs.readFileSync(path.join(WEB, "../../../dp-core/src/audio/testdata/tone250.webm")), out = Buffer.concat([webm, ...x.map((b) => Buffer.from(b))]), at = webm.indexOf(Buffer.from([0x18, 0x53, 0x80, 0x67])); assert.equal(webm[at + 4], 1); out.writeUIntBE(out.length - at - 12, at + 6, 6); return out; };
+
 const CHECKS = {
   "FEAT-20261225-07: Find a plane says it is untested, asks for what is missing, sends the recordings as one body, and shows a path only when there is one": async (b, base) => {
     const example = sample("plane"), [f] = example.result.flights; let sent = null, reply = { status: "unknown", message: "No plane flying straight past fits.", flights: [] };
@@ -936,6 +939,12 @@ const CHECKS = {
       const r = await soundOf(p, "home.mov", out); assert.ok(!r.no, `${last}: ${r.no}`); assert.doesNotMatch(r.bytes, /40\.7128|THUMBNAIL/, `behind ${last}`); if (!last.includes("alac")) assert.ok(r.sound > 180000, `${last} plays`); // Chromium has no decoder for Apple Lossless
     }
     const video = fs.readFileSync(path.join(data, "tone250-video.mov")); video.write("2026-13-40T25:61:61-0700", video.indexOf("2026-05-14T10:02:00-0700"), "latin1"); assert.doesNotMatch((await soundOf(p, "home.mov", video)).bytes, /2026-13-40/, "no such day");
+    await p.close();
+  },
+
+  async "BUG-20261227-07: a track that says twice what it holds is refused"(b, base) {
+    const p = await open(b, base); await go(p, base, "new"); const tracks = (...types) => [0x16, 0x54, 0xae, 0x6b, 0x82 + 3 * types.length, 0xae, 0x80 + 3 * types.length, ...types.flatMap((t) => [0x83, 0x81, t])];
+    assert.ok(!(await soundOf(p, "a.webm", webmWith(tracks(2)))).no); for (const types of [[1, 2], [2, 1], [2, 2]]) assert.match((await soundOf(p, "a.webm", webmWith(tracks(...types)))).no, /twice/, String(types));
     await p.close();
   },
 

@@ -47,7 +47,7 @@ export async function webmSound(file) {
       const e = await element(bytes, at, limit), known = KEEP[part].includes(e.id);
       if (!known) { if (e.end === null) no("an element doesn't end"); out.push([at, e.end]); }
       else if (e.id === CLUSTER && e.end === null) { at = await past(e.body, limit); continue; }
-      else if (e.id === TYPE) type = (await bytes(e.body, e.end - e.body)).reduce((x, y) => x * 256 + y, 0);
+      else if (e.id === TYPE) type = type !== null ? no("a track says twice what it holds") : (await bytes(e.body, e.end - e.body)).reduce((x, y) => x * 256 + y, 0);
       else if (KEEP[e.id]) await inside(e.id, e.body, e.end);
       at = e.end;
     }
