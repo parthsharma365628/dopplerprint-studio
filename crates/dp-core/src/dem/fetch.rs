@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 use super::geotiff::SourceRaster;
 use super::grid::{Grid, expand_bbox};
 use super::raster::{Dem, DemHeader, FORMAT};
-use super::resolve::{DownloadPlan, PlannedFile, Resolved, resolve_tile};
+use super::resolve::{DownloadPlan, PlannedFile, Resolved, known_sea, resolve_tile};
 use super::tiles::{DEFAULT_SOURCES, DemSource, Tile, tiles_for_bbox};
 use super::{warp, write};
 
@@ -77,7 +77,7 @@ pub fn ensure_dem(bbox_wgs84: [f64; 4], cache_dir: &Path, opts: &DemFetchOptions
         grid.nrows
     );
     let dem_dir = cache_dir.join("dem");
-    if let Some(path) = find_cached(&dem_dir, &grid) {
+    if let Some(path) = find_cached(&dem_dir, &grid, opts) {
         opts.report(DemProgress::Reused { path: &path });
         return Dem::open(&path);
     }
@@ -104,8 +104,15 @@ pub fn ensure_dem(bbox_wgs84: [f64; 4], cache_dir: &Path, opts: &DemFetchOptions
     Dem::open(&write::write_raster(&dem_dir, &grid, &heights, &used, bbox)?)
 }
 
-/// Smallest cached raster on the same lattice that covers `grid`.
-fn find_cached(dem_dir: &Path, grid: &Grid) -> Option<PathBuf> {
+/// Smallest cached raster on the same lattice that covers `grid`. One made without some of the tiles under `grid` holds
+/// sea there, which has to be known to be true still.
+fn find_cached(dem_dir: &Path, grid: &Grid, opts: &DemFetchOptions) -> Option<PathBuf> {
+    let (tiles, dir) = (tiles_for_bbox(grid.lonlat_bounds()), dem_dir.join("tiles"));
+    let sound = |h: &DemHeader| {
+        let used = |t: Tile| opts.sources.iter().any(|s| h.sources.iter().any(|u| u.ends_with(&s.file_name(t))));
+        // Rasters of the Python preparation needn't name their tiles.
+        opts.offline || h.sources.is_empty() || tiles.iter().all(|&t| used(t) || known_sea(t, &dir, &opts.sources, true))
+    };
     std::fs::read_dir(dem_dir)
         .ok()?
         .filter_map(|e| Some(e.ok()?.path()))
@@ -113,7 +120,7 @@ fn find_cached(dem_dir: &Path, grid: &Grid) -> Option<PathBuf> {
         .filter_map(|p| {
             let h: DemHeader = serde_json::from_slice(&std::fs::read(&p).ok()?).ok()?;
             let g = Grid::from_header(&h);
-            let ok = h.format == FORMAT && h.crs == "EPSG:5070" && g.covers(grid);
+            let ok = h.format == FORMAT && h.crs == "EPSG:5070" && g.covers(grid) && sound(&h);
             let raw = p.with_extension("u16");
             (ok && raw.metadata().is_ok_and(|m| m.len() == 2 * g.len() as u64)).then_some((g.len(), raw))
         })
@@ -226,6 +233,21 @@ mod tests {
 
         let err = ensure_dem([-99.6, 41.4, -99.5, 41.5], cache.path(), &opts).unwrap_err().to_string();
         assert!(err.contains("not cached") && err.contains("USGS_1_n42w100.tif"), "{err}");
+    }
+
+    #[test]
+    fn a_raster_made_without_a_tile_is_used_only_while_that_tile_is_known_to_be_sea() {
+        let dir = tempfile::tempdir().unwrap();
+        let grid = Grid::for_bbox([-99.7, 40.4, -99.6, 40.5], 30.0);
+        let tile = tiles_for_bbox(grid.lonlat_bounds())[0];
+        write::write_raster(dir.path(), &grid, &vec![f32::NAN; grid.len()], &["3dep:USGS_1_n30w070.tif".into()], [0.0; 4]).unwrap();
+        let found = |offline| find_cached(dir.path(), &grid, &DemFetchOptions { offline, ..Default::default() }).is_some();
+        assert!(!found(false) && found(true));
+        DEFAULT_SOURCES.iter().for_each(|s| super::super::resolve::mark_missing(&dir.path().join("tiles").join(s.file_name(tile))).unwrap());
+        assert!(found(false));
+        write::write_raster(dir.path(), &grid, &vec![1.0; grid.len()], &[format!("3dep:{}", DEFAULT_SOURCES[0].file_name(tile))], [0.0; 4]).unwrap();
+        std::fs::remove_dir_all(dir.path().join("tiles")).unwrap();
+        assert!(found(false), "made with the tile");
     }
 
     #[test]

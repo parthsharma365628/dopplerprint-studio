@@ -44,6 +44,21 @@ fn missing_marker(path: &Path) -> PathBuf {
     path.with_extension("missing")
 }
 
+/// How long the word of a server that it lacks a tile is taken without asking again.
+const MARKER_KEPT: std::time::Duration = std::time::Duration::from_secs(30 * 86_400);
+
+/// Whether the server lately said that there is no such file. Offline there is nobody to ask again.
+fn known_missing(path: &Path, online: bool) -> bool {
+    let Ok(m) = missing_marker(path).metadata() else { return false };
+    let fresh = m.modified().ok().and_then(|t| t.elapsed().ok()).is_none_or(|age| age < MARKER_KEPT);
+    !online || fresh
+}
+
+/// Whether every source is known to lack `tile`, so that what a raster holds there is sea.
+pub(super) fn known_sea(tile: Tile, dir: &Path, sources: &[DemSource], online: bool) -> bool {
+    sources.iter().all(|s| known_missing(&dir.join(s.file_name(tile)), online))
+}
+
 /// First source with a cached file. A higher-preference source that is neither cached nor known missing is
 /// probed (`online`) or reported as `Unknown`, never skipped, so the result does not depend on cache state.
 pub(super) fn resolve_tile(tile: Tile, dir: &Path, sources: &[DemSource], online: bool) -> Result<Resolved> {
@@ -52,7 +67,7 @@ pub(super) fn resolve_tile(tile: Tile, dir: &Path, sources: &[DemSource], online
         if path.is_file() {
             return Ok(Resolved::Cached(source, path));
         }
-        if missing_marker(&path).exists() {
+        if known_missing(&path, online) {
             continue;
         }
         let planned = PlannedFile { tile, source, url: source.url(tile), path, bytes: None };
@@ -67,7 +82,7 @@ pub(super) fn resolve_tile(tile: Tile, dir: &Path, sources: &[DemSource], online
     Ok(Resolved::Ocean)
 }
 
-/// Records a 403/404 so later runs (and offline ones) skip this source for the tile.
+/// Records a 404 so later runs (and offline ones) skip this source for the tile.
 pub(super) fn mark_missing(path: &Path) -> Result<()> {
     std::fs::create_dir_all(path.parent().expect("tile paths live in a directory"))?;
     std::fs::write(missing_marker(path), b"")?;
@@ -112,6 +127,18 @@ mod tests {
         let tdep = dir.path().join(DemSource::Tdep1.file_name(t));
         std::fs::write(&tdep, b"II*\0").unwrap();
         assert_eq!(resolve_tile(t, dir.path(), &srcs, false).unwrap(), Resolved::Cached(DemSource::Tdep1, tdep));
+    }
+
+    #[test]
+    fn an_old_word_that_a_tile_is_missing_is_asked_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (t, srcs) = (Tile { lat: 37, lon: -122 }, [DemSource::Tdep1, DemSource::Glo30]);
+        assert!(!known_sea(t, dir.path(), &srcs, true));
+        srcs.iter().for_each(|s| mark_missing(&dir.path().join(s.file_name(t))).unwrap());
+        assert!(known_sea(t, dir.path(), &srcs, true));
+        let marker = std::fs::File::options().write(true).open(missing_marker(&dir.path().join(DemSource::Glo30.file_name(t)))).unwrap();
+        marker.set_modified(std::time::SystemTime::now() - 2 * MARKER_KEPT).unwrap();
+        assert!(!known_sea(t, dir.path(), &srcs, true) && known_sea(t, dir.path(), &srcs, false));
     }
 
     #[test]

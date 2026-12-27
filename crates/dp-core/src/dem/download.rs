@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail, ensure};
 pub enum Remote {
     /// Exists; `Content-Length` when the server sent one.
     Available(Option<u64>),
-    /// 403/404: S3 answers these for tiles that do not exist (open ocean, outside coverage).
+    /// 404: S3 answers this for tiles that do not exist (open ocean, outside coverage).
     Missing,
 }
 
@@ -28,11 +28,11 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-/// `from_s3`: a company's web filter also answers with 403, and says nothing about the tile. S3 always names the request.
+/// `from_s3`: a company's web filter also refuses, and says nothing about the tile. Nor does a 403 of S3: both stores answer 404 for a tile they lack. S3 always names the request.
 fn status(url: &str, code: u16, from_s3: bool) -> Result<Option<Remote>> {
     match code {
         200 => Ok(None),
-        403 | 404 if from_s3 => Ok(Some(Remote::Missing)),
+        404 if from_s3 => Ok(Some(Remote::Missing)),
         _ => bail!("{url}: HTTP {code}"),
     }
 }
@@ -103,7 +103,7 @@ mod tests {
         use super::{Remote, status};
         assert_eq!(status("u", 404, true).unwrap(), Some(Remote::Missing));
         assert_eq!(status("u", 200, false).unwrap(), None);
-        assert!(status("u", 403, false).is_err() && status("u", 503, true).is_err());
+        assert!(status("u", 404, false).is_err() && status("u", 403, true).is_err() && status("u", 503, true).is_err());
     }
 
     #[test]
