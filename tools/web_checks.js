@@ -379,7 +379,7 @@ const CHECKS = {
     await p.waitForFunction(() => /walk/.test(document.querySelector("#file-name")?.textContent));
     assert.deepEqual([await startOf(p), await p.inputValue("#tol"), await p.inputValue("#tz")], ["", "120", zone]);
     assert.deepEqual([await p.isVisible("#rec"), await p.isVisible("#coming")], [false, false], "this recording is already made");
-    await p.setInputFiles("#file", { name: "other.mp3", mimeType: "audio/mpeg", buffer: mp3 }); assert.ok(await p.isVisible("#rec")); assert.deepEqual(p.problems, []);
+    await p.setInputFiles("#file", { name: "other.mp3", mimeType: "audio/mpeg", buffer: mp3 }); await p.waitForSelector("#rec"); assert.deepEqual(p.problems, []);
   },
 
   async "the flight data choice is sent only with a place, and comes back when searching again"(b, base) {
@@ -1833,6 +1833,96 @@ const CHECKS = {
     const text = await p.evaluate(async () => { const { recordings } = await import("./together.js"), part = (role) => ({ role, clock: { start_utc: "2026-09-08 13:15:25 UTC" }, start: { nominal: 0 }, aircraft: [{ registration: "N1134F", icao24: "a", type_code: "C172" }] });
       const job = { file_name: "a.wav", form: { also: [{ id: "x", name: "secret.wav" }] } }, r = { status: "inconclusive", recordings: [part("backs"), part("left_out")] }; return [true, false].map((bare) => recordings(r, job, bare).textContent); });
     assert.doesNotMatch(text[0], /N1134F|Started|2026|\/09\/|secret/); assert.match(text[1], /N1134F.*secret/s); await p.close();
+  },
+
+  async "BUG-20261228-03: a spot another program calls unreliable isn't compared as its answer"(b, base) {
+    const d = sample("one-pass"), a = d.result.posterior.answer, p = await open(b, base, { [`GET /api/jobs/${ID}`]: job("found"), ...files(d) }), spot = { lat: a.lat, lon: a.lon };
+    await go(p, base, `job-${ID}`); await p.click("#compare summary");
+    const point = (properties) => ({ type: "FeatureCollection", features: [{ type: "Feature", properties, geometry: { type: "Point", coordinates: [a.lon, a.lat] } }] });
+    for (const [o, yes] of [[{ result: { status: "inconclusive", location: spot } }, false], [{ location: { ...spot, reliable: false } }, false], [{ ok: true, best: { ...spot, status: "low confidence" } }, false], [point({ rank: 1, reliable: false }), false], [{ ...point({}), run: { status: "inconclusive" } }, false], [{ result: { status: "found", location: spot } }, true], [point({ rank: 1, reliable: true }), true]]) {
+      await p.evaluate(() => document.querySelector("#compared").replaceChildren()); await p.setInputFiles("#other-file", { name: "x.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(o)) }); await p.waitForFunction(() => document.querySelector("#compared").childElementCount);
+      assert.match(await p.innerText("#compared"), yes ? /^They agree/ : /^Can't tell/, JSON.stringify(o)); assert.equal(await p.locator(".pin-other").count(), yes ? 1 : 0);
+    }
+    assert.deepEqual(p.problems, []); await p.close();
+  },
+
+  async "BUG-20261228-07: a video under any name goes without its picture, and a sound stays as it is"(b, base) {
+    const p = await open(b, base), video = fs.readFileSync(path.join(WEB, "../../../dp-core/src/audio/testdata/tone250-video.mov")); await go(p, base, "new");
+    for (const name of ["memo.m4a", "memo.wav", "memo", "memo.webm"]) { const r = await soundOf(p, name, video); assert.ok(!r.no, `${name}: ${r.no}`); assert.ok(!r.same && r.bytes.length < video.length * 0.6 && r.sound > 180000, name); }
+    assert.ok((await soundOf(p, "a.mp3", mp3)).same); assert.ok((await soundOf(p, "short.mp3", Buffer.from("ID3"))).same);
+    const el = (id, ...x) => { const body = Buffer.concat(x.map((y) => Buffer.from(y))); return Buffer.concat([Buffer.from(id), Buffer.from([0x40 | (body.length >> 8), body.length & 255]), body]); };
+    const screen = Buffer.concat([el([0x1a, 0x45, 0xdf, 0xa3], el([0x42, 0x82], Buffer.from("webm"))), el([0x18, 0x53, 0x80, 0x67], el([0x16, 0x54, 0xae, 0x6b], el([0xae], [0xd7, 0x81, 1, 0x83, 0x81, 1])))]);
+    assert.ok((await soundOf(p, "screen.ogg", screen)).no, "a screen recording called a sound"); await p.close();
+  },
+
+  async "BUG-20261228-38: no place in a video can carry words along"(b, base) {
+    const p = await open(b, base), data = path.join(WEB, "../../../dp-core/src/audio/testdata"), video = fs.readFileSync(path.join(data, "tone250-video.mov")); await go(p, base, "new");
+    const size = video.readUInt32BE(0), named = Buffer.concat([mp4Box("ftyp", video.subarray(8, size), "iPho", "+40.", "7128"), video.subarray(size)]);
+    // What is behind the kind of file moved, and with it where the sound is said to be.
+    for (let at = 0; (at = named.indexOf("stco", at + 1)) > 0;) for (let i = 0; i < named.readUInt32BE(at + 8); i++) named.writeUInt32BE(named.readUInt32BE(at + 12 + 4 * i) + 12, at + 12 + 4 * i);
+    const r = await soundOf(p, "home.mov", named); assert.ok(!r.no, r.no); assert.doesNotMatch(r.bytes, /iPho|\+40\.|7128/); assert.ok(r.sound > 180000);
+    const webm = fs.readFileSync(path.join(data, "tone250.webm")), plain = await soundOf(p, "a.webm", webm); assert.ok(!plain.no && plain.sound > 180000, plain.no);
+    const edited = (from, to) => { const x = Buffer.from(webm), at = x.indexOf(from); assert.ok(at > 0, from); x.write(to, at, "latin1"); return x; };
+    assert.match((await soundOf(p, "a.webm", edited("A_OPUS", "MY_TEL"))).no, /kind of sound/); assert.match((await soundOf(p, "a.webm", edited("webm", "bob!"))).no, /kind of video/);
+    // Words behind the end of the sound's set-up, and a "number" that is a sentence.
+    const head = webm.indexOf("OpusHead"), len = webm[head - 1] & 0x7f; assert.ok(len === 19, `${len}`);
+    const el = (id, body) => Buffer.concat([Buffer.from(id), Buffer.from([0x80 | body.length]), Buffer.from(body)]);
+    const track = (setup, extra) => { const t = Buffer.concat([Buffer.from([0xd7, 0x81, 1, 0x83, 0x81, 2]), el([0x86], "A_OPUS"), el([0x63, 0xa2], setup), extra]); return Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from([0x87]), el([0x42, 0x82], "webm"), Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), el([0x16, 0x54, 0xae, 0x6b], el([0xae], t)), Buffer.from([0x1f, 0x43, 0xb6, 0x75, 0x8a, 0xe7, 0x81, 0, 0xa3, 0x85, 0x81, 0, 0, 0x80, 1])]); };
+    const got = await soundOf(p, "a.webm", track(Buffer.concat([webm.subarray(head, head + 19), Buffer.from("Bob, +40.7128")]), el([0x88], "his house number"))); assert.ok(!got.no, got.no); assert.doesNotMatch(got.bytes, /Bob|7128|house/); assert.match(got.bytes, /OpusHead/);
+    await p.close();
+  },
+
+  async "BUG-20261228-15, 16, 17, 24: the recording on the form is the one that is searched and shown"(b, base) {
+    let sent = [], wait = null, free; const j = job("found", { file_name: "one.mp3" }), log = [];
+    const p = await open(b, base, { "GET /api/info": { version: "test", max_upload_bytes: mp3.length + 10 }, "POST /api/jobs": async (q) => { sent.push(decodeURIComponent(q.headers()["x-filename"])); await wait; return { status: 202, json: j }; }, [`GET /api/jobs/${ID}`]: j, ...files(sample("one-pass")),
+      "POST /api/logs": async (q) => { await sleep(150); log.push(decodeURIComponent(q.headers()["x-filename"])); return { id: `aaaaaaaaaaaa-00000${log.length}`, name: log.at(-1), holds: null }; } });
+    const put = (name, buffer = mp3) => p.setInputFiles("#file", { name, mimeType: "audio/mpeg", buffer }), named = (re) => p.waitForFunction((t) => new RegExp(t).test(document.querySelector("#file-note").textContent), re);
+    await go(p, base, "new"); await put("one.mp3"); await p.waitForSelector("#part-row:not([hidden])"); await put("big.mp3", Buffer.concat([mp3, Buffer.alloc(20)])); await named("Not used"); assert.match(await p.textContent("#file-name"), /big/);
+    await p.click("#submit"); await sleep(300); assert.deepEqual(sent, [], "the one before isn't sent under another's name");
+    // Another one chosen while the first is on its way.
+    wait = new Promise((r) => { free = r; }); await put("one.mp3"); await p.waitForSelector("#part-row:not([hidden])"); await setStart(p, "2026-09-08T09:18:30"); await p.fill("#near", "40.4246, -83.2120"); await p.click("#submit"); for (let i = 0; !sent.length && i < 100; i++) await sleep(100);
+    await put("two.mp3"); await p.waitForFunction(() => document.querySelector("#file-name").textContent === "two.mp3" && !globalThis.dopplerprint.form.taking); free(); await p.waitForSelector("text=one.mp3 is being searched");
+    assert.deepEqual(sent, ["one.mp3"]); assert.equal(await p.evaluate(() => location.hash), "#new"); assert.equal(await p.textContent("#file-name"), "two.mp3");
+    await p.close();
+    const q = await open(b, base, { "POST /api/logs": async (r) => { await sleep(100); log.push(decodeURIComponent(r.headers()["x-filename"])); return { id: `aaaaaaaaaaaa-00000${log.length}`, name: log.at(-1), holds: null }; } });
+    await go(q, base, "new"); const most = await q.evaluate(async () => { const f = globalThis.dopplerprint.form, lot = (k) => [0, 1, 2, 3].map((i) => new File(["x"], `${k}${i}.gpx`)); await Promise.all([f.addLogs(lot("a")), f.addLogs(lot("b")), f.addLogs(lot("c"))]); return f.logs.length; });
+    assert.ok(most <= 8, `${most} logs`); await q.close();
+  },
+
+  async "BUG-20261228-18: a failed estimate takes the last one's question along"(b, base) {
+    let ok = true; const p = await open(b, base, { "POST /api/estimate": () => (ok ? { days: 7, windows: 7, checkable: true, download_gb: 30, disk_gb: 60, used_gb: 2, limit_gb: 20, free_gb: 500, search_s: [60, 600], device: "cpu" } : { status: 422, json: { error: "That place wasn't found." } }) });
+    await go(p, base, "new"); await setStart(p, "2026-09-08T09:18:30"); await p.fill("#near", "40.4246, -83.2120"); await p.selectOption("#days", "7"); await p.locator("#near").blur(); await p.waitForSelector("#disk-row:not([hidden])"); await p.check("#disk");
+    ok = false; await p.fill("#near", "Nowhere"); await p.locator("#near").blur(); await p.waitForFunction(() => /wasn't found/.test(document.querySelector("#scope-text").textContent));
+    assert.deepEqual(await p.evaluate(() => [document.querySelector("#disk-row").hidden, document.querySelector("#scope-luck").hidden, "max_gb" in globalThis.dopplerprint.form.scope.fields()]), [true, true, false]); assert.deepEqual(p.problems, []); await p.close();
+  },
+
+  async "BUG-20261228-20, 44: a result without an answer doesn't speak of one, and a start far outside isn't just outside"(b, base) {
+    const d = sample("one-pass"), show = async (r, status) => { const p = await open(b, base, { [`GET /api/jobs/${ID}`]: job(status), ...files({ ...d, result: { ...d.result, ...r } }) }); await go(p, base, `job-${ID}`); await p.waitForSelector("h1"); const t = await p.textContent("#panel"); await p.close(); return t; };
+    const none = await show({ status: "inconclusive", location: null, posterior: null, rejected: d.result.location, reasons: [{ code: "chance_match", message: "may be chance." }], passes_from: "engine" }, "inconclusive"); assert.match(none, /curves were traced from the sound/); assert.doesNotMatch(none, /The answer rests on/);
+    const clock = (better_s) => ({ clock_check: { searched_s: 300, given_tolerance_s: 60, better_s, pinned: false, corrected: false } });
+    assert.match(await show(clock(70), "found"), /That is just outside/); const far = await show(clock(200), "found"); assert.match(far, /That is outside/); assert.doesNotMatch(far, /just outside/);
+  },
+
+  async "BUG-20261228-21, 35: two presses make one search, and a running recording is deleted once it has stopped"(b, base) {
+    const one = sample("two-passes-trace"); let made = 0, state = "running", gone = 0; const jobs = [job("found", { state: "running", outcome: null })];
+    const p = await open(b, base, { "GET /api/jobs": () => ({ jobs: gone > 1 ? [] : jobs, total: 1 }), [`GET /api/jobs/${ID}`]: () => (state === "running" ? jobs[0] : job("found")), [`DELETE /api/jobs/${ID}`]: () => { if (state === "running") { gone++; setTimeout(() => { state = "done"; }, 700); return { ok: true, stopping: true }; } gone = 2; return { ok: true }; },
+      [`POST /api/jobs/${ID}/trace`]: { ...one, passes: [0, 1].map((id) => ({ ...one.passes[0], id, turns: false, fit: one.passes[0].line })) }, [`POST /api/jobs/${ID}/rerun`]: async () => { made++; await sleep(400); return { status: 202, json: jobs[0] }; } });
+    await go(p, base, "recordings"); await p.click('[aria-label="Delete walk.wav"]'); await p.locator("dialog button", { hasText: /Delete/ }).last().click();
+    await p.waitForSelector("text=Stopping its search first"); assert.doesNotMatch(await p.textContent("body"), /Recording deleted/); await p.waitForSelector("text=Recording deleted"); assert.equal(gone, 2);
+    await p.goto(`${base}#trace-${ID}`); await p.waitForSelector(".curves li"); await p.uncheck('[data-act="use-f0"]');
+    await p.evaluate(() => { for (let i = 0; i < 3; i++) [...document.querySelectorAll("button")].find((x) => /Search again with these/.test(x.textContent)).click(); }); await sleep(600); assert.equal(made, 1); await p.close();
+  },
+
+  async "BUG-20261228-22: a file added twice is known before its sound is taken out, and only as many as fit are read"(b, base) {
+    const p = await open(b, base, { "POST /api/look": () => ({ saved: null, heard: null, error: null }) }), video = fs.readFileSync(path.join(WEB, "../../../dp-core/src/audio/testdata/tone250-video.mov"));
+    await go(p, base, "several"); const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "web-")), add = (name) => { const f = path.join(dir, name); if (!fs.existsSync(f)) fs.writeFileSync(f, video); return p.setInputFiles("#several-files", f); };
+    await add("a.mov"); await p.waitForFunction(() => document.querySelectorAll(".several tbody tr").length === 1); await add("a.mov"); await p.waitForFunction(() => /1 file left out as/.test(document.querySelector("#several-say").textContent)); assert.equal(await p.locator(".several tbody tr").count(), 1); assert.deepEqual(p.problems, []); await p.close(); fs.rmSync(dir, { recursive: true });
+  },
+
+  async "BUG-20261228-23: planes near the place before are not shown for the new one"(b, base) {
+    let slow = 1200; const p = await open(b, base, { "POST /api/overhead": async (q) => { const { near } = q.postDataJSON(); await sleep(slow); slow = 0; return { area: { label: near, lat: 40, lon: -83 }, planes: near === "Marion" ? [{ icao24: "a", name: "N1", kind: "plane", in_s: 100, distance_m: 500 }] : [] }; } });
+    await go(p, base, "new"); await p.fill("#near", "Marion"); await p.click("#coming"); await sleep(200); await p.fill("#near", "Akron"); await p.waitForFunction(() => /near Akron/.test(document.querySelector("#coming-note").textContent), null, { timeout: 15000 });
+    assert.equal(await p.locator("#coming-list li").count(), 0); await p.close();
   },
 };
 
