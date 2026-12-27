@@ -23,7 +23,7 @@ heavy() { if [[ -n ${DP_LOCK:-} ]]; then flock -o "$DP_LOCK" "$@"; else "$@"; fi
 
 discovered_eval() {  # name experiment
   heavy "$BIN" eval --experiment "experiments/$2.toml" --out "$OUT/$1" > "$OUT/$1.log" 2>&1 || { tail -n 20 "$OUT/$1.log"; return 1; }
-  grep -E "^discover [0-9]" "$OUT/$1/summary.md" | head -n 1
+  grep -E "^discover [0-9]" "$OUT/$1/summary.md" | head -n 1 || { echo "no result in $OUT/$1/summary.md"; return 1; }
   [[ -z $BASE ]] || "$BIN" compare "$BASE$1" "$OUT/$1" 2>&1 | tail -n 25
 }
 
@@ -32,7 +32,7 @@ stage() {
     lint)   heavy tools/dev.sh check && heavy tools/dev.sh test ;;
     events) heavy "$BIN" discover "$WAV" --out "$OUT/oyster_events.json" > "$OUT/discover.log" 2>&1 \
               || { tail -n 20 "$OUT/discover.log"; return 1; }
-            grep -m1 " events; " "$OUT/discover.log"
+            grep -m1 " events; " "$OUT/discover.log" || { echo "discover said nothing about events"; return 1; }
             python3 -I tools/gate_events.py "$OUT/oyster_events.json" 2155.7 3076.4 ;;
     liv)    discovered_eval liv_dev livermore_dev_discovered ;;
     oyster) discovered_eval oyster oysterbay_discovered ;;

@@ -8,9 +8,11 @@ V=$P/tools/bench_vs_dg/variants
 declare -A BIN=([base]=bin [lu6]=bin [lu6_sil]=bin [evset]=bin-evset [evset_lu6]=bin-evset [evset_lu6_sil]=bin-evset)
 declare -A CFG=([base]= [lu6]=$V/lu6.toml [lu6_sil]=$V/lu6_sil.toml [evset]= [evset_lu6]=$V/lu6.toml [evset_lu6_sil]=$V/lu6_sil.toml)
 names=("$@"); [[ ${#names[@]} -gt 0 ]] || names=(base evset lu6 evset_lu6 lu6_sil evset_lu6_sil)
+failed=()
 for n in "${names[@]}"; do
   echo "== $n"
   STAMP=var-$n ONLY=ours DP=$PREP/${BIN[$n]}/dopplerprint OURS_CONFIG=${CFG[$n]} "$P/tools/bench_vs_dg.sh" run > /dev/null
   cp "$PREP/${BIN[$n]}/COMMIT" "$P/runs/bench-vs-dg/var-$n/COMMIT"
-  "$P/tools/bench_vs_dg.sh" score "var-$n" > /dev/null 2>&1 || echo "score failed: $n"
+  "$P/tools/bench_vs_dg.sh" score "var-$n" > /dev/null 2>&1 || { echo "score failed: $n"; failed+=("$n"); }
 done
+[[ ${#failed[@]} == 0 ]] || { echo "FAILED: ${failed[*]}" >&2; exit 1; }
