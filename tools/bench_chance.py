@@ -134,8 +134,10 @@ def same_as_before(out, a):
     now.update(program=sha(a.bin), script=sha(__file__), clips=a.clips and sha(a.clips), cache=str(Path(a.cache).resolve()),
                flights=hashlib.sha256(repr(sorted((str(p.relative_to(day)), p.stat().st_size, p.stat().st_mtime_ns) for p in day.rglob("*") if p.is_file())).encode()).hexdigest())
     f = out / "settings.json"
-    old = json.loads(f.read_text()) if f.exists() else None
-    if old is None and any(out.glob("*-*-*.json")):
+    # Runs, or the sound for them.
+    made = any(out.glob("*-*-*.json")) or any(out.glob("*/audio.wav"))
+    old = json.loads(f.read_text()) if made and f.exists() else None
+    if old is None and made:
         sys.exit(f"{out} holds runs that don't say what they were made with. Use another OUT_DIR.")
     if old is not None and old != now:
         sys.exit(f"{out} holds runs made with another {', '.join(sorted(k for k in now.keys() | old.keys() if now.get(k) != old.get(k)))}. Use another OUT_DIR.")
