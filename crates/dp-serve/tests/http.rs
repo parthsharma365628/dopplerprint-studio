@@ -559,7 +559,6 @@ fn a_phone_gets_in_over_https_with_the_code_only_while_it_is_on() {
     let print = turn(true).json()["fingerprint"].as_str().unwrap().to_string();
     assert!(print.len() == 95 && print.split(':').all(|b| b.len() == 2), "SHA-256 as phones show it: {print}");
     // An upload that is still coming in when it is turned off doesn't start a search.
-    let (seen, go) = (std::sync::mpsc::channel::<()>(), std::sync::mpsc::channel::<()>());
     struct Slow(usize, std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
     impl Read for Slow {
         fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
@@ -576,13 +575,27 @@ fn a_phone_gets_in_over_https_with_the_code_only_while_it_is_on() {
             Ok(n)
         }
     }
-    let (mut slow, a, to, c) = (Slow(0, seen.0, go.1), agent.clone(), format!("{base}/api/jobs"), cookie.to_string());
-    let late = std::thread::spawn(move || a.post(to).header("Cookie", c).header("X-Filename", "late.wav").header("X-Locate", "%7B%7D").send(ureq::SendBody::from_reader(&mut slow)).map(|r| r.status().as_u16()));
-    seen.1.recv().unwrap();
+    // The same goes for a flight log and for a question (BUG-20261226-79).
+    let id = request(&h, "GET", "/api/jobs", &[], b"").json()["jobs"][0]["id"].as_str().unwrap().to_string();
+    let logs = || std::fs::read_dir(tmp.path().join("logs")).map_or(0, |d| d.count());
+    let before = logs();
+    let late: Vec<_> = [("/api/jobs".to_string(), "late.wav"), ("/api/logs".into(), "late.csv"), (format!("/api/jobs/{id}/trace"), "")]
+        .into_iter()
+        .map(|(path, name)| {
+            let (seen, go) = (std::sync::mpsc::channel::<()>(), std::sync::mpsc::channel::<()>());
+            let (mut slow, a, to, c) = (Slow(0, seen.0, go.1), agent.clone(), format!("{base}{path}"), cookie.to_string());
+            let sent = std::thread::spawn(move || a.post(to).header("Cookie", c).header("X-Filename", name).header("X-Locate", "%7B%7D").content_type("application/json").send(ureq::SendBody::from_reader(&mut slow)).map(|r| r.status().as_u16()));
+            seen.1.recv().unwrap();
+            (go.0, sent)
+        })
+        .collect();
     std::thread::sleep(Duration::from_millis(200));
     assert!(turn(false).json()["url"].is_null());
-    go.0.send(()).unwrap();
-    assert_eq!(late.join().unwrap().unwrap(), 403);
+    for (go, sent) in late {
+        go.send(()).unwrap();
+        assert_eq!(sent.join().unwrap().unwrap(), 403);
+    }
+    assert_eq!(logs(), before, "the late flight log is not kept");
     assert!(!request(&h, "GET", "/api/jobs", &[], b"").json()["jobs"].to_string().contains("late.wav"));
     std::thread::sleep(Duration::from_millis(200));
     let shut = agent.get(format!("{base}/api/info")).header("Cookie", cookie).config().timeout_global(Some(Duration::from_secs(1))).build().call();
