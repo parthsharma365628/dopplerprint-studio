@@ -27,6 +27,8 @@ expects to need more than 5 minutes. In the browser app it can be stopped.
 
 <a id="clock"></a>**A wrong clock.** With `--near` and a start given to better than ±2 min, the search also looks 2 minutes to either side of it.
 
+- The result says how far the clock seems to be off and how well the sound knows that (`offset_s`, and `uncertain_s`, half the range of starts that
+  fit about as well), and warns when it is more than 30 s (`far_off`).
 - If only a start outside what you gave fits, that one is used, the chance check becomes as wide, and the result says that the clock was
   probably wrong (`clock_check.corrected`).
 - If the best fit is only just outside what you gave, too near to tell from a slip, the answer stays within it and the result says how far off the

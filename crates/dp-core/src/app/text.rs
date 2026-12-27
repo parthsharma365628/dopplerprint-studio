@@ -112,6 +112,10 @@ pub fn render(r: &Report) -> String {
         let _ = writeln!(s, "Clock:       recording started {} ({rel})", c.start_utc);
         // Of a match that isn't trusted the start isn't either.
         if let Some(k) = r.clock_check.as_ref().filter(|_| r.status == Status::Found) {
+            // With a better start outside what was given, the answer's own start is no estimate of the clock error.
+            if k.better_s.is_none() {
+                let _ = writeln!(s, "             {}", k.estimate());
+            }
             let _ = writeln!(s, "             {}", k.sentence());
         }
     }

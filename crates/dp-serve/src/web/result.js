@@ -150,11 +150,13 @@ export function clockSection(c, off) {
   const than = (s) => (Math.abs(s) < 1 ? "the time given" : `${secondsText(s)} ${s < 0 ? "earlier" : "later"}`);
   const best = off != null && Math.abs(off) > 1 ? `The recording fits best if it started ${than(off)} than the time given. ` : "";
   if (!c) return best && h("section", {}, h("h2", {}, "Clock"), h("p", {}, best));
+  // Older results have no estimate of their own.
+  const known = c.uncertain_s != null && h("p", {}, `Estimated clock error: ${secondsText(c.offset_s)}, give or take ${secondsText(c.uncertain_s)}.${c.far_off ? " Check the clock that gave the time." : ""}`);
   if (c.corrected) return h("section", { id: "clock-check", className: "note" }, h("h2", {}, "The clock was probably wrong"),
-    h("p", {}, `The sound fits no start within ${secondsText(c.given_tolerance_s)} of the time given. It does fit if the recording started ${than(off)}, so this answer is for that start.`));
+    h("p", {}, `The sound fits no start within ${secondsText(c.given_tolerance_s)} of the time given. It does fit if the recording started ${than(off)}, so this answer is for that start.`), known);
   if (c.better_s != null) return h("section", { id: "clock-check", className: "note" }, h("h2", {}, "The clock may be wrong"),
     h("p", {}, `The sound fits better if the recording started ${than(c.better_s)} than the time given. That is just outside the ${secondsText(c.given_tolerance_s)} allowed, so this answer is only the best within them. Allow more give or take and search again.`));
-  return h("section", { id: "clock-check" }, h("h2", {}, "Clock"), h("p", {}, best, c.pinned
+  return h("section", { id: "clock-check", className: c.far_off ? "note" : "" }, h("h2", {}, c.far_off ? "The clock may be wrong" : "Clock"), known, h("p", {}, best, c.pinned
     ? `No other start within ${secondsText(c.searched_s)} fits, so the sound itself backs the start time.`
     : `The sound can't confirm the start time: other starts fit about as well, the earliest ${than(c.earliest_s)} and the latest ${than(c.latest_s)}.`),
     !c.pinned && c.moves_m != null && h("p", {}, `So this answer rests on the time. If the clock was 30 seconds off, the true spot is about ${metresText(c.moves_m)} from here.`),
