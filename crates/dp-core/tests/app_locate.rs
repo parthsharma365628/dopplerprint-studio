@@ -48,6 +48,21 @@ fn without_ground_heights_nothing_is_searched_unless_asked_to() {
     assert_eq!((rep.status, rep.location.is_none()), (Status::NeedsInput, true));
     let said = rep.message.unwrap();
     assert!(said.contains("ground heights") && said.contains("--flat-ground"), "{said}");
+    // BUG-20261228-10: nor may a file of one's own that covers only a part of the area.
+    let small = fx.tmp.path().join("small.u16");
+    let mid = dp_core::geo::albers::forward(40.45, -83.2);
+    let header = format!(
+        r#"{{"format": "dp-dem-u16-v1", "crs": "EPSG:5070", "x0": {}, "y0": {}, "step_m": 1000.0, "ncols": 5, "nrows": 5, "scale_m": 0.1, "offset_m": -100.0, "nodata": 0, "sources": []}}"#,
+        mid.x - 2_000.0,
+        mid.y + 2_000.0
+    );
+    std::fs::write(small.with_extension("json"), header).unwrap();
+    std::fs::write(&small, 1000u16.to_le_bytes().repeat(25)).unwrap();
+    req.dem = Some(small);
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    assert_eq!((rep.status, rep.location.is_none()), (Status::NeedsInput, true));
+    assert!(rep.message.unwrap().contains("doesn't reach over the whole search area"));
+    req.dem = None;
     req.flat_ground = true;
     let rep = app::locate(&req, &QuietUi).unwrap();
     assert_eq!(rep.status, Status::Found, "{:?}", rep.message);
