@@ -1,0 +1,79 @@
+name: Linux app
+
+# A ready-to-run folder for Linux, so nobody needs Rust.
+on:
+  workflow_dispatch:
+  # What the README links to follows main: every change to what the app is made of.
+  push:
+    branches: [main]
+    paths: ["crates/**", "vendor/**", "assets/**", "Cargo.toml", "Cargo.lock", "tools/linux/**", "tools/windows/page.js", ".github/workflows/linux-app.yml"]
+  pull_request:
+    paths: ["tools/linux/**", "tools/windows/page.js", ".github/workflows/linux-app.yml"]
+
+concurrency:
+  group: linux-app-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # The oldest runner: the program then starts on every system with that glibc or a newer one.
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p dp-cli
+      - run: tools/linux/build.sh target/release/dopplerprint out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DopplerPin-Linux
+          path: out/DopplerPin-Linux.tar.gz
+
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: DopplerPin-Linux
+          path: out
+      - run: npm install --no-save --no-package-lock --prefix tools/windows playwright-core@1.56.1
+      - run: tools/linux/smoke.sh out/DopplerPin-Linux.tar.gz crates/dp-serve/src/web/samples/one-pass.mp3 "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
+  # Only a build from main that passed on both is offered for download.
+  publish:
+    needs: try
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DopplerPin-Linux
+      - run: |
+          gh release view linux-app >/dev/null 2>&1 || gh release create linux-app --prerelease --target "$SHA" \
+            --title "DopplerPin for Linux" --notes "Building..."
+          # The source beside the download must be the one it was built from, so the tag goes along.
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/linux-app" -f sha="$SHA" -F force=true >/dev/null
+          gh release upload linux-app DopplerPin-Linux.tar.gz --clobber
+          gh release edit linux-app --title "DopplerPin for Linux" --notes "64-bit Intel or AMD, Ubuntu 22.04 or newer or alike. Unpack, then run ./start-dopplerpin.sh in a terminal. Built from $SHA."

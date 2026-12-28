@@ -100,17 +100,20 @@ Every feature is described in [docs/WEB.md](docs/WEB.md).
 
 ## Try it
 
-1. Download **[DopplerPin-Windows.zip](https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/DopplerPin-Windows.zip)** or
-   **[DopplerPin-Mac.zip](https://github.com/parthsharma365628/dopplerprint-studio/releases/download/mac-app/DopplerPin-Mac.zip)** and unzip it. Nothing else
-   needs installing. On Linux, [build it](#build-it-yourself) instead.
+1. Download **[DopplerPin-Windows.zip](https://github.com/parthsharma365628/dopplerprint-studio/releases/download/windows-app/DopplerPin-Windows.zip)**,
+   **[DopplerPin-Mac.zip](https://github.com/parthsharma365628/dopplerprint-studio/releases/download/mac-app/DopplerPin-Mac.zip)** or
+   **[DopplerPin-Linux.tar.gz](https://github.com/parthsharma365628/dopplerprint-studio/releases/download/linux-app/DopplerPin-Linux.tar.gz)** and unpack it.
+   Nothing else needs installing.
 2. **Windows:** double-click **Start DopplerPin.bat**. Type **Y** to allow flight log downloads, or **N** to only look around.
    **Mac:** open **DopplerPin** ([the first time needs a few more clicks](#on-a-mac)) and choose **Allow Downloads** or
-   **No Downloads**. Your browser opens.
+   **No Downloads**.
+   **Linux** (64-bit Intel or AMD, Ubuntu 22.04 or newer or alike): run `./start-dopplerpin.sh` in a terminal in the folder, and
+   answer as on Windows. Your browser opens.
 3. Pick **See samples**. The three samples need no recording and no downloads.
 4. To use your own recording, choose **Locate a recording**, drop in the file, and give the start time and a rough place.
    Then press **Locate**. Drop several at once, or a whole folder, to search them one after another and get a table of results.
 
-To stop, close the black window on Windows, or quit DopplerPin from the Dock on a Mac. Your recordings stay on your computer.
+To stop, close the black window on Windows, quit DopplerPin from the Dock on a Mac, or press Ctrl+C on Linux. Your recordings stay on your computer.
 [What leaves it](docs/WEB.md#what-leaves-the-computer) is listed in the docs.
 
 DopplerPin used to be called Dopplerprint Studio. The repository, the `dopplerprint` command and the Mac data folder keep the old name. If
