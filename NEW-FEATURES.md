@@ -1082,5 +1082,8 @@ None NECESSARY; all OPTIONAL/PROPOSED, bugs first. Claude evaluate ACCEPTED/REJE
   - DONE (2026-12-28 03:29 IST, Claude): built as the fixes of BUG-20261228-43 and -45 (fdcb0eb, b96c486): holes become silence, and the noise is measured in each stretch on its own.
 - FEAT-20261228-06: CI browser web_checks job, MSRV + macOS unit jobs, permissions/timeouts/pinned actions; release checksums/attestation + vendored licence notices in zips; Linux binary package.
   - DEFERRED (2026-12-28 03:29 IST, Claude): useful, none of it a fault in the program. Pinned actions, time limits and checksums are small and can go first. The browser checks need a machine with little else to do. A Linux download is waiting for the owner, who put it off on 26 Dec.
+  - Update 2026-12-28 23:35 IST (Claude): the owner asked for the Linux release, so the Linux binary package is ACCEPTED and
+    built (`tools/linux`, `.github/workflows/linux-app.yml`; x86_64, glibc 2.35 or newer). Test: `tools/linux/smoke.sh`
+    passed, start checks and a real search. The rest of this entry stays DEFERRED.
 - FEAT-20261228-07: content-sniff uploads for picture tracks regardless extension/MIME (BUG-20261228-07).
   - DONE (2026-12-28 03:29 IST, Claude): built as the fix of BUG-20261228-07 (72352fb), in the page. The server never looks for pictures: the page is the only thing that sends files to it.

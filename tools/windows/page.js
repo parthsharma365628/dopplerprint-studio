@@ -1,8 +1,11 @@
-// Opens a recording's page of the running app in Edge (Windows) or Safari's engine (Mac) and fails unless it shows up. usage: node page.js <url> <file name> <screenshot>
+// Opens a recording's page of the running app in Edge (Windows), Safari's engine (Mac) or Chrome (Linux) and fails unless it shows up. usage: node page.js <url> <file name> <screenshot>
 const { chromium, webkit } = require("playwright-core");
+const { existsSync } = require("fs");
 const [url, name, shot] = process.argv.slice(2);
 (async () => {
-  const b = process.platform === "darwin" ? await webkit.launch() : await chromium.launch(process.platform === "win32" ? { channel: "msedge" } : { executablePath: "/opt/pw-browsers/chromium" });
+  const local = "/opt/pw-browsers/chromium"; // where a browser is installed for trying this by hand
+  const linux = { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"], ...(existsSync(local) ? { executablePath: local } : { channel: "chrome" }) }; // the map needs WebGL, without a graphics card
+  const b = process.platform === "darwin" ? await webkit.launch() : await chromium.launch(process.platform === "win32" ? { channel: "msedge" } : linux);
   const p = await b.newPage({ viewport: { width: 1400, height: 900 } }), wrong = [];
   p.on("pageerror", (e) => wrong.push(e.message));
   const open = new Set(); // named when the page doesn't come up, to tell a slow browser from a server that doesn't answer

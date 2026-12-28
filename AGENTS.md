@@ -49,7 +49,7 @@ cargo run --release -p dp-core --example plane_from_mics -- 40 1  # the plane fr
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
-CI runs clippy with `-D warnings` and the full test suite on Linux and Windows. The Windows and Mac app workflows (`tools/windows`, `tools/mac`) also
+CI runs clippy with `-D warnings` and the full test suite on Linux and Windows. The Windows, Mac and Linux app workflows (`tools/windows`, `tools/mac`, `tools/linux`) also
 search for an example among downloaded flights, and publish what passed on `main`. GitHub's Apple silicon runners are often full: a job
 that was "not acquired by Runner" needs a re-run, not a fix. On Windows, rename and remove files through `files.rs`: a virus scanner may hold them.
 
@@ -73,8 +73,8 @@ that was "not acquired by Runner" needs a re-run, not a fix. On Windows, rename 
   `web/vendor` or beside the code, and list it in `docs/WEB.md`.
 - Don't copy code from KhyBolt/aircraft-doppler or Xbang0222/doparc. Neither has an open-source licence.
 - Don't commit recordings, ADS-B archives or anything else under `data/` except `data/MANIFEST.md`.
-- People see the name DopplerPin, on the Windows and Mac downloads too. The repository, crates, `dopplerprint` command, Mac data folder,
-  bundle identifier and `windows-app`/`mac-app` release tags keep the old name: renaming them breaks links or loses people's data. "Dopplerprint" alone means the upstream project.
+- People see the name DopplerPin, on the downloads too. The repository, crates, `dopplerprint` command, Mac data folder,
+  bundle identifier and `windows-app`/`mac-app`/`linux-app` release tags keep the old name: renaming them breaks links or loses people's data. "Dopplerprint" alone means the upstream project.
 - Keep `LICENSE` and the credit to Henry Alexander.
 - Use branches and pull requests for changes to `main`.
 - Every commit carries `Co-authored-by: parthsharma365628 <77784457+parthsharma365628@users.noreply.github.com>`. The owner asked for it.
