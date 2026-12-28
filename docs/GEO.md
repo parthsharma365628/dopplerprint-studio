@@ -40,7 +40,7 @@ Design rationale: `docs/research/geo_compute_stack.md` ("Design implications"). 
      cached in `data/dem/3dep1/`.
   2. Copernicus GLO-30 DSM (EGM2008), `copernicus-dem-30m.s3.amazonaws.com`, cached in `data/dem/glo30/`. It
      includes canopy and buildings, so it reads high in forest.
-  - A 403/404 leaves a `.missing` marker (open ocean); those nodes stay nodata.
+  - A 404 of the store itself leaves a `.missing` marker (open ocean); those nodes stay nodata.
 - Outputs `<out-dir>/<name>.u16` and `<name>.json` (default out-dir `data/dem/5070/`).
   - Row-major little-endian u16, row 0 = north. Node (row, col) = `(x0 + col·step, y0 − row·step)`, and
     x0/y0 are multiples of step, so 200/100 m lattice centres land on 100/50 m nodes.
@@ -49,7 +49,7 @@ Design rationale: `docs/research/geo_compute_stack.md` ("Design implications"). 
     ~500 pages.
 - Rust path (what end users get): `dp_core::dem::ensure_dem(bbox, cache_dir, &DemFetchOptions)`.
   - Same grid, alignment, encoding and source precedence as the Python prep; bilinear only (keep step ≤ 45 m).
-  - Tiles go to `<cache>/dem/tiles/` (`.part` then rename, TIFF magic and size checked, `.missing` on 403/404),
+  - Tiles go to `<cache>/dem/tiles/` (`.part` then rename, TIFF magic and size checked, `.missing` on 404, asked again after 30 days),
     the raster to `<cache>/dem/<grid key>.u16`. Any cached raster on the same lattice that covers the bbox is reused.
   - Options: `offline` (errors listing the missing tile URLs), `max_download_bytes`, a `confirm(&DownloadPlan)` hook and
     a `progress` callback. HTTP lives in `dem/download.rs` (feature `net`).
@@ -97,5 +97,5 @@ Approach from thunderprint's writer (MIT): hand-written GPKG 1.4 core tables and
 ## QGIS plugin
 
 `python/dopplerprint/qgis/` is a Processing provider skeleton. Install it by copying the directory into the QGIS
-plugins folder under a name other than `qgis` (e.g. `doppler_print_qgis`), and `pip install dopplerprint` into
+plugins folder under a name other than `qgis` (e.g. `doppler_print_qgis`), and installing the Python package of this repository ([how](USAGE.md)) into
 QGIS's Python. "Locate recording" calls `doppler_print.search(...)` (not implemented yet) and loads the GPKG layers.

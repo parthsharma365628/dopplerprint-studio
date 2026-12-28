@@ -38,15 +38,15 @@ pub fn run(a: Args) -> anyhow::Result<()> {
     });
     if a.pixel_snr {
         let n = dp_core::eval::pixel_snr::run(&cfg, &a.sim_dir, &out)?.len();
-        println!("{n} events → {}", out.join("pixel_snr.json").display());
+        say!("{n} events → {}", out.join("pixel_snr.json").display());
         return Ok(());
     }
     if a.ridge_probe {
         let n = dp_core::eval::ridge_probe::run(&cfg, &a.sim_dir, &out)?.len();
-        println!("{n} cases → {}", out.join("ridge_probe.json").display());
+        say!("{n} cases → {}", out.join("ridge_probe.json").display());
         return Ok(());
     }
     dp_core::eval::run(&cfg, &a.sim_dir, &out)?;
-    println!("{}", std::fs::read_to_string(out.join("summary.md"))?);
+    say!("{}", std::fs::read_to_string(out.join("summary.md"))?);
     Ok(())
 }

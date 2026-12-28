@@ -26,9 +26,10 @@ dependencies = ["numpy>=2"]
 dopplerprint = "dopplerprint.__main__:main"
 
 [project.urls]
-Homepage = "https://github.com/Hexay/dopplerprint"
-Repository = "https://github.com/Hexay/dopplerprint"
-Issues = "https://github.com/Hexay/dopplerprint/issues"
+Homepage = "https://github.com/parthsharma365628/dopplerprint-studio"
+Repository = "https://github.com/parthsharma365628/dopplerprint-studio"
+Issues = "https://github.com/parthsharma365628/dopplerprint-studio/issues"
+Upstream = "https://github.com/Hexay/dopplerprint"
 
 [project.optional-dependencies]
 prep = ["rasterio>=1.4", "pyproj>=3.7", "requests>=2.32"]

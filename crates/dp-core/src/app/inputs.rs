@@ -161,7 +161,6 @@ const FUTURE_SLACK_S: f64 = 600.0;
 /// Metres per degree of latitude.
 const M_PER_DEG: f64 = 111_000.0;
 
-/// `--dem`, else ground heights for the whole search area (cached, or downloaded unless offline), else the first
 /// Tries at getting the ground heights before giving up, and the pause between them.
 const DEM_TRIES: u32 = 3;
 const DEM_PAUSE: std::time::Duration = std::time::Duration::from_secs(2);
@@ -169,15 +168,25 @@ const DEM_PAUSE: std::time::Duration = std::time::Duration::from_secs(2);
 /// Ground heights for the whole area, every tile it reaches into included: from the cache, else downloaded. Without them
 /// nothing is searched unless flat ground was asked for, since a spot found on the wrong height can be kilometres off.
 pub fn terrain(req: &LocateRequest, cache: &Cache, a: &Area, ui: &dyn Ui) -> Result<(Option<Dem>, String)> {
+    let dlat = a.radius_km * 1000.0 / M_PER_DEG;
+    let dlon = dlat / a.lat.to_radians().cos();
+    let bbox = [a.lon - dlon, a.lat - dlat, a.lon + dlon, a.lat + dlat];
     if let Some(p) = &req.dem {
-        return Ok((Some(Dem::open(p)?), format!("DEM {}", p.display())));
+        let d = Dem::open(p)?;
+        if d.spans(bbox) {
+            return Ok((Some(d), format!("DEM {}", p.display())));
+        }
+        if !req.flat_ground {
+            return Err(NeedsInput(format!(
+                "{} doesn't reach over the whole search area, {} km around {}. The rest would be searched as if it were at sea level, so nothing was. Use a file that covers it or a smaller --radius-km, leave --dem out to have the heights downloaded, or add --flat-ground to accept that.",
+                p.display(), a.radius_km, a.label
+            )).into());
+        }
+        return Ok((Some(d), format!("DEM {}, and flat ground at sea level where it doesn't reach, as asked for", p.display())));
     }
     if req.flat_ground {
         return Ok((None, "flat ground at sea level, as asked for; on high ground the location can be far off".into()));
     }
-    let dlat = a.radius_km * 1000.0 / M_PER_DEG;
-    let dlon = dlat / a.lat.to_radians().cos();
-    let bbox = [a.lon - dlon, a.lat - dlat, a.lon + dlon, a.lat + dlat];
     let progress = |p: DemProgress<'_>| {
         if let DemProgress::Download { file, done, total: Some(total) } = p {
             ui.progress(&format!("ground heights {file}"), done, total);
@@ -209,9 +218,9 @@ pub fn terrain(req: &LocateRequest, cache: &Cache, a: &Area, ui: &dyn Ui) -> Res
     }
     let why = if offline { "aren't in the cache, and nothing may be downloaded".into() } else { format!("could not be downloaded ({err:#})") };
     Err(NeedsInput(format!(
-        "the ground heights around {} {why}. Without them the spot can be far off, so nothing was searched. {}, or use --flat-ground to search as if the ground were at sea level.",
+        "the ground heights around {} {why}. Without them the spot can be far off, so nothing was searched. {}. The dopplerprint command can also search as if the ground were at sea level, with --flat-ground.",
         a.label,
-        if offline { "Search once with a connection" } else { "Check the connection and try again" }
+        if offline { "Allow downloads and search again with a connection" } else { "Check the connection and try again" }
     ))
     .into())
 }

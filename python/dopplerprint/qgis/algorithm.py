@@ -45,7 +45,7 @@ class LocateRecordingAlgorithm(QgsProcessingAlgorithm):
         try:
             import dopplerprint
         except ImportError as e:
-            raise QgsProcessingException("dopplerprint is not installed in QGIS's Python (pip install dopplerprint)") from e
+            raise QgsProcessingException("dopplerprint is not installed in QGIS's Python (install it from github.com/parthsharma365628/dopplerprint-studio, not from PyPI)") from e
         search = getattr(dopplerprint, "search", None)
         if search is None:
             raise QgsProcessingException("this dopplerprint build has no search() API yet")

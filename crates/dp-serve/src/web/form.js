@@ -136,7 +136,9 @@ export class LocateForm extends EventTarget {
     this.scope.refresh();
   }
 
-  async addLogs(files) {
+  /** One lot at a time, or two chosen together could pass the limit. */
+  addLogs(files) { const lot = [...files]; return this.adding = (this.adding || Promise.resolve()).then(() => this.takeLogs(lot)); }
+  async takeLogs(files) {
     this.badLog = "";
     for (const f of files) {
       if (this.logs.length >= 5) { this.badLog = "At most 5 flight logs can be searched at once."; break; }
@@ -153,9 +155,11 @@ export class LocateForm extends EventTarget {
   choose(f) {
     this.error(""); this.taking = null; this.ask(null);
     if (!f) return;
-    if (isVideo(f) && !f.sound) {
+    if (!f.sound) {
+      // A sound file is looked into as well: a video can be called anything.
+      const said = isVideo(f);
       // Until its sound is out, the last recording must not be searched under this one's name.
-      this.file = null; this.reuse = null; this.look.clear(); this.show(f.name, "Taking the sound out of the video…"); const mine = this.taking = {};
+      this.file = null; this.reuse = null; this.look.clear(); this.show(f.name, said ? "Taking the sound out of the video…" : "Reading the file…"); const mine = this.taking = {};
       const here = (then) => {
         if (this.taking !== mine) return;
         if (!this.el.isConnected) { addEventListener("hashchange", () => setTimeout(() => here(then)), { once: true }); return; } // another page is open
@@ -169,7 +173,10 @@ export class LocateForm extends EventTarget {
       }));
       return;
     }
-    if (f.size > this.maxUpload) { this.error(`That file is ${size(f.size)} and the limit is ${size(this.maxUpload)}. A file this big can't be cut here. Cut out the part with aircraft in an audio editor, then choose that.`); return; }
+    if (f.size > this.maxUpload) {
+      // The recording chosen before must not be searched instead.
+      this.file = null; this.reuse = null; this.look.clear(); this.offer(false); this.keep(null); $("saved-time").hidden = true; this.show(f.name, "Not used"); this.dispatchEvent(new CustomEvent("file", { detail: null }));
+      this.error(`That file is ${size(f.size)} and the limit is ${size(this.maxUpload)}. A file this big can't be cut here. Cut out the part with aircraft in an audio editor, then choose that.`); return; }
     this.scope.tight = false; // that was about another recording
     this.file = f; this.making(true); this.keep(null); this.offer(false); this.whole = false; $("spot-row").hidden = true; $("spot-on").checked = false; this.spot = null; this.show(f.name, size(f.size));
     this.saved(0);
@@ -184,6 +191,7 @@ export class LocateForm extends EventTarget {
   }
   /** A recording made here: its start is known to about a second. */
   recorded({ file, start }) {
+    file.sound = true;
     const fill = () => { this.choose(file); if (this.file !== file) return; this.whole = true; this.starts(start); $("tol").value = "10"; $("spot-row").hidden = !navigator.geolocation; this.hints(); };
     if (this.el.isConnected) { fill(); return; }
     addEventListener("hashchange", () => setTimeout(fill), { once: true }); location.hash = "new";

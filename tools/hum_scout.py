@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from corpus import common, neso, xenocanto  # noqa: E402
 
-SCRATCH = Path("/tmp/claude-1001/-srv-agents-work-doppler-print/83679991-c801-44ae-bacc-c65574465eb6/scratchpad/humsrc")
+SCRATCH = common.DOWNLOADS / "humsrc"
 BIN = Path(__file__).resolve().parents[1] / "target" / "fastrel" / "dopplerprint"
 PASS_P = 0.5
 GB_NOMINAL = 50.0
@@ -100,12 +100,17 @@ def screen_one(rec, path):
     return out
 
 
+def _results(path):
+    """The last row of each clip: one that failed is screened again, and its new row comes after the old."""
+    return {r["id"]: r for r in (json.loads(l) for l in path.read_text().splitlines() if l.strip())}
+
+
 def stage_screen(a):
     sel = {r["id"]: r for r in json.loads((a.meta / "candidates.json").read_text())}
     res_path = a.meta / "results.jsonl"
     done = set()
     if res_path.exists():
-        done = {json.loads(l)["id"] for l in res_path.read_text().splitlines() if l.strip()}
+        done = {i for i, r in _results(res_path).items() if not (r.get("error") or (r.get("enf") or {}).get("error"))}
     todo = [(sel[p.stem], p) for p in sorted(a.audio.glob("XC*")) if p.stem in sel and p.stem not in done
             and not p.name.endswith(".part")]
     common.log(f"screening {len(todo)} clips ({len(done)} already done)")
@@ -139,7 +144,7 @@ def _row(r, rec):
 
 def stage_report(a):
     sel = {r["id"]: r for r in json.loads((a.meta / "candidates.json").read_text())}
-    rows = [_row(r, sel[r["id"]]) for r in map(json.loads, (a.meta / "results.jsonl").read_text().splitlines())]
+    rows = [_row(r, sel[r["id"]]) for r in _results(a.meta / "results.jsonl").values()]
     with open(a.meta / "results.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()

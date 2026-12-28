@@ -2,7 +2,7 @@
 name=dopplerprint
 qgisMinimumVersion=3.34
 description=Locate an audio recording from aircraft Doppler curves matched to historical ADS-B.
-about=Processing provider for dopplerprint. Requires the dopplerprint Python package in QGIS's Python (pip install dopplerprint). Runs the search and loads the result GeoPackage with its default styles.
+about=Processing provider for dopplerprint. Requires the dopplerprint Python package in QGIS's Python (installed from https://github.com/parthsharma365628/dopplerprint-studio, not from PyPI). Runs the search and loads the result GeoPackage with its default styles.
 version=0.1.0
 author=dopplerprint contributors
 email=

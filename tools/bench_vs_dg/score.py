@@ -177,16 +177,17 @@ def cell(r):
 def main():
     run = Path(sys.argv[1])
     inputs = {c["id"]: c for c in json.loads((run / "inputs.json").read_text())}
-    rows = []
+    rows, missing = [], []
     for cid, c in inputs.items():
         if not (run / cid).is_dir():
+            missing.append(cid)
             continue
         t, syn = c["truth"], c["kind"] == "synthetic"
         rows.append({"case": cid, "group": "synthetic" if syn else "real",
                      "ours": finish(score_ours(run / cid / "ours", t), t),
                      "dg": finish(score_dg(run / cid / "dg", t, syn), t)})
     aggs = [aggregate(rows, tool, g) for g in ("all", "synthetic", "real") for tool in TOOLS]
-    (run / "results.json").write_text(json.dumps({"cases": rows, "aggregates": aggs}, indent=1))
+    (run / "results.json").write_text(json.dumps({"cases": rows, "aggregates": aggs, "missing": missing}, indent=1))
     keys = ("status", "raw", "err_m", "in_region", "region", "id_top1", "ids", "clock_err_s", "wall_s", "rss_mb", "events", "note")
     with (run / "results.tsv").open("w") as f:
         f.write("case\ttool\t" + "\t".join(keys) + "\n")
@@ -198,8 +199,12 @@ def main():
     md += [f"| {r['case']} | {cell(r['ours'])} | {cell(r['dg'])} |" for r in rows]
     md += ["", "| " + " | ".join(aggs[0]) + " |", "|---" * len(aggs[0]) + "|"]
     md += ["| " + " | ".join(str(v) for v in a.values()) + " |" for a in aggs]
+    if missing:
+        md = [f"**Incomplete: {len(missing)} of {len(inputs)} cases were not run: {', '.join(missing)}.** The totals leave them out.", "", *md]
     (run / "summary.md").write_text("\n".join(md) + "\n")
     print("\n".join(md[-(len(aggs) + 2):]))
+    if missing:
+        sys.exit(f"incomplete: {len(missing)} of {len(inputs)} cases were not run: {', '.join(missing)}")
 
 
 if __name__ == "__main__":

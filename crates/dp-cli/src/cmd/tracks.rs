@@ -45,14 +45,14 @@ pub fn run(a: Args) -> anyhow::Result<()> {
     let opts = LoadOptions { dedup: (!a.no_dedup).then(Default::default), as_logged: true };
     let tracks = load_tracks_with(&a.store, &q, &opts)?;
     let points: usize = tracks.iter().map(|t| t.points.len()).sum();
-    println!("{} tracks, {} points", tracks.len(), points);
+    say!("{} tracks, {} points", tracks.len(), points);
     for t in tracks.iter().take(25) {
         let ty = t.type_code.as_deref().unwrap_or("-");
-        println!("  {:<24} {:<5} {:<10?} {:.0}..{:.0} n={}", t.id, ty, t.engine, t.t_start(), t.t_end(), t.points.len());
+        say!("  {:<24} {:<5} {:<10?} {:.0}..{:.0} n={}", t.id, ty, t.engine, t.t_start(), t.t_end(), t.points.len());
     }
     if let Some(path) = a.geojson {
         std::fs::write(&path, serde_json::to_vec(&tracks_geojson(&tracks))?)?;
-        println!("wrote {}", path.display());
+        say!("wrote {}", path.display());
     }
     Ok(())
 }

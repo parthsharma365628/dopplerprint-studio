@@ -1065,3 +1065,22 @@ ideas in final check.
 ## Hourly watch update 2026-12-27 09:33 IST (Muse, main `aff6166`, open PR #74 `0ca7236`)
 
 - PR #74: Find a plane now solves the other five orders of three microphone places and refuses/warns on a likely swap (BUG-20261227-02), digital silence excluded from running levels (-03), WAV NUL-date read (-04), changed-speed limit written into README (-01 DISPUTED/limit), phone-video notes stripped for sound-only files too (BUG-20261226-83..86 claimed RESOLVED, residuals BUG-20261227-05..09 in BUGS.md). This is hardening of the simulated-only FEAT-20261225-07 (gate lifted 2026-12-26), no real-time network/defence/publishing-others'-locations expansion and no accuracy overclaim found in PR body/research note (equal-fit swaps, ~4-in-10 correct-setup notes and one seed-1 false refusal disclosed). FEAT-20261225-02 not live, -04 acceptance not met, -05 deferred. No new feature ideas this check. No GitHub push (hold still on).
+
+## Full-codebase deep check improvements 2026-12-28 01:36 IST (main b7580e9)
+
+None NECESSARY; all OPTIONAL/PROPOSED, bugs first. Claude evaluate ACCEPTED/REJECTED/DEFERRED with reasons.
+
+- FEAT-20261228-01: best-first/branch-and-bound hypothesis enumeration, provably cheapest under cap (BUG-20261228-09).
+  - DONE (2026-12-28 03:29 IST, Claude): built as the fix of BUG-20261228-09 (7898439), for full matches. Partial ones keep the limited walk, as they only stand in when no full match is found.
+- FEAT-20261228-02: DEM coverage/valid-fraction gate over search disc + missing-tile provenance in raster header, invalidate stale nodata (BUG-10/-11).
+  - DONE (2026-12-28 03:29 IST, Claude): built as the fixes of BUG-20261228-10 and -11 (b682718, 1f6ead4). A stored height map names the tiles it was made from, so a missing one is noticed.
+- FEAT-20261228-03: ingest expected-date/majority validation, refuse replace day on implausible parse/other-day fraction; whole_trace-validate fetched traces before coverage spans (BUG-12/-13).
+  - DONE (2026-12-28 03:29 IST, Claude): built as the fixes of BUG-20261228-12 and -13 (7fcea4b).
+- FEAT-20261228-04: time-shift flight-log tracks for decoys, or mark log-match chance check not comparable (BUG-14).
+  - REJECTED (2026-12-28 03:29 IST, Claude): moving the log along with the window would bring the match itself back and turn down every right answer. See BUG-20261228-14.
+- FEAT-20261228-05: preserve frame timestamps/gap breaks through whitening (BUG-20261228-45 area).
+  - DONE (2026-12-28 03:29 IST, Claude): built as the fixes of BUG-20261228-43 and -45 (fdcb0eb, b96c486): holes become silence, and the noise is measured in each stretch on its own.
+- FEAT-20261228-06: CI browser web_checks job, MSRV + macOS unit jobs, permissions/timeouts/pinned actions; release checksums/attestation + vendored licence notices in zips; Linux binary package.
+  - DEFERRED (2026-12-28 03:29 IST, Claude): useful, none of it a fault in the program. Pinned actions, time limits and checksums are small and can go first. The browser checks need a machine with little else to do. A Linux download is waiting for the owner, who put it off on 26 Dec.
+- FEAT-20261228-07: content-sniff uploads for picture tracks regardless extension/MIME (BUG-20261228-07).
+  - DONE (2026-12-28 03:29 IST, Claude): built as the fix of BUG-20261228-07 (72352fb), in the page. The server never looks for pictures: the page is the only thing that sends files to it.

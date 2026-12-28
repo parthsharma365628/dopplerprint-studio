@@ -3,6 +3,7 @@
 # (search_dump.json: full ranking of two_event_search_recovers_observer; parity_case.json: oysterbay parity).
 # PASS/FAIL sweep = CPU vs CUDA on host offsets (DP_CUDA_HOST_OFFSETS=1), must be bit-identical.
 # PASS/FAIL e2e   = CPU vs CUDA with device offsets: same ranking keys, scores within TOL relative.
+# Exits 1 on any FAIL.
 # DRIFT           = vs the f64 reference. Usage: tools/gpu_parity.sh   (syncs first).
 # DP_PROFILE=fastrel|release (default fastrel: no LTO, incremental; results are profile-independent).
 # CPU outputs are reused when no CPU-side input changed (key: crates/ minus search/gpu, manifests, experiment,
@@ -28,8 +29,9 @@ dump() {  # name, then env assignments
 [[ $REUSE == 0 ]] && dump cpu DP_BACKEND=cpu
 dump cudahost DP_BACKEND=cuda DP_CUDA_HOST_OFFSETS=1
 dump cuda DP_BACKEND=cuda
+BAD=0
 cmp -s /root/ref/dump_cpu.json /root/ref/dump_cudahost.json && echo "PASS sweep dump cpu == cuda(host offsets)" \
-  || echo "FAIL sweep dump cpu != cuda(host offsets)"
+  || { echo "FAIL sweep dump cpu != cuda(host offsets)"; BAD=1; }
 sed 's/^\[search\]$/[search]\nbackend = "cpu"/' $EXP > /root/ref/parity_cpu.toml
 EXPS=$([[ $REUSE == 1 ]] && echo $EXP || echo "$EXP /root/ref/parity_cpu.toml")
 for exp in $EXPS; do
@@ -37,7 +39,7 @@ for exp in $EXPS; do
   cp runs/$(ls -t runs | head -1)/oysterbay_20260908_colsto.json /root/ref/case_$(basename $exp .toml).json
 done
 [[ $REUSE == 0 ]] && echo "$KEY" > /root/ref/cpu.key
-python3 -I - <<'PY'
+python3 -I - <<'PY' || BAD=1
 import json
 L = lambda p: json.load(open(p))
 TOL = 1e-6
@@ -74,5 +76,7 @@ n = 50
 same = sum(key(a) == key(b) for a, b in zip(cpu[:n], old[:n]))
 dmax = max(abs(a["score"] - b["score"]) for a, b in zip(cpu[:n], old[:n]) if key(a) == key(b))
 print(f"DRIFT dump top-{n}: {same}/{n} identical cells+flights, max |score diff| {dmax:.2e}, sizes {len(cpu)} vs {len(old)}")
+raise SystemExit(0 if ok and diff is None else 1)
 PY
+exit "$BAD"
 EOF

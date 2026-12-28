@@ -89,6 +89,7 @@ pub fn run(req: &LocateRequest, ui: &dyn Ui) -> Result<Report> {
 
 fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -> Result<()> {
     ensure!(req.audio.is_file(), "no such file: {}", req.audio.display());
+    req.check()?;
     let cache = Cache::resolve(req.cache.as_deref())?;
     let mut cfg = match &req.config {
         Some(path) => Config::from_toml(&std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?)?,
@@ -120,7 +121,13 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let mut dcfg = req.tuning.as_ref().map_or_else(|| Ok(DiscoverConfig::default()), |t| t.config())?;
     dcfg.front.mains_hz = req.mains_hz.or(dcfg.front.mains_hz);
     ui.step("audio", 0.05, &format!("Reading {}...", req.audio.display()));
-    let (audio, _) = audio::decode_band(&req.audio, dcfg.front.f_max)?;
+    let (audio, info) = audio::decode_band(&req.audio, dcfg.front.f_max)?;
+    if info.cut_short {
+        ui.info(&format!("this file seems damaged: only its first {} could be read, and the rest is left out", super::when::fmt_duration(audio.duration_s())));
+    }
+    if info.jumped {
+        ui.info("the times in this file jump by many minutes. What comes after the jump is taken to follow at once, so passes there may not match: cut the file at the jump and search the parts one by one");
+    }
     rep.duration_s = audio.duration_s();
     let prior = start_prior(&given, req.start_tolerance.as_deref(), rep.duration_s)?;
     rep.start = Some(prior.clone());

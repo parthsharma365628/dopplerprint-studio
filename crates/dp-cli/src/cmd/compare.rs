@@ -12,6 +12,6 @@ pub struct Args {
 }
 
 pub fn run(a: Args) -> anyhow::Result<()> {
-    println!("{}", dp_core::eval::compare::compare(&a.a, &a.b, &a.cases)?);
+    say!("{}", dp_core::eval::compare::compare(&a.a, &a.b, &a.cases)?);
     Ok(())
 }

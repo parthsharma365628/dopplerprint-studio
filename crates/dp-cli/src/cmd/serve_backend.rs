@@ -37,6 +37,8 @@ impl AppBackend {
             cache: self.cache.clone(),
             out: Some(req.out_dir.clone()),
             config: self.config.clone(),
+            // Nothing at all is asked of the network then, also not where a place name is.
+            offline: !self.allow_download,
             days: req.options.days.unwrap_or(1),
             max_cache_gb: req.options.max_gb.unwrap_or(0.0).max(self.max_cache_gb),
             tuning: parse(&req.options.settings.clone().unwrap_or_default(), "settings")?,
@@ -103,7 +105,7 @@ impl LocateBackend for AppBackend {
 
     fn overhead(&self, near: &str, ground_m: f64, source: &str) -> anyhow::Result<Value> {
         anyhow::ensure!(self.allow_download, "This app was started with downloads turned off, so it can't ask which planes are flying.");
-        let req = app::LocateRequest { near: Some(near.into()), cache: self.cache.clone(), ..app::LocateRequest::default() };
+        let req = app::LocateRequest { near: Some(near.into()), cache: self.cache.clone(), offline: !self.allow_download, ..app::LocateRequest::default() };
         Ok(serde_json::to_value(app::live::overhead(&req, ground_m, source.parse()?, &app::QuietUi).map_err(told)?)?)
     }
 
@@ -132,10 +134,10 @@ impl LocateBackend for AppBackend {
 
     fn locate(&self, req: LocateRequest, page: &Link<'_>) -> anyhow::Result<LocateOutcome> {
         let app_req = self.request(&req)?;
-        let ui = PageUi { page, allow_download: self.allow_download, refused: Cell::new(false), fraction: Cell::new(None), pct: Cell::new(u64::MAX), sent: Cell::new(None) };
+        let ui = PageUi { page, allow_download: self.allow_download, fraction: Cell::new(None), pct: Cell::new(u64::MAX), sent: Cell::new(None) };
         let rep = app::locate(&app_req, &ui).map_err(told)?;
         let needs = app::missing_fields(&app_req, &rep);
-        let mut o = LocateOutcome::bare(status(&rep), message(&rep, &req, &needs, ui.refused.get()));
+        let mut o = LocateOutcome::bare(status(&rep), message(&rep, &req, &needs));
         o.needs = needs.iter().map(|s| s.to_string()).collect();
         o.summary = summary(&rep);
         if !rep.files.is_empty() {
@@ -157,12 +159,7 @@ fn status(rep: &Report) -> Status {
     }
 }
 
-fn message(rep: &Report, req: &LocateRequest, needs: &[&str], download_refused: bool) -> String {
-    if download_refused {
-        return "The flight data for this time isn't downloaded yet, and this app was started with downloads turned off. \
-                Close it and start it again with downloads allowed."
-            .into();
-    }
+fn message(rep: &Report, req: &LocateRequest, needs: &[&str]) -> String {
     let blank = |field: &Option<String>| field.as_deref().is_none_or(|s| s.trim().is_empty());
     let asks: Vec<&str> = needs
         .iter()
@@ -195,7 +192,9 @@ fn told(e: anyhow::Error) -> anyhow::Error {
 
 /// App messages are written for the terminal; name the page's fields instead of the CLI flags.
 fn plain(msg: &str) -> String {
-    let s = msg.replace("--start", "the start time").replace("--near", "the place").replace("--claim", "the claimed place").replace("raise --max-cache-gb", "allow more disk space under \"When did it start?\"").replace("--days", "the number of days");
+    let s = msg.replace("--start", "the start time").replace("--near", "the place").replace("--claim", "the claimed place").replace("raise --max-cache-gb", "allow more disk space under \"When did it start?\"").replace("--days", "the number of days")
+        .replace("and --offline is set; give", "and this app was started with downloads turned off; give")
+        .replace("and --offline is set; run without --offline to download it", "and this app was started with downloads turned off. Close it and start it again with downloads allowed");
     let mut c = s.chars();
     c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
@@ -235,7 +234,6 @@ fn summary(rep: &Report) -> Summary {
 struct PageUi<'a> {
     page: &'a Link<'a>,
     allow_download: bool,
-    refused: Cell<bool>,
     fraction: Cell<Option<f64>>,
     pct: Cell<u64>,
     /// When the last message went to the page.
@@ -278,7 +276,6 @@ impl Ui for PageUi<'_> {
     }
 
     fn confirm(&self, _: &str) -> bool {
-        self.refused.set(!self.allow_download);
         self.allow_download
     }
 
@@ -309,17 +306,30 @@ mod tests {
     fn the_first_match_reaches_the_page_with_its_place() {
         let said = RefCell::new(Vec::new());
         let link = Link { progress: &|p: Progress| said.borrow_mut().push(p), stopped: &|| false };
-        let ui = PageUi { page: &link, allow_download: true, refused: Cell::new(false), fraction: Cell::new(Some(0.7)), pct: Cell::new(u64::MAX), sent: Cell::new(None) };
+        let ui = PageUi { page: &link, allow_download: true, fraction: Cell::new(Some(0.7)), pct: Cell::new(u64::MAX), sent: Cell::new(None) };
         ui.first_match(40.4, -83.2, "First match, still checking");
         let p = said.borrow()[0].clone();
         assert_eq!((p.stage.as_str(), p.at.map(|a| (a.lat, a.lon))), ("first", Some((40.4, -83.2))));
+    }
+
+    /// BUG-20261228-08: an unknown place name was still looked up on the internet.
+    #[test]
+    fn with_downloads_off_nothing_is_asked_of_the_network() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = AppBackend { allow_download: false, cache: Some(tmp.path().into()), max_cache_gb: 20.0, config: None, last: Default::default() };
+        let mut req = LocateRequest { start: Some("2026-05-14T17:02Z".into()), near: Some("Livermore, CA".into()), ..Default::default() };
+        assert!(app.request(&req).unwrap().offline);
+        let e = app.estimate(&req).unwrap_err().to_string();
+        assert!(e.contains("downloads turned off") && !e.contains("--"), "{e}");
+        req.near = Some("40.4,-83.2".into());
+        assert!(app.estimate(&req).is_ok());
     }
 
     #[test]
     fn the_time_left_is_sent_again_within_one_percent() {
         let said = RefCell::new(Vec::new());
         let link = Link { progress: &|p: Progress| said.borrow_mut().push(p.message), stopped: &|| false };
-        let ui = PageUi { page: &link, allow_download: true, refused: Cell::new(false), fraction: Cell::new(None), pct: Cell::new(u64::MAX), sent: Cell::new(None) };
+        let ui = PageUi { page: &link, allow_download: true, fraction: Cell::new(None), pct: Cell::new(u64::MAX), sent: Cell::new(None) };
         ui.working("search", 0.501, "9 minutes left");
         ui.working("search", 0.502, "8 minutes left");
         ui.sent.set(Instant::now().checked_sub(RESEND));

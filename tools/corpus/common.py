@@ -1,4 +1,5 @@
 """Shared helpers: paths, hashing, idempotent downloads, reflink placement, JSON output."""
+import filecmp
 import hashlib
 import json
 import shutil
@@ -46,9 +47,12 @@ def md5(path, chunk=1 << 22):
 
 
 def download(url, dest, *, sha=None, md5sum=None, size=None, headers=None):
-    """Fetch url to dest unless an existing file already matches; verify after download."""
+    """Fetch url to dest unless an existing file already matches; verify after download.
+
+    Without a checksum or size, the length the server gives is all there is to tell a cut-off file by."""
     dest = Path(dest)
-    if dest.exists() and _matches(dest, sha, md5sum, size):
+    known = bool(sha or md5sum or size is not None)
+    if dest.exists() and _matches(dest, sha, md5sum, size if known else _length(url, headers)):
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
@@ -56,10 +60,23 @@ def download(url, dest, *, sha=None, md5sum=None, size=None, headers=None):
     log("GET", url)
     with urllib.request.urlopen(req, timeout=120) as r, open(part, "wb") as f:
         shutil.copyfileobj(r, f, 1 << 22)
+        if size is None and r.headers.get("Content-Length") and not r.headers.get("Content-Encoding"):
+            size = int(r.headers["Content-Length"])
     if not _matches(part, sha, md5sum, size):
         raise ValueError(f"checksum/size mismatch for {url}")
     part.rename(dest)
     return dest
+
+
+def _length(url, headers=None):
+    """How long the server says the file is, or None when it doesn't say or can't be reached."""
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT, **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            n = r.headers.get("Content-Length")
+            return int(n) if n and not r.headers.get("Content-Encoding") else None
+    except OSError:
+        return None
 
 
 def _matches(path, sha, md5sum, size):
@@ -80,6 +97,8 @@ def gh_release_download(repo, tag, dest_dir, patterns):
         cmd += ["-p", p]
     log(" ".join(cmd))
     subprocess.run(cmd, check=True)
+    # The sums anew, so that a file replaced under the same name is noticed.
+    subprocess.run(["gh", "release", "download", tag, "-R", repo, "-D", str(dest_dir), "--clobber", "-p", "SHA256SUMS"], check=True)
 
 
 def verify_sha256sums(directory, sums_file="SHA256SUMS", only=None):
@@ -97,18 +116,19 @@ def extract_tar_safely(archive, dest):
     """Extract into dest; the 'data' filter rejects absolute paths, '..', links outside dest and devices."""
     import tarfile
     marker = Path(dest) / f".extracted-{Path(archive).name}"
-    if marker.exists():
+    now = sha256(archive)
+    if marker.exists() and marker.read_text().strip() == now:
         return
     Path(dest).mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive) as t:
         t.extractall(dest, filter="data")
-    marker.write_text(sha256(archive) + "\n")
+    marker.write_text(now + "\n")
 
 
 def place(src, dest):
-    """Copy src into a case directory as a reflink (no extra disk on btrfs); skip if identical size."""
+    """Copy src into a case directory as a reflink (no extra disk on btrfs); skip if it is there already."""
     src, dest = Path(src), Path(dest)
-    if dest.exists() and dest.stat().st_size == src.stat().st_size:
+    if dest.exists() and filecmp.cmp(src, dest, shallow=False):
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["cp", "--reflink=auto", "-f", str(src), str(dest)], check=True)

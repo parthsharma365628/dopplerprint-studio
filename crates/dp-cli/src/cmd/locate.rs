@@ -65,7 +65,7 @@ pub struct Args {
     #[arg(long, value_name = "DIR", help_heading = "Data")]
     pub cache: Option<PathBuf>,
     /// Refuse downloads that would grow the cache past this.
-    #[arg(long, value_name = "GB", default_value_t = app::DEFAULT_MAX_CACHE_GB, help_heading = "Data")]
+    #[arg(long, value_name = "GB", value_parser = super::gb, default_value_t = app::DEFAULT_MAX_CACHE_GB, help_heading = "Data")]
     pub max_cache_gb: f64,
     /// Keep the raw adsb.lol archives after processing.
     #[arg(long, help_heading = "Data")]
@@ -126,16 +126,16 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
     let ui = ConsoleUi::new(true, a.quiet || a.json);
     if a.estimate {
         let e = app::estimate(&req, &ui)?;
-        println!("{}", if a.json { serde_json::to_string_pretty(&e)? } else { app::text::estimate(&e) });
+        say!("{}", if a.json { serde_json::to_string_pretty(&e)? } else { app::text::estimate(&e) });
         return Ok(0);
     }
     let report = app::locate(&req, &ui);
     ui.close();
     let report = report?;
     if a.json {
-        println!("{}", serde_json::to_string_pretty(&report)?);
+        say!("{}", serde_json::to_string_pretty(&report)?);
     } else {
-        print!("{}", app::text::render(&report));
+        super::print(&app::text::render(&report))?;
     }
     Ok(report.status.exit_code())
 }

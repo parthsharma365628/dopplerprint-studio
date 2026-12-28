@@ -53,6 +53,16 @@ impl FrontEnd {
         }
     }
 
+    /// `SpecParams::check` for each window, and a mains frequency that can be one.
+    pub fn check(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.wins_s.is_empty(), "at least one window length is needed");
+        self.wins_s.iter().try_for_each(|&win_s| SpecParams { win_s, ..self.spec_params() }.check())?;
+        let mains = self.mains_hz.is_none_or(|m| crate::app::MAINS_HZ.contains(&m));
+        anyhow::ensure!(mains, "mains_hz is the frequency of the power grid, 50 or 60, not {}", self.mains_hz.unwrap_or_default());
+        anyhow::ensure!(self.local_octaves.is_finite() && self.local_octaves >= 0.0, "local_octaves must be 0 or more");
+        Ok(())
+    }
+
     /// `mains_hz`, else (with `auto_mains`) the detected hum fundamental.
     pub fn resolved_mains_hz(&self, audio: &Audio) -> Option<f64> {
         self.mains_hz.or_else(|| {
@@ -89,5 +99,31 @@ impl FrontEnd {
         let (short, long) = wins.iter().fold((f64::MAX, 0.0f64), |(s, l), &w| (s.min(w), l.max(w)));
         let (grid, power) = power_on_log_axis(audio, &SpecParams { win_s: long, ..self.spec_params() });
         persistent_lines(&power, grid.n_t, &grid.freqs(), 1.0 / short)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_no_image_can_be_made_with_are_refused() {
+        let ok = FrontEnd::default();
+        assert!(ok.check().is_ok());
+        for bad in [
+            FrontEnd { wins_s: vec![], ..ok.clone() },
+            FrontEnd { wins_s: vec![1.0, 0.0], ..ok.clone() },
+            FrontEnd { hop_s: 0.0, ..ok.clone() },
+            FrontEnd { f_max: f64::NAN, ..ok.clone() },
+            FrontEnd { f_max: 10.0, ..ok.clone() },
+            FrontEnd { f_min: -5.0, ..ok.clone() },
+            FrontEnd { bins_per_octave: 0, ..ok.clone() },
+            FrontEnd { mains_hz: Some(-50.0), ..ok.clone() },
+        ] {
+            assert!(bad.check().is_err(), "{bad:?}");
+        }
+        let read = crate::events::DiscoverConfig::from_json;
+        assert_eq!(read(r#"{"hop_s": 0.5, "min_snr": 7}"#).unwrap().front.hop_s, 0.5);
+        assert!(read(r#"{"hops": 0.5}"#).unwrap_err().to_string().contains("hops"));
     }
 }

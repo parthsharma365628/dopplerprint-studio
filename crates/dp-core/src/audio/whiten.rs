@@ -1,6 +1,8 @@
 //! Robust per-bin whitening of log power: running low-quantile floor, per-bin MAD z-score, per-frame
 //! centring, clipping. See docs/AUDIO.md for why the floor is a low quantile and the scale is global.
 
+use std::ops::Range;
+
 use rayon::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -70,24 +72,38 @@ pub(crate) fn blank(z: &[f32], n_f: usize) -> Vec<bool> {
 /// `power` is row-major `[frame][bin]`; returns z-scores in the same layout, 0 where there is no sound at all.
 pub fn whiten(power: &[f32], n_t: usize, n_f: usize, dt: f64, freqs: &[f64], p: &WhitenParams) -> Vec<f32> {
     assert_eq!(power.len(), n_t * n_f);
-    let Some(on) = sounding(power, n_f) else { return whiten_all(power, n_t, n_f, dt, freqs, p) };
-    let z = whiten_all(&only(power, n_f, &on), on.len(), n_f, dt, freqs, p);
+    let Some(on) = sounding(power, n_f) else { return whiten_all(power, std::slice::from_ref(&(0..n_t)), n_f, dt, freqs, p) };
+    let z = whiten_all(&only(power, n_f, &on), &stretches(&on, half_window(dt, p)), n_f, dt, freqs, p);
     let mut out = vec![0f32; power.len()];
     on.iter().zip(z.chunks_exact(n_f)).for_each(|(&t, row)| out[t * n_f..(t + 1) * n_f].copy_from_slice(row));
     out
 }
 
-fn whiten_all(power: &[f32], n_t: usize, n_f: usize, dt: f64, freqs: &[f64], p: &WhitenParams) -> Vec<f32> {
+/// Frames to either side that the running median takes in.
+fn half_window(dt: f64, p: &WhitenParams) -> usize {
+    ((0.5 * p.median_s / dt).round() as usize).max(1)
+}
+
+/// Where in `on` the frames follow each other with less than `gap` frames between them. The background on one side of a
+/// longer silence says nothing about that on the other.
+fn stretches(on: &[usize], gap: usize) -> Vec<Range<usize>> {
+    let cuts = (1..on.len()).filter(|&i| on[i] - on[i - 1] > gap);
+    let ends: Vec<usize> = std::iter::once(0).chain(cuts).chain([on.len()]).collect();
+    ends.windows(2).map(|w| w[0]..w[1]).collect()
+}
+
+/// `parts` cover all frames of `power`; the running median doesn't reach from one into the next.
+fn whiten_all(power: &[f32], parts: &[Range<usize>], n_f: usize, dt: f64, freqs: &[f64], p: &WhitenParams) -> Vec<f32> {
     let mean = power.iter().map(|&x| x as f64).sum::<f64>() / power.len().max(1) as f64;
     // Relative floor keeps whitening exactly gain-invariant and digital silence finite.
     let floor = (1e-10 * mean).max(1e-30) as f32;
-    let half_w = ((0.5 * p.median_s / dt).round() as usize).max(1);
+    let (n_t, half_w) = (power.len() / n_f.max(1), half_window(dt, p));
     let stride = ((p.stride_s / dt).round() as usize).max(1);
     let cols: Vec<Vec<f32>> = (0..n_f)
         .into_par_iter()
         .map(|b| {
             let l: Vec<f32> = (0..n_t).map(|t| (power[t * n_f + b] + floor).ln()).collect();
-            let base = running_quantile(&l, half_w, stride, p.floor_quantile);
+            let base: Vec<f32> = parts.iter().flat_map(|r| running_quantile(&l[r.clone()], half_w, stride, p.floor_quantile)).collect();
             let mut r: Vec<f32> = l.iter().zip(&base).map(|(a, m)| a - m).collect();
             let mut scratch = Vec::new();
             let centre = median(&r, &mut scratch);
@@ -171,4 +187,29 @@ pub(crate) fn running_quantile(x: &[f32], half_w: usize, stride: usize, q: f64) 
         out[0] = vals[0];
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// BUG-20261228-45: ten minutes apart, a quiet and a loud stretch were whitened as if one followed the other.
+    #[test]
+    fn a_long_silence_parts_the_background_on_either_side() {
+        let (n_f, dt) = (16, 0.5);
+        let freqs: Vec<f64> = (0..n_f).map(|b| 50.0 * 1.05f64.powi(b as i32)).collect();
+        let noise = |t: usize, b: usize| 1.0 + 0.3 * (((t * 7919 + b * 104_729) % 97) as f32 / 97.0 - 0.5);
+        // Two minutes each, the second with a slope over pitch that the first lacks.
+        let first: Vec<f32> = (0..240).flat_map(|t| (0..n_f).map(move |b| noise(t, b))).collect();
+        let second: Vec<f32> = (0..240).flat_map(|t| (0..n_f).map(move |b| noise(t, b) * 2f32.powi(b as i32))).collect();
+        let edge = |gap: usize| {
+            let all = [&first[..], &vec![0.0; gap * n_f], &second].concat();
+            let z = whiten(&all, 480 + gap, n_f, dt, &freqs, &WhitenParams::default());
+            let row = &z[(240 + gap) * n_f..(241 + gap) * n_f];
+            row.iter().fold(0f32, |m, x| m.max(x.abs()))
+        };
+        assert!(edge(1200) < 4.0, "{}", edge(1200));
+        assert_eq!(stretches(&[0, 1, 2, 9, 10, 200], 60), [0..5, 5..6]);
+        assert_eq!(stretches(&[3], 60).len(), 1);
+    }
 }

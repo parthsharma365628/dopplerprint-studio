@@ -23,7 +23,7 @@ export class Scope {
   /** The start as sent: any time of day is noon, give or take half a day. */
   start(value, zone, tolerance) { return toIso(tolerance === ANY_TIME && value ? `${value.slice(0, 10)}T12:00:00` : value, zone); }
   /** More disk space is only sent while the question about it is in sight and answered with yes. */
-  fields() { const row = this.el.querySelector("#disk-row"), yes = !this.el.hidden && !row.hidden && row.querySelector("input").checked; return { ...(this.days > 1 ? { days: this.days } : {}), ...(yes ? { max_gb: this.needs } : {}) }; }
+  fields() { const row = this.el.querySelector("#disk-row"), yes = this.needs && !this.el.hidden && !row.hidden && row.querySelector("input").checked; return { ...(this.days > 1 ? { days: this.days } : {}), ...(yes ? { max_gb: this.needs } : {}) }; }
   fill(f, message = "") {
     const s = $("days"), v = String(f.days || 1);
     if (![...s.options].some((o) => o.value === v)) s.append(new Option(`${v} days from that date`, v));
@@ -64,7 +64,8 @@ export class Scope {
 
   show(e) {
     this.short = false;
-    if (e.error) { $("scope-text").textContent = dayFirst(e.error); this.needs = null; return; }
+    // Nothing is known now, so nothing said about the search before may stay, a yes to its disk space least of all.
+    if (e.error) { $("scope-text").textContent = dayFirst(e.error); this.needs = null; $("scope-luck").hidden = $("disk-row").hidden = true; $("disk").checked = false; return; }
     const [alone, checked] = e.search_s, gpu = /^cuda/.test(e.device);
     $("scope-text").textContent = `This makes ${e.windows.toLocaleString()} search${e.windows === 1 ? "" : "es"} over ${e.days} day${e.days === 1 ? "" : "s"}. `
       + (e.future_from_utc ? dayFirst(`Times from ${e.future_from_utc} on are still to come and are left out. `) : "")

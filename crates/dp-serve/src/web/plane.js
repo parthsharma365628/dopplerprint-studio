@@ -99,8 +99,8 @@ export class PlaneForm extends EventTarget {
   /** Puts a file, or none, in a row. Of a video only the sound is taken, and without that it isn't used. */
   async choose(m, file) {
     const mine = m.taking = {};
-    if (!file || !isVideo(file)) { this.take(m, file); return; }
-    this.take(m, null); m.name.textContent = "Taking the sound out of the video…"; m.busy = true;
+    if (!file) { this.take(m, file); return; }
+    this.take(m, null); m.name.textContent = isVideo(file) ? "Taking the sound out of the video…" : "Reading the file…"; m.busy = true;
     let sound = null, why = "";
     try { sound = await soundOnly(file); } catch (e) { console.warn("video:", e.message); why = e.silent ? `${file.name} has no sound.` : `The sound couldn't be taken out of ${file.name}. Save only its sound with another app, and choose that.`; }
     if (m.taking === mine) { this.take(m, sound); this.say.textContent = why; }
@@ -122,7 +122,7 @@ export class PlaneForm extends EventTarget {
   /** What is sent, or the first thing that is missing as {wrong, el}. */
   values() {
     const clap = this.clocks === "clap", used = this.mics.filter((m) => m.file);
-    if (this.mics.some((m) => m.busy)) return { wrong: "The sound is still being taken out of a video. Try again in a moment.", el: this.go };
+    if (this.mics.some((m) => m.busy)) return { wrong: "A recording is still being read. Try again in a moment.", el: this.go };
     if (used.length < 2) return { wrong: "Add at least two recordings.", el: this.mics.find((m) => !m.file).pick };
     if (!clap && used.length < 3) return { wrong: "Start times need three recordings. With two, a small clock error looks like another flight. Add a third, or line them up by a clap.", el: this.mics.find((m) => !m.file).pick };
     const recordings = [];
@@ -133,6 +133,7 @@ export class PlaneForm extends EventTarget {
       recordings.push({ name: m.file.name, lat: m.at[1], lon: m.at[0], at_s, bytes: m.file.size });
     }
     if (this.most && used.some((m) => m.file.size > this.most)) return { wrong: "One of the recordings is too big. Cut it down to the few minutes with the plane.", el: used.find((m) => m.file.size > this.most).pick };
+    if (this.most && used.reduce((n, m) => n + m.file.size, 0) > this.most) return { wrong: "These recordings are too big together. Cut each down to the few minutes with the plane.", el: used.reduce((a, m) => (m.file.size > a.file.size ? m : a)).pick };
     return { clocks: this.clocks, recordings, files: used.map((m) => m.file), numbers: used.map((m) => m.i + 1) };
   }
   async send() {

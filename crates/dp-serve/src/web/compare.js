@@ -7,6 +7,16 @@ const num = (v) => (v === null || v === "" || typeof v === "boolean" ? NaN : Num
 const valid = (p) => p.every(Number.isFinite) && Math.abs(p[1]) <= 90 && Math.abs(p[0]) <= 180;
 const PLACES = ["location", "answer", "estimate", "best", "position", "result", "properties", "point"];
 
+const GAVE = /^(found|ok|success|located|done)$/i;
+/** The program's own word for having no answer, wherever it keeps its answer, or null. A spot beside it is only what it turned down. */
+function refused(o, deep = 3) {
+  if (!o || typeof o !== "object" || Array.isArray(o)) return null;
+  if (typeof o.status === "string" && !GAVE.test(o.status)) return o.status;
+  if (o.reliable === false || o.found === false) return "it calls its spot unreliable";
+  for (const k of deep ? PLACES : []) { const why = refused(o[k], deep - 1); if (why) return why; }
+  return null;
+}
+
 /** [lng, lat] written in an object under the usual names, or in one of the places programs keep it. */
 function spot(o, deep = 3) {
   if (!o || typeof o !== "object" || Array.isArray(o)) return null;
@@ -31,11 +41,13 @@ export function read(text) {
     const points = all.filter((f) => f.geometry.type === "Point" && (!own || (kind(f) === "candidate" && f.properties.rank === 1))), areas = all.filter((f) => /Polygon$/.test(f.geometry.type) && (!own || kind(f) === "region"));
     const at = points.length === 1 ? points[0].geometry.coordinates.slice(0, 2).map(Number) : null;
     if (own && !areas.length) return { at: null, rings: [], said: "no region, so no answer" };
+    const why = refused(o.run) || refused(o.properties) || (points.length === 1 && refused(points[0].properties, 0));
+    if (why) return { at: null, rings: [], said: why };
     if (!at || !valid(at)) throw new Error(points.length > 1 ? "That file has more than one point, so there is no telling which is the answer." : "There is no point in that file.");
     return { at, rings: areas.flatMap((f) => (f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates)), said: null };
   }
-  const status = typeof o?.status === "string" ? o.status : null;
-  if (status && !/^(found|ok|success|located|done)$/i.test(status)) return { at: null, rings: [], said: status };
+  const why = refused(o);
+  if (why) return { at: null, rings: [], said: why };
   const at = spot(o);
   if (!at) throw new Error("No latitude and longitude could be found in that file.");
   const km = num(o.radius_km ?? o.error_radius_km ?? (o.radius_m == null ? null : o.radius_m / 1000));

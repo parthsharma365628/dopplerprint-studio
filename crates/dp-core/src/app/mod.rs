@@ -136,8 +136,48 @@ impl Default for LocateRequest {
     }
 }
 
+impl LocateRequest {
+    /// Numbers that can't be meant. Some would search nothing or lift a limit without a word.
+    pub(crate) fn check(&self) -> Result<(), NeedsInput> {
+        let say = |m: String| Err(NeedsInput(m));
+        if !(self.max_cache_gb.is_finite() && self.max_cache_gb >= 0.0) {
+            return say(format!("--max-cache-gb must be a number of GB, 0 or more, not {}.", self.max_cache_gb));
+        }
+        if let Some(m) = self.mains_hz.filter(|m| !MAINS_HZ.contains(m)) {
+            return say(format!("--mains is the frequency of the power grid, 50 or 60, not {m}."));
+        }
+        if self.max_events == 0 {
+            return say("--max-events must be at least 1.".into());
+        }
+        Ok(())
+    }
+}
+
+/// Power grids run at 50 or 60 Hz, and a recorder with a slow or fast clock may hear that a little off.
+pub const MAINS_HZ: std::ops::RangeInclusive<f64> = 45.0..=65.0;
+
 /// Run the whole pipeline. Missing input becomes a `NeedsInput` report, a search that can't decide an
 /// `Inconclusive` one; `Err` is reserved for real failures (unreadable file, network, disk).
 pub fn locate(req: &LocateRequest, ui: &dyn Ui) -> anyhow::Result<Report> {
     run::run(req, ui)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_that_cannot_be_meant_are_refused() {
+        let ok = LocateRequest::default();
+        assert!(ok.check().is_ok() && LocateRequest { mains_hz: Some(49.9), max_cache_gb: 0.0, ..ok.clone() }.check().is_ok());
+        for gb in [f64::NAN, f64::INFINITY, -1.0] {
+            assert!(LocateRequest { max_cache_gb: gb, ..ok.clone() }.check().is_err());
+        }
+        for hz in [10.0, -50.0, f64::NAN] {
+            assert!(LocateRequest { mains_hz: Some(hz), ..ok.clone() }.check().is_err());
+        }
+        let rep = locate(&LocateRequest { audio: concat!(env!("CARGO_MANIFEST_DIR"), "/src/audio/testdata/tone250.webm").into(), max_events: 0, ..ok }, &QuietUi).unwrap();
+        assert_eq!(rep.status, Status::NeedsInput);
+        assert!(rep.message.unwrap().contains("--max-events"));
+    }
 }

@@ -34,6 +34,7 @@ pub fn run(a: Args) -> anyhow::Result<()> {
     cfg.front.f_max = a.f_max.unwrap_or(cfg.front.f_max);
     cfg.front.mains_hz = a.mains.or(cfg.front.mains_hz);
 
+    cfg.front.check()?;
     let (audio, info) = audio::decode_band(&a.audio, cfg.front.f_max)?;
     let t_dec = t0.elapsed().as_secs_f64();
     let Listened { spec, events, again, .. } = listen(&audio, &cfg);
@@ -64,7 +65,7 @@ pub fn run(a: Args) -> anyhow::Result<()> {
     let json = events_to_json(&events)?;
     match a.out {
         Some(p) => std::fs::write(p, json)?,
-        None => println!("{json}"),
+        None => say!("{json}"),
     }
     Ok(())
 }

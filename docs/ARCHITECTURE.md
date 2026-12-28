@@ -9,7 +9,7 @@ This tool works out where an audio recording was made. It matches the aircraft D
 | `crates/dp-core` | All computation. Has no Python dependency. |
 | `crates/dp-cli` | `dopplerprint` command (lib + bin). `dp_cli::run(argv)` is the one parser; each subcommand is one file in `src/cmd/` and is a thin call into dp-core. `cmd/serve_backend.rs` adapts `dp_core::app` to dp-serve's `LocateBackend`. |
 | `crates/dp-serve` | `serve` web app: tiny_http, one worker thread, on-disk jobs, embedded page. Calls a `LocateBackend` trait and does no computation itself. |
-| `crates/dp-py` | `dopplerprint._core`, an abi3 wheel. Each file registers the bindings for one dp-core area; `_core.cli(argv)` runs `dp_cli::run`, so `pip install dopplerprint` gives the same command. Arrays are passed as numpy, and long calls release the GIL with `py.detach`. |
+| `crates/dp-py` | `dopplerprint._core`, an abi3 wheel. Each file registers the bindings for one dp-core area; `_core.cli(argv)` runs `dp_cli::run`, so installing it from this repository gives the same command (PyPI has upstream's package under that name). Arrays are passed as numpy, and long calls release the GIL with `py.detach`. |
 | `python/dopplerprint` | Python package with offline prep scripts (DEM, geoid, weather), notebooks and the QGIS plugin. Display and orchestration only. |
 | `tools/` | Scripts for the corpus and the eval loop. |
 | `experiments/*.toml` | One file per hypothesis. Each overrides `config` defaults. |

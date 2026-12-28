@@ -121,3 +121,18 @@ fn ecef_velocity_matches_ground_speed_and_motion() {
     let first = tracks[0].points[0];
     assert!((first.ve.hypot(first.vn) - gs_kt * 0.514_444).abs() < 1e-9);
 }
+
+#[test]
+fn a_missing_speed_is_filled_across_the_date_line() {
+    let mut pts = synthetic(20);
+    let at = pts[10].lon;
+    for p in &mut pts {
+        // As a trace writes it: 179.99 east is followed by 179.99 west.
+        p.lon = dp_core::geo::wrap_lon(p.lon - at + 180.0);
+        (p.gs_kt, p.track_deg) = (None, None);
+    }
+    let (tracks, _) = clean(pts);
+    for p in &tracks[0].points {
+        assert!((p.ve - 60.0).abs() < 2.0 && p.vn.abs() < 1.0, "{} {}", p.ve, p.vn);
+    }
+}

@@ -7,6 +7,7 @@ P="$(cd "$(dirname "$0")/.." && pwd)"
 DG=$P/reference/.venv-dopplergeist/bin/dopplergeist
 SRC=$P/data/_downloads/dopplergeist-extracted/data
 STAMP=${STAMP:-$(date -u +%Y%m%d)}
+failed=()
 
 run() {  # case_id config_path run_name
   local out=$P/data/cases/$1/baseline/rerun-$STAMP/$3
@@ -14,7 +15,7 @@ run() {  # case_id config_path run_name
   rm -rf "$out"; mkdir -p "$(dirname "$out")"
   echo "run $1/$3"
   /usr/bin/time -f "elapsed_s=%e max_rss_kb=%M" -o "$out.time" \
-    "$DG" run "$2" --output "$out" > "$out.log" 2>&1 || { echo "FAILED $1/$3 (see $out.log)"; return; }
+    "$DG" run "$2" --output "$out" > "$out.log" 2>&1 || { echo "FAILED $1/$3 (see $out.log)"; failed+=("$1/$3"); return; }
   cat "$out.time"
 }
 
@@ -22,3 +23,4 @@ run dg_synthetic_known_minute "$SRC/synthetic/known-time-minute.json" synthetic-
 run dg_synthetic_two_events "$SRC/synthetic/two-events.json" synthetic-two-events
 run oysterbay_20260908_colsto "$SRC/source/reproduce-local.json" reference-local
 run oysterbay_20260908_colsto "$SRC/source/reproduce-faint-alltypes-local.json" reference-faint-alltypes-local
+[[ ${#failed[@]} == 0 ]] || { echo "FAILED: ${failed[*]}" >&2; exit 1; }

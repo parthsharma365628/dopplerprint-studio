@@ -212,3 +212,20 @@ fn cap_keeps_the_cheapest_hypotheses() {
     assert_eq!(h[0].gate_cost, 0.0);
     assert!(h[1].gate_cost < h[2].gate_cost);
 }
+
+/// Two events whose first options fit only each other's dearest ones: the cheap pairs come after 512 dear ones.
+#[test]
+fn a_busy_sky_does_not_hide_the_cheapest_combination() {
+    let p = AssocParams { max_hypotheses: 4, clock_tol_s: 0.5, t_start_prior: (T0 - 60.0, T0 + 60.0), ..params(SoftGates::default()) };
+    // One cheap pass for the first event, at a clock where the others have only dear ones, and a cheap trio elsewhere.
+    let mut cpas = vec![cpa(T0 - 20.0 + 100.0, 2_000.0, 50.0)];
+    for t in [300.0, 500.0] {
+        cpas.extend((0..40).map(|i| cpa(T0 - 20.0 + t, 2_600.0 + i as f64, 50.0)));
+    }
+    let good = cpas.len();
+    cpas.extend([100.0, 300.0, 500.0].map(|t| cpa(T0 + 20.0 + t, 2_001.0, 50.0)));
+    let h = associate(&[event(100.0), event(300.0), event(500.0)], &cpas, 600.0, &p, 0.0);
+    assert_eq!(h.len(), 4);
+    assert_eq!(h[0].tracks, [Some(good), Some(good + 1), Some(good + 2)]);
+    assert!(h.windows(2).all(|w| w[0].gate_cost <= w[1].gate_cost));
+}

@@ -16,6 +16,14 @@ export function answer(r) {
   const p = r.posterior?.answer || r.location;
   return [p.lon, p.lat];
 }
+/** The verdict on a result that is no answer, and what it means for someone who only sees a picture or page of it: never where the area is. */
+export const unplaced = (r) => (narrowed(r) ? ["Can't tell the exact spot, only the area", "The match is better than luck would give, but spots far apart fit, so no location is given. Where the area lies is left out here."]
+  : ["Can't tell where this was recorded", "The evidence isn't strong enough, so no location is given. This says nothing for or against any place."]);
+/** What could still tell spots far apart from each other, leaving out what this search already had. */
+const apart = (r) => ["Places more than a kilometre apart fit this sound about as well.",
+  !(r.start?.hi - r.start?.lo <= 20) && "If you know the start time to within 10 seconds, search again with that.",
+  new Set((r.aircraft || []).map((a) => a.icao24).filter(Boolean)).size < 2 && "A longer recording with a second plane in it helps.",
+  r.recordings?.length ? "A further recording from the same spot, with other planes than these have, can be added to them." : "Another recording from the same spot can be searched together with this one."].filter(Boolean).join(" ");
 /** Whether the match beat chance and only the exact spot is open: an area to show, with a guess in it, but never an answer. */
 export const narrowed = (r) => r?.status === "inconclusive" && r.reasons?.length === 1 && r.reasons[0].code === "far_spots" && !!r.posterior?.answer;
 /** The best spot of a result that isn't an answer. Older engines leave it in `location`. */
@@ -67,10 +75,12 @@ export function spots(r, on) {
 
 /** The area of a match whose exact spot is open. The counts are measured: docs/research/far_spots_2026-12-27.md. */
 function area(r, on) {
+  // Measured for one recording near a known place on one day, with a calibrated region. Anything else gets no figure.
+  const tested = r.area && !r.days && !r.recordings?.length && r.posterior.calibrated !== false;
   const g = guess(r), modes = r.posterior.modes || [];
   return h("section", { id: "narrowed" }, h("h2", {}, "The area it narrows down to"),
-    h("p", {}, `The outlined region on the map covers ${areaText(r.posterior.area_km2)}. In tests with a right start time it held the true spot 21 times in 23. With a wrong start time it is wrong too.`),
-    h("p", {}, h("strong", {}, "Best guess, not confirmed: "), h("span", { className: "coords" }, coordText(g.lat, g.lon)), ". It is the grey question mark. In the same tests it was within a kilometre 7 times in 23. ",
+    h("p", {}, `The outlined region on the map covers ${areaText(r.posterior.area_km2)}. ${tested ? "In tests with a right start time it held the true spot 21 times in 23." : "Searches like this one weren't tested, so it may hold the true spot less often than it says."} With a wrong start time it is wrong too.`),
+    h("p", {}, h("strong", {}, "Best guess, not confirmed: "), h("span", { className: "coords" }, coordText(g.lat, g.lon)), `. It is the grey question mark.${tested ? " In the same tests it was within a kilometre 7 times in 23." : ""} `,
       h("button", { type: "button", className: "plain", onclick: () => on.go([g.lon, g.lat]) }, "Show it")),
     modes.length > 1 && [areas(modes, "Around the guess", on), h("p", { className: "hint" }, "How the parts of the area compare with each other.")]);
 }
@@ -164,12 +174,12 @@ export function clockSection(c, off) {
   const best = off != null && Math.abs(off) > 1 ? `The recording fits best if it started ${than(off)} than the time given. ` : "";
   if (!c) return best && h("section", {}, h("h2", {}, "Clock"), h("p", {}, best));
   // Older results have no estimate of their own.
-  const known = c.uncertain_s != null && h("p", {}, `Estimated clock error: ${secondsText(c.offset_s)}, give or take ${secondsText(c.uncertain_s)}.${c.far_off ? " Check the clock that gave the time." : ""}`);
+  const known = c.uncertain_s != null && h("p", {}, `Estimated clock error: the recording started ${than(c.offset_s)}${Math.abs(c.offset_s) < 1 ? "" : " than the time given"}, give or take ${secondsText(c.uncertain_s)}.${c.far_off ? " Check the clock that gave the time." : ""}`);
   if (c.corrected) return h("section", { id: "clock-check", className: "note" }, h("h2", {}, "The clock was probably wrong"),
     h("p", {}, `The sound fits no start within ${secondsText(c.given_tolerance_s)} of the time given. It does fit if the recording started ${than(off)}, so this answer is for that start.`), known);
   if (c.better_s != null) return h("section", { id: "clock-check", className: "note" }, h("h2", {}, "The clock may be wrong"),
-    h("p", {}, `The sound fits better if the recording started ${than(c.better_s)} than the time given. That is just outside the ${secondsText(c.given_tolerance_s)} allowed, so this answer is only the best within them. Allow more give or take and search again.`));
-  return h("section", { id: "clock-check", className: c.far_off ? "note" : "" }, h("h2", {}, c.far_off ? "The clock may be wrong" : "Clock"), known, h("p", {}, best, c.pinned
+    h("p", {}, `The sound fits better if the recording started ${than(c.better_s)} than the time given. That is ${Math.abs(c.better_s) - c.given_tolerance_s <= 20 ? "just " : ""}outside the ${secondsText(c.given_tolerance_s)} allowed, so this answer is only the best within them. Allow more give or take and search again.`));
+  return h("section", { id: "clock-check", className: c.far_off ? "note" : "" }, h("h2", {}, c.far_off ? "The clock may be wrong" : "Clock"), known, h("p", {}, known ? "" : best, c.pinned
     ? `No other start within ${secondsText(c.searched_s)} fits, so the sound itself backs the start time.`
     : `The sound can't confirm the start time: other starts fit about as well, the earliest ${than(c.earliest_s)} and the latest ${than(c.latest_s)}.`),
     !c.pinned && c.moves_m != null && h("p", {}, `So this answer rests on the time. If the clock was 30 seconds off, the true spot is about ${metresText(c.moves_m)} from here.`),
@@ -205,22 +215,24 @@ export function resultPanel(cur, on, chosen) {
   } else {
     const reasons = r?.reasons?.length ? r.reasons : [{ code: "", message: r?.message || job?.outcome?.message }];
     const failed = job?.outcome?.status === "error";
-    out.push(h("h1", {}, failed ? "The search didn't finish" : narrowed(r) ? "Can't tell the exact spot, only the area" : "Can't tell where this was recorded"),
+    out.push(h("h1", {}, failed ? "The search didn't finish" : unplaced(r)[0]),
       reasons.map((x) => h("p", {}, sentence(x.message))),
       !failed && !narrowed(r) && h("p", {}, "That is a real result: the evidence isn't strong enough, so no location is given."),
       narrowed(r) && !match && area(r, on),
       !failed && noise(r),
       !failed && claimed(r, on),
+      narrowed(r) && !match && tabs.length > 0 && h("section", {}, h("h2", {}, "Other planes that fit"), tabBar(tabs, null, on.possible)),
+      narrowed(r) && match && h("p", {}, h("button", { type: "button", onclick: () => on.possible(0) }, "Back to the area")),
       !failed && match && [h("section", {}, h("h2", {}, tabs.length > 1 ? "Planes that could fit" : "A plane that could fit"), bar), shown],
       !failed && recordings(r, job), !failed && searched(r?.days),
-      h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, (failed ? [failedTip(reasons[0].message)] : [...new Set(codes(r).map((c) => TIPS[c === "unchecked" && r.days?.checkable === false ? "any_time" : c]).filter(Boolean))]).map((t) => h("li", {}, t)))));
+      h("section", {}, h("h2", {}, "What to try"), h("ul", { className: "plain" }, (failed ? [failedTip(reasons[0].message)] : [...new Set(codes(r).map((c) => c === "far_spots" ? apart(r) : TIPS[c === "unchecked" && r.days?.checkable === false ? "any_time" : c]).filter(Boolean))]).map((t) => h("li", {}, t)))));
     if (narrowed(r) && !match) out.push(h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)));
     else if (r && !failed && !match) out.push(considered(r, on));
     else if (match && r.decoy) out.push(h("section", {}, h("h2", {}, "Could it be luck?"), chance(r)));
     if (truth) out.push(h("p", { className: "truth" }, truthText(truth)));
   }
   if (r && (r.events_found > 0 || r.events_found === 0) && job?.outcome?.status !== "error") out.push(h("section", {}, h("h2", {}, "The curves behind this"),
-    h("p", {}, FROM[r.passes_from] || "The answer rests on the pitch curves traced from the sound."),
+    h("p", {}, FROM[r.passes_from] || !answer(r) && "These pitch curves were traced from the sound and compared with the flights." || "The answer rests on the pitch curves traced from the sound."),
     job?.attempt > 1 && h("p", { className: "note" }, `This was search ${job.attempt} of this recording. Each new try is another chance to match by luck, so trust it less than a first answer.`),
     h("p", {}, h("a", { className: "button", href: `#trace-${job ? job.id : `example-${cur.id}`}` }, job ? "See and fix the curves" : "See how they were found"))));
   if (job?.outcome?.status === "error") out.push(h("section", {}, h("h2", {}, "The curves"),

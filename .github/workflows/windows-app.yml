@@ -71,9 +71,12 @@ jobs:
           (cd out && zip -r ../DopplerPin-Windows.zip DopplerPin)
           gh release view windows-app >/dev/null 2>&1 || gh release create windows-app --prerelease --target "$SHA" \
             --title "DopplerPin for Windows" --notes "Building..."
+          # The source beside the download must be the one it was built from, so the tag goes along.
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/windows-app" -f sha="$SHA" -F force=true >/dev/null
           gh release upload windows-app DopplerPin-Windows.zip --clobber
           gh release edit windows-app --title "DopplerPin for Windows" --notes "Unzip, then double-click Start DopplerPin.bat. Built from $SHA."
           # The download under the old name would stay there and go stale.
-          if gh release view windows-app --json assets --jq '.assets[].name' | grep -qx Dopplerprint-Windows.zip; then
+          assets=$(gh release view windows-app --json assets --jq '.assets[].name')
+          if grep -qx Dopplerprint-Windows.zip <<< "$assets"; then
             gh release delete-asset windows-app Dopplerprint-Windows.zip --yes
           fi
