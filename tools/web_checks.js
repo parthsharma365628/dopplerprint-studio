@@ -1855,6 +1855,12 @@ const CHECKS = {
     assert.ok((await soundOf(p, "screen.ogg", screen)).no, "a screen recording called a sound");
     // BUG-20261228-51: other kinds of video, a picture in a second index, and sound before the tracks.
     const ogg = (kind, parts = 1) => { const head = Buffer.alloc(27 + parts, 200); head.fill(0, 0, 26); head.write("OggS"); head[5] = 2; head[26] = parts; const body = Buffer.alloc(200 * parts); body.write(kind, "latin1"); return Buffer.concat([head, body]); };
+    const page = Buffer.concat([Buffer.from("OggS"), Buffer.alloc(22), Buffer.from([1, 50]), Buffer.alloc(50)]);
+    assert.ok((await soundOf(p, "a.ogg", Buffer.concat([ogg("\x01vorbis"), page, page, ogg("\x01vorbis"), page]))).same); assert.ok((await soundOf(p, "a.mp3", Buffer.concat([ogg("\x01vorbis"), page, ogg("\x80theora"), page]))).no, "joined files");
+    // BUG-20261228-66: lists of tracks that say nothing, or come late.
+    const start = el([0x1a, 0x45, 0xdf, 0xa3], el([0x42, 0x82], Buffer.from("webm"))), list = (...t) => el([0x16, 0x54, 0xae, 0x6b], ...t), of = (t) => el([0xae], [0xd7, 0x81, 1], t ? [0x83, 0x81, t] : []), blocks = el([0x1f, 0x43, 0xb6, 0x75], [0xe7, 0x81, 0]);
+    for (const x of [[list(), blocks], [list(of(0)), blocks], [list(of(2)), blocks, list(of(1)), blocks]]) assert.ok((await soundOf(p, "memo.mp3", Buffer.concat([start, el([0x18, 0x53, 0x80, 0x67], ...x)]))).no);
+    assert.ok((await soundOf(p, "memo.weba", Buffer.concat([start, el([0x18, 0x53, 0x80, 0x67], list(of(2)), blocks, blocks)]))).same);
     assert.ok((await soundOf(p, "a.ogg", Buffer.concat([ogg("\x01vorbis"), Buffer.from("OggS\0\0 \x80theora in a note", "latin1"), Buffer.alloc(60)]))).same, "sound that speaks of a video");
     const ts = Buffer.alloc(600); for (let i = 0; i < 600; i += 188) ts[i] = 0x47;
     for (const [what, x] of [["avi", Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("AVI "), Buffer.alloc(40)])], ["void", Buffer.concat([screen.subarray(0, screen.indexOf(Buffer.from([0x18, 0x53, 0x80, 0x67]))), Buffer.from([0xec, 0x82, 0, 0]), screen.subarray(screen.indexOf(Buffer.from([0x18, 0x53, 0x80, 0x67])))])],

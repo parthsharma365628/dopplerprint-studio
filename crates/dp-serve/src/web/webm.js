@@ -24,7 +24,7 @@ const MANY = [TRACKS, CLUSTER, GROUP, BLOCK, TRACK, 0x4dbb, 0xbb, 0xb7, 0xfb];
 const OPEN = [SEGMENT, CLUSTER], no = (why) => { throw new Error(why); };
 
 /** Reads a file a stretch at a time, so that a long recording isn't held whole. */
-function reader(file) {
+export function reader(file) {
   let from = 0, held = new Uint8Array(0);
   return async (at, n) => {
     if (at < from || at + n > from + held.length) { from = at; held = new Uint8Array(await file.slice(at, at + Math.max(n, 1 << 20)).arrayBuffer()); }
@@ -72,21 +72,24 @@ function spare(codec, b) {
   return [];
 }
 
-/** Whether a WebM or MKV has a track that isn't sound. Its tracks come before its sound. */
+/** Whether a WebM or MKV has a track that isn't sound, or one that doesn't say. All of it is gone through: a list of tracks may come again later. */
 export async function webmPicture(file) {
-  const bytes = reader(file); let whole = await element(bytes, 0, file.size);
+  const bytes = reader(file); let whole = await element(bytes, 0, file.size), sound = false;
   // Filler or a checksum may come first.
   while (whole.id !== SEGMENT) { if (whole.end >= file.size) return false; whole = await element(bytes, whole.end, file.size); }
-  let told = false;
-  for (let at = whole.body, end = whole.end ?? file.size; at < end;) {
-    const e = await element(bytes, at, end); if (e.id === CLUSTER || e.end === null) return !told; // sound before its tracks could be of anything
-    if (e.id === TRACKS) {
-      for (let t = e.body; t < e.end;) { const k = await element(bytes, t, e.end); if (k.id === TRACK) for (let x = k.body; x < k.end;) { const y = await element(bytes, x, k.end); if (y.id === TYPE && (await bytes(y.body, y.end - y.body)).at(-1) !== SOUND) return true; x = y.end; } t = k.end; }
-      told = true;
-    }
-    at = e.end;
+  const each = async (part, wanted, then) => { for (let at = part.body; at < part.end;) { const e = await element(bytes, at, part.end); if (e.id === wanted) await then(e); at = e.end; } };
+  let picture = false;
+  for (let at = whole.body, end = whole.end ?? file.size; at < end && !picture;) {
+    const e = await element(bytes, at, end);
+    if (e.id === CLUSTER && !sound) return true; // of what, nothing has said
+    if (e.id === TRACKS) await each(e, TRACK, async (track) => {
+      const types = []; await each(track, TYPE, async (t) => { types.push((await bytes(t.body, t.end - t.body)).at(-1)); });
+      if (types.length === 1 && types[0] === SOUND) sound = true; else picture = true;
+    });
+    // One without a length is gone through part by part.
+    at = e.end ?? e.body;
   }
-  return false;
+  return picture;
 }
 
 /** The file without its notes, or the file itself when it has none. Throws when it holds anything but sound, or can't be read through. */

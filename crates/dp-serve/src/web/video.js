@@ -1,18 +1,19 @@
 // The sound of a phone video without its picture, so that a video of gigabytes sends, plays and is kept like a voice memo. Nothing is decoded: the bytes of
 // the sound are copied. Of the file's own notes only the date it was made and whether Android made it go along, never the place, the device or a thumbnail.
 
-import { webmPicture, webmSound } from "./webm.js";
+import { reader, webmPicture, webmSound } from "./webm.js";
 
 const MP4 = /\.(mp4|mov|m4v|3gp|3g2)$/i, OTHER = /\.(webm|mkv|avi|wmv|mpe?g|mts|m2ts|ts|flv|ogv)$/i;
 /** Files that can hold a video. */
 export const isVideo = (f) => !/^audio\//.test(f.type) && (MP4.test(f.name) || OTHER.test(f.name) || /^video\//.test(f.type));
-/** Whether an Ogg file has a picture. The first pages of all its tracks come before anything else, and each begins with what it is. */
+/** Whether an Ogg file has a picture. The first page of each track begins with what it is. All pages are gone through, as files can be joined end to end. */
 async function oggPicture(file) {
-  for (let at = 0, n = 0; at < file.size; n++) {
-    const v = new DataView(await file.slice(at, at + 300).arrayBuffer()); if (v.byteLength < 28 || type(v, 0) !== "OggS" || !(v.getUint8(5) & 2)) return false;
-    const parts = v.getUint8(26), body = 27 + parts; if (n > 100) return true;
-    if (/^(\x80theora|\x80daala|BBCD\0|OVP80|\x01video)/.test(String.fromCharCode(...new Uint8Array(await file.slice(at + body, at + body + 8).arrayBuffer())))) return true;
-    at += body; for (let i = 0; i < parts; i++) at += v.getUint8(27 + i);
+  const bytes = reader(file), said = (b) => String.fromCharCode(...b);
+  for (let at = 0; at + 27 <= file.size;) {
+    const head = await bytes(at, 27); if (said(head.subarray(0, 4)) !== "OggS") return false;
+    const body = at + 27 + head[26], first = head[5] & 2, size = (await bytes(at + 27, head[26])).reduce((x, y) => x + y, 0);
+    if (first && /^(\x80theora|\x80daala|BBCD\0|OVP80|\x01video)/.test(said(await bytes(body, 8)))) return true;
+    at = body + size;
   }
   return false;
 }
