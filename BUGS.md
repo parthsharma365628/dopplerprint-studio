@@ -4852,3 +4852,19 @@ The changes after 612fd1a, among them BUG-20261228-52 and -60, were not part of 
 - Trigger: packets at ts 0 (960 samples, dur 20, unit 48), ts 100 giving no sound, ts 120 giving sound — missing before the zero packet inserts 3840 samples of silence, gave(0) restores the ts-0 packet as last, so missing before ts 120 inserts another 4800
 - Wrong result: 8640 samples of silence for a true 4800-sample gap; later audio sits 3840 samples (80 ms in this example) later than container timestamps claim, with no sign. A zero-sample first packet also still leaves the following hole untold (before is None).
 - 2026-12-28 05:53 IST (Claude): the silence already put in is taken off the next hole. The example gives 80 + 20 ms now. A first packet without sound is how Vorbis starts, so what follows it isn't taken for a hole. Test: `a_hole_in_the_times_of_a_container_becomes_silence_too`.
+
+### BUG-20261228-65 (P2) — A chained Ogg file whose later link holds video still uploads whole when renamed as audio
+- Status: RESOLVED (commit `c36f03a`)
+- Found: 2026-12-28 06:33 IST, PR #76 head 1bf5d74 patch review + node probe of fetched video.js (residual of BUG-20261228-62)
+- Where: crates/dp-serve/src/web/video.js:11-18 (oggPicture() stops at the first page without the BOS flag and never looks further)
+- Trigger: chained Ogg (a standard Ogg feature: links concatenated) — first link audio (Vorbis BOS page + data pages), second link Theora (BOS page starting \x80theora + picture pages) — renamed .mp3 with audio/* MIME
+- Wrong result: oggPicture() returns false at the first link's data page, container() null, hidden() false, file returned/uploaded whole with the picture and no warning. Muse probe: chained audio+Theora file returned at full size; the BUG-62 control (Theora behind a long first page) is refused as intended.
+- 2026-12-28 06:49 IST (Claude): all pages of an Ogg file are gone through now, not only the first ones, so a joined file with a picture in a later part is refused. Joined sound files still go. The limit of 100 first pages is gone too. Check: `web_checks.js "BUG-20261228-07"`.
+
+### BUG-20261228-66 (P2) — WebM webmPicture counts an empty or typeless Tracks list as told, and never reads a second Tracks list after a Cluster
+- Status: RESOLVED (commit `c36f03a`)
+- Found: 2026-12-28 06:33 IST, PR #76 head 1bf5d74 patch review + node probe of fetched webm.js (residual of the BUG-20261228-63 change)
+- Where: crates/dp-serve/src/web/webm.js:80-90 (told = true after any TRACKS element, even one with no Track or a Track with no TYPE; at a CLUSTER it returns !told without reading later TRACKS elements)
+- Trigger: renamed-as-audio WebM with a sound Tracks list, a Cluster, then a second Tracks list declaring a video track and further Clusters; or an empty Tracks element (or a Track with no TYPE) before the first Cluster holding picture blocks
+- Wrong result: webmPicture() returns false, hidden() false, file returned/uploaded whole with the picture and no warning. Muse probe: second-Tracks-video after a Cluster, empty Tracks, and no-TYPE Track all returned full-size; the same second Tracks list before the Cluster is correctly refused ("it doesn't hold sound alone").
+- 2026-12-28 06:49 IST (Claude): all lists of tracks are read, also after sound has begun. An empty list tells nothing, and a track without a type, or with two, counts as a picture. Check: `web_checks.js "BUG-20261228-07"`.
