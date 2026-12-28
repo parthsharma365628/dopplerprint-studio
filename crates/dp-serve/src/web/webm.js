@@ -19,8 +19,8 @@ const KEEP = {
 };
 /** Longest number. All that stays and is neither sound nor listed in `inside` is one. */
 const WORD = 8;
-/** Parts that hold each of their elements once. */
-const ONCE = [EBML, INFO, TRACK, 0xe1, 0x4dbb, 0xb7];
+/** What a part may hold more than one of. A second one of anything else goes. A second list of tracks is read too: a picture in it means that there is picture among the blocks. */
+const MANY = [TRACKS, CLUSTER, GROUP, BLOCK, TRACK, 0x4dbb, 0xbb, 0xb7, 0xfb];
 const OPEN = [SEGMENT, CLUSTER], no = (why) => { throw new Error(why); };
 
 /** Reads a file a stretch at a time, so that a long recording isn't held whole. */
@@ -77,11 +77,12 @@ export async function webmPicture(file) {
   const bytes = reader(file); let whole = await element(bytes, 0, file.size);
   // Filler or a checksum may come first.
   while (whole.id !== SEGMENT) { if (whole.end >= file.size) return false; whole = await element(bytes, whole.end, file.size); }
+  let told = false;
   for (let at = whole.body, end = whole.end ?? file.size; at < end;) {
-    const e = await element(bytes, at, end); if (e.id === CLUSTER || e.end === null) return true; // its tracks can't be told
+    const e = await element(bytes, at, end); if (e.id === CLUSTER || e.end === null) return !told; // sound before its tracks could be of anything
     if (e.id === TRACKS) {
       for (let t = e.body; t < e.end;) { const k = await element(bytes, t, e.end); if (k.id === TRACK) for (let x = k.body; x < k.end;) { const y = await element(bytes, x, k.end); if (y.id === TYPE && (await bytes(y.body, y.end - y.body)).at(-1) !== SOUND) return true; x = y.end; } t = k.end; }
-      return false;
+      told = true;
     }
     at = e.end;
   }
@@ -96,7 +97,8 @@ export async function webmSound(file) {
     let type = null, number = null, codec = null, setup = null, at = from; const seen = new Set();
     while (at < limit) {
       const e = await element(bytes, at, limit); if (open && e.id > 0xffffff) return at;
-      if (!KEEP[part].includes(e.id)) { if (e.end === null) no("an element doesn't end"); out.push([at, e.end]); }
+      const again = seen.has(e.id) && !MANY.includes(e.id) && ![TYPE, NUMBER, CODEC, SETUP, LATER].includes(e.id); seen.add(e.id);
+      if (again || !KEEP[part].includes(e.id)) { if (e.end === null) no("an element doesn't end"); out.push([at, e.end]); }
       else if (e.id === TYPE) type = type !== null ? no("a track says twice what it holds") : value(await bytes(e.body, e.end - e.body));
       else if (e.id === NUMBER) number = number !== null ? no("a track says twice which one it is") : value(await bytes(e.body, e.end - e.body));
       else if (e.id === BLOCK || e.id === LATER) {
@@ -108,10 +110,8 @@ export async function webmSound(file) {
       else if (e.id === CODEC ? codec !== null : e.id === SETUP && setup) no("a track says twice how its sound is written");
       else if (e.id === CODEC) codec = /^A_[A-Z0-9_/.]{1,30}$/.test(said(await bytes(e.body, Math.min(40, e.end - e.body)))) ? said(await bytes(e.body, e.end - e.body)) : "";
       else if (e.id === SETUP) setup = [e.body, e.end];
-      else if (ONCE.includes(part) && seen.has(e.id)) out.push([at, e.end]);
       else if (KEEP[e.id]) { at = await inside(e.id, e.body, e.end ?? limit, e.end === null); continue; }
       else if (e.end - e.body > WORD) out.push([at, e.end]);
-      seen.add(e.id);
       at = e.end;
     }
     if (part === TRACK && type === SOUND) {

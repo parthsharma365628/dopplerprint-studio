@@ -6,13 +6,22 @@ import { webmPicture, webmSound } from "./webm.js";
 const MP4 = /\.(mp4|mov|m4v|3gp|3g2)$/i, OTHER = /\.(webm|mkv|avi|wmv|mpe?g|mts|m2ts|ts|flv|ogv)$/i;
 /** Files that can hold a video. */
 export const isVideo = (f) => !/^audio\//.test(f.type) && (MP4.test(f.name) || OTHER.test(f.name) || /^video\//.test(f.type));
+/** Whether an Ogg file has a picture. The first pages of all its tracks come before anything else, and each begins with what it is. */
+async function oggPicture(file) {
+  for (let at = 0, n = 0; at < file.size; n++) {
+    const v = new DataView(await file.slice(at, at + 300).arrayBuffer()); if (v.byteLength < 28 || type(v, 0) !== "OggS" || !(v.getUint8(5) & 2)) return false;
+    const parts = v.getUint8(26), body = 27 + parts; if (n > 100) return true;
+    if (/^(\x80theora|\x80daala|BBCD\0|OVP80|\x01video)/.test(String.fromCharCode(...new Uint8Array(await file.slice(at + body, at + body + 8).arrayBuffer())))) return true;
+    at += body; for (let i = 0; i < parts; i++) at += v.getUint8(27 + i);
+  }
+  return false;
+}
 /** What a file is by its first bytes, whatever it is called: "mp4", "webm", "video" for others that hold pictures, or null. */
 async function container(file) {
   const v = new DataView(await file.slice(0, 377).arrayBuffer()); if (v.byteLength < 12) return null;
   // AVI, FLV, MPEG program and transport streams (with a 4-byte time before each packet, too).
   if (type(v, 0) === "RIFF" && type(v, 8) === "AVI " || type(v, 0).startsWith("FLV\x01") || v.getUint32(0) === 0x1ba) return "video";
-  // Ogg: each track's first page comes at the start and names what it is.
-  if (type(v, 0) === "OggS" && /\x80theora|BBCD\0|OVP80|\x01video\0/.test(String.fromCharCode(...new Uint8Array(await file.slice(0, 4096).arrayBuffer())))) return "video";
+  if (type(v, 0) === "OggS") return await oggPicture(file) ? "video" : null;
   if ([0, 4].some((at) => [0, 1].every((i) => { const x = at + i * (188 + at); return x < v.byteLength && v.getUint8(x) === 0x47; }))) return "video";
   return v.getUint32(0) === 0x1a45dfa3 ? "webm" : ["ftyp", "moov", "mdat", "wide", "free", "skip", "pnot", "styp", "sidx"].includes(type(v, 4)) ? "mp4" : null;
 }
