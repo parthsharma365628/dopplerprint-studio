@@ -389,6 +389,8 @@ struct Gaps {
     last: Option<(u64, u64, usize)>,
     /// The one before, in case that one gives no sound.
     before: Option<(u64, u64, usize)>,
+    /// Silence put in since the last packet with sound.
+    filled: usize,
     /// The times jump further than silence is put in for.
     jumped: bool,
     /// Shortest time from one packet to the next.
@@ -397,7 +399,7 @@ struct Gaps {
 
 impl Default for Gaps {
     fn default() -> Self {
-        Gaps { known: None, waiting: Vec::new(), last: None, before: None, jumped: false, step: u64::MAX }
+        Gaps { known: None, waiting: Vec::new(), last: None, before: None, filled: 0, jumped: false, step: u64::MAX }
     }
 }
 
@@ -419,7 +421,7 @@ impl Gaps {
         let step = ts.saturating_sub(at);
         self.step = self.step.min(step.max(1));
         // Longer than its sound alone isn't enough: some files give a wrong rate, and then every packet is.
-        let hole = step as f64 * unit - n as f64;
+        let hole = step as f64 * unit - (n + self.filled) as f64;
         // When its length and its sound agree the rate is right, and a hole is one even before any packet has followed closely.
         let sure = n > 0 && (0.75..1.34).contains(&(lasted as f64 * unit / n as f64));
         let real = n > 0 && (sure || step as f64 > 1.5 * self.step as f64) && hole > 0.5 * n as f64;
@@ -427,7 +429,9 @@ impl Gaps {
             self.jumped = true;
             return 0;
         }
-        if real { hole as usize } else { 0 }
+        let hole = if real { hole as usize } else { 0 };
+        self.filled += hole;
+        hole
     }
 
     /// The packet last asked about gave this many samples, silence included.
@@ -438,6 +442,8 @@ impl Gaps {
         // Its time then counts as part of the hole before the next.
         if n == 0 && self.before.is_some() {
             self.last = self.before;
+        } else {
+            self.filled = 0;
         }
     }
 
@@ -537,7 +543,7 @@ mod tests {
         assert!(!g.jumped);
         // BUG-20261228-60: a packet without sound, and a jump too long to fill.
         let mut g = Gaps::default();
-        for (ts, n, hole) in [(0, 960, 0), (20, 960, 0), (40, 0, 0), (60, 960, 960), (80, 960, 0)] {
+        for (ts, n, hole) in [(0, 960, 0), (20, 960, 0), (40, 0, 0), (60, 960, 960), (80, 960, 0), (180, 0, 80 * 48), (200, 960, 960), (220, 960, 0)] {
             assert_eq!(g.missing(ts, 20, 48.0), hole, "{ts}");
             g.gave(n);
         }
