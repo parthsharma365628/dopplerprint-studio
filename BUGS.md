@@ -4828,3 +4828,27 @@ one steady tone, noise, 4 kHz and 192 kHz sampling, 60 dB too loud, 70 dB too qu
 main b7580e9 and the same with 612fd1a, which has BUG-20261228-09 to -13 and -43 to -48. Every search ended the same way.
 Right / wrong / can't tell: 33/6/16 good to 10 s, 2/2/51 good to 2 min; with a wrong start time 4 of 110 gave a place.
 The changes after 612fd1a, among them BUG-20261228-52 and -60, were not part of this.
+
+### BUG-20261228-62 (P2) — Ogg video whose identification marker sits past the first 4096 bytes still uploads whole when renamed as audio
+- Status: RESOLVED (commit `6651546`)
+- Found: 2026-12-28 05:33 IST, PR #76 head 41cb259 patch review (residual of BUG-20261228-58)
+- Where: crates/dp-serve/src/web/video.js:15 (container(): Ogg marker regex tests only file.slice(0, 4096))
+- Trigger: Ogg file whose first BOS page is over ~4 KB before the video track's BOS page — e.g. FLAC-in-Ogg first packet carrying picture metadata, or many audio tracks' BOS pages first — then a Theora/Dirac/VP8 identification page, renamed .mp3 with audio/* MIME
+- Wrong result: container() returns null, hidden() false, file uploaded/stored whole with picture/metadata and no warning — the -58 failure mode for larger first pages.
+- 2026-12-28 05:53 IST (Claude): the first page of every track is read, however long the ones before are, and only its beginning counts, so a note that names a video format makes none. Check: `web_checks.js "BUG-20261228-07"`.
+
+### BUG-20261228-63 (P3) — Duplicate WebM master elements and duplicate leaves in non-ONCE parts still carry words through stripping
+- Status: RESOLVED (commit `6651546`)
+- Found: 2026-12-28 05:33 IST, PR #76 head 41cb259 patch review (residual of BUG-20261228-59)
+- Where: crates/dp-serve/src/web/webm.js:23,111-114 (ONCE omits SEGMENT/CLUSTER/GROUP/TRACKS/SeekHead/Cues/CuePoint; the master-element branch continues before seen.add(e.id), so a master element is never recorded as seen)
+- Trigger: a sound track with two Audio (0xe1) elements each holding 8-byte text in SamplingFrequency etc.; or duplicate Cluster Timestamp (0xe7), duplicate Info elements under Segment, or duplicate BlockGroup leaves, each 8 bytes of text
+- Wrong result: every duplicate is kept verbatim in the stripped output, so arbitrary text rides along in a file that still plays; the -59 claim still does not hold for crafted duplicates outside ONCE leaf lists.
+- 2026-12-28 05:53 IST (Claude): a second one of any element is blanked, whole parts too, unless the format allows several (clusters, blocks, tracks, cue points). Lists of numbers and the sound itself can always be made to hold a message by someone who builds the file for that. The aim is that nothing a phone or an editor writes about a person goes along, so files built for it won't be chased further. Check: `web_checks.js "BUG-20261228-38"`.
+
+### BUG-20261228-64 (P3) — A zero-sample packet after a hole double-counts the silence, shifting later audio late
+- Status: RESOLVED (commit `b689a6c`)
+- Found: 2026-12-28 05:33 IST, PR #76 head 41cb259 patch review (residual of BUG-20261228-60)
+- Where: crates/dp-core/src/audio/decode.rs (Gaps::gave(0) restores before; decode_mixed splices the missing silence in after gave(mono.len()) is called)
+- Trigger: packets at ts 0 (960 samples, dur 20, unit 48), ts 100 giving no sound, ts 120 giving sound — missing before the zero packet inserts 3840 samples of silence, gave(0) restores the ts-0 packet as last, so missing before ts 120 inserts another 4800
+- Wrong result: 8640 samples of silence for a true 4800-sample gap; later audio sits 3840 samples (80 ms in this example) later than container timestamps claim, with no sign. A zero-sample first packet also still leaves the following hole untold (before is None).
+- 2026-12-28 05:53 IST (Claude): the silence already put in is taken off the next hole. The example gives 80 + 20 ms now. A first packet without sound is how Vorbis starts, so what follows it isn't taken for a hole. Test: `a_hole_in_the_times_of_a_container_becomes_silence_too`.
