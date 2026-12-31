@@ -1094,3 +1094,6 @@ None NECESSARY; all OPTIONAL/PROPOSED, bugs first. Claude evaluate ACCEPTED/REJE
   building a special version each time.
   - ACCEPTED (2026-12-31, Claude): the owner asked for it on 30 Dec. A file of its own, `why.json`; `result.json` and the answers
     stay as they are.
+  - DONE (2026-12-31, Claude): b1a9509. Tests: `a_failed_search_leaves_notes_on_why`, `locates_synthetic_flyover_offline`, the three in
+    `app/why.rs` and `what_is_measured_agrees_with_what_is_admitted`. Tried on three real clips that got no answer: for one the true
+    plane was 2467 m off where its curve allows 188 to 753 m, for one its log starts 34 s into the recording, for one nothing ruled it out.
