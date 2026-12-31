@@ -145,11 +145,10 @@ impl Heard {
     /// Every step from sound to passes, as the page draws it.
     pub fn trace(&self, max_events: usize) -> Value {
         let tr = explain::trace(&self.audio, &self.spec, &self.cfg);
-        let used = select(&tr.events, max_events);
         let f = &self.cfg.front;
         let raw = log_power_spectrogram(&self.audio, &SpecParams { win_s: 1.0, ..f.spec_params() });
         let image = |s: &LogSpectrogram, range| spectrogram_json(&png::scaled_image(s, IMAGE_COLUMNS, range));
-        let Trace { stacked, pieces, dropped, events } = &tr;
+        let (Trace { stacked, pieces, .. }, lines) = (&tr, self.lines_of(&tr, max_events));
         json!({
             "duration_s": self.audio.duration_s(),
             "settings": self.tuning,
@@ -165,6 +164,20 @@ impl Heard {
             },
             "pieces": strongest(pieces),
             "pieces_total": pieces.len(),
+            "passes": lines["passes"],
+            "dropped": lines["dropped"],
+            "dropped_total": lines["dropped_total"],
+        })
+    }
+
+    /// The passes and the lines that were left out, each with the reason.
+    pub fn lines(&self, max_events: usize) -> Value {
+        self.lines_of(&explain::trace(&self.audio, &self.spec, &self.cfg), max_events)
+    }
+
+    fn lines_of(&self, Trace { dropped, events, .. }: &Trace, max_events: usize) -> Value {
+        let used = select(events, max_events);
+        json!({
             "passes": events.iter().enumerate().map(|(i, e)| {
                 let mut v = pass_json(e);
                 v["used"] = json!(used.contains(&i));

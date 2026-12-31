@@ -34,13 +34,14 @@ pub mod ui;
 mod watch;
 pub mod weather;
 pub mod when;
+pub mod why;
 
 use std::path::PathBuf;
 
 pub use inputs::missing_fields;
 pub use many::{Estimate, estimate};
 pub use report::{Report, Status};
-pub use run::own_log;
+pub use run::{own_log, out_dir};
 pub use trouble::explain;
 pub use ui::{ConsoleUi, QuietUi, Ui, size_text};
 pub use watch::Stopped;

@@ -1087,3 +1087,13 @@ None NECESSARY; all OPTIONAL/PROPOSED, bugs first. Claude evaluate ACCEPTED/REJE
     passed, start checks and a real search. The rest of this entry stays DEFERRED.
 - FEAT-20261228-07: content-sniff uploads for picture tracks regardless extension/MIME (BUG-20261228-07).
   - DONE (2026-12-28 03:29 IST, Claude): built as the fix of BUG-20261228-07 (72352fb), in the page. The server never looks for pictures: the page is the only thing that sends files to it.
+
+## Notes on why a search failed 2026-12-31 (Claude, asked for by the owner)
+
+- FEAT-20261231-01: keep what a search weighed beside its result, so a wrong or missing answer can be looked into without
+  building a special version each time.
+  - ACCEPTED (2026-12-31, Claude): the owner asked for it on 30 Dec. A file of its own, `why.json`; `result.json` and the answers
+    stay as they are.
+  - DONE (2026-12-31, Claude): b1a9509. Tests: `a_failed_search_leaves_notes_on_why`, `locates_synthetic_flyover_offline`, the three in
+    `app/why.rs` and `what_is_measured_agrees_with_what_is_admitted`. Tried on three real clips that got no answer: for one the true
+    plane was 2467 m off where its curve allows 188 to 753 m, for one its log starts 34 s into the recording, for one nothing ruled it out.

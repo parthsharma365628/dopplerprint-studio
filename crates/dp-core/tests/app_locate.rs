@@ -109,6 +109,11 @@ fn locates_synthetic_flyover_offline() {
     }
     let json: serde_json::Value = serde_json::from_slice(&std::fs::read(out.join("result.json")).unwrap()).unwrap();
     assert_eq!(json["status"], "found");
+    let why = notes(&out);
+    assert_eq!((&why["report"]["status"], &why["places"][0]["what"]), (&"found".into(), &"best spot".into()));
+    let plane = &why["places"][0]["curves"][0]["planes"][0];
+    assert_eq!((&plane["registration"], &plane["ruled_out_by"]), (&"N1134F".into(), &serde_json::json!([])), "{plane}");
+    assert!(plane["curve_misfit_percent"].as_f64().unwrap() < 0.5 && plane["scored_here"]["score"].is_number(), "{plane}");
 
     // Cached archive weather (the Livermore fixture moved to this hour) is used offline and reported.
     let near: Vec<f64> = fx.near().split(',').map(|s| s.parse().unwrap()).collect();
@@ -123,6 +128,37 @@ fn locates_synthetic_flyover_offline() {
     assert!(rep.air.contains("averaged 0–") && rep.air.contains("Open-Meteo"), "{}", rep.air);
     let loc = rep.location.as_ref().unwrap();
     assert!(distance_m(loc.lat, loc.lon, fx.obs.0, fx.obs.1) < 400.0);
+}
+
+fn notes(out: &std::path::Path) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(out.join(app::why::FILE)).unwrap()).unwrap()
+}
+
+/// A search without an answer says which plane was turned down at the claimed place, and over what.
+#[test]
+fn a_failed_search_leaves_notes_on_why() {
+    let fx = Fixture::build();
+    let out = fx.tmp.path().join("out");
+    let req = LocateRequest {
+        audio: fx.audio.clone(),
+        start: Some(local_edt(fx.start + 300.0)),
+        start_tolerance: Some("5s".into()),
+        near: Some(fx.near()),
+        claim: Some(format!("{},{}", fx.obs.0, fx.obs.1)),
+        cache: Some(fx.cache.clone()),
+        config: Some(fx.config.clone()),
+        out: Some(out.clone()),
+        offline: true,
+        ..LocateRequest::default()
+    };
+    let rep = app::locate(&req, &QuietUi).unwrap();
+    assert_ne!(rep.status, Status::Found);
+    let why = notes(&out);
+    assert!(!why["heard"]["passes"].as_array().unwrap().is_empty() && why["report"]["message"].is_string());
+    let place = why["places"].as_array().unwrap().iter().find(|p| p["what"] == "claimed place").unwrap();
+    for plane in place["curves"][0]["planes"].as_array().unwrap() {
+        assert!(!plane["ruled_out_by"].as_array().unwrap().is_empty(), "{plane}");
+    }
 }
 
 /// A log of the user's own stands in for a flight the public data doesn't have.
@@ -322,7 +358,7 @@ fn missing_inputs_and_offline_data_need_input() {
         wav
     };
     let wav = write("quiet.wav", 20, 10);
-    let base = LocateRequest { audio: wav, cache: Some(tmp.path().join("cache")), offline: true, ..LocateRequest::default() };
+    let base = LocateRequest { audio: wav, cache: Some(tmp.path().join("cache")), offline: true, out: Some(tmp.path().join("out")), ..LocateRequest::default() };
     let run = |r: &LocateRequest| app::locate(r, &QuietUi).unwrap();
 
     let no_start_req = LocateRequest { near: Some("40.41,-83.2".into()), ..base.clone() };
