@@ -136,6 +136,10 @@ pub fn run(a: Args) -> anyhow::Result<u8> {
         say!("{}", serde_json::to_string_pretty(&report)?);
     } else {
         super::print(&app::text::render(&report))?;
+        let why = app::why::path(&app::out_dir(&req));
+        if !matches!(report.status, app::Status::Found | app::Status::NeedsInput) && why.is_file() {
+            say!("Why, plane by plane: {}", why.display());
+        }
     }
     Ok(report.status.exit_code())
 }

@@ -215,10 +215,26 @@ Files go to `./dopplerprint-results/<name>/` (`--out` to change):
 | `result.gpkg` | The same layers for QGIS, styled (docs/GEO.md) |
 | `spectrogram.json` | The spectrogram image and its axes, for the web app |
 | `result.json` | The report |
+| `why.json` | What the search weighed, for looking into a wrong or missing answer ([below](#why)) |
 
 Exit codes: 0 found, 1 error, 2 needs input (a missing time or place, or a download to confirm), 3
 inconclusive (no passes heard, no flights in the window, or a match too weak to trust; the report says
 which).
+
+<a id="why"></a>
+`why.json` is written for every search that got as far as listening, with or without an answer. Send it along with a report of a
+wrong or missing answer. It holds no audio, but it does hold the place and time given. It has:
+
+- `report`: the same as `result.json`, and there also when a search found nothing.
+- `heard`: `passes` are the curves used, `dropped` the lines left out, with the reason for each.
+- `places`: the best spot, or without a match the middle of the search area; and the place given with `--claim`, which is how to ask
+  why the true place lost. For each curve it lists up to 15 planes within 15 km, best fit first. `ruled_out_by` says which of closest `distance`,
+  `speed`, `start` time or turning `path` turned a plane down, and `distance_m`, `speed_mps` and `start_s` give the plane's `value` beside
+  what `fits` the curve. `curve_misfit_percent` is how far the logged path strays from the curve in pitch at the start time that suits it best;
+  `null` means the log covers less than half of the curve. `log` shows holes in the flight data and whether the log ends or starts at the closest approach.
+  `scored_here` and `scored_best` are that plane's score within 300 m of the place, and at its own best spot; `null` means the search never scored it there.
+
+Times ending in `_s` count from the start time given. `places` is empty with the second engine, which judges planes in another way.
 
 <a id="decoy"></a>**Chance check.** After a match, the same search runs up to nine more times against flights from times the
 recording was not made, on both sides of the start (first shift: the window plus the recording plus 10 min, at

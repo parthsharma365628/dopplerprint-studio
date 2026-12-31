@@ -103,6 +103,15 @@ pub struct Admit {
     pub f0_range: Option<(f64, f64)>,
 }
 
+/// One quantity of `SoftGates::measure`.
+#[derive(Clone, Copy, Debug)]
+pub struct Gate {
+    pub value: f64,
+    pub range: (f64, f64),
+    /// Share of the room outside `range` that is used: 0 inside it, over 1 is ruled out.
+    pub needs: f64,
+}
+
 /// Per-event gate shape: clock scale, outer bounds [d, v, clock] and the slack it gets.
 struct EventGates {
     sigma_t: f64,
@@ -153,6 +162,15 @@ impl SoftGates {
             + self.tail(x_v, half_log_width(e.v_range), self.sigma_log_v)
             + self.tail(x_t, 0.0, g.sigma_t);
         Some(Admit { clock: c.t_arrive - e.t_cpa_audio, tau_s, cost_z: self.z_per_nat * nats, f0_range: None })
+    }
+
+    /// How `c` measures up to `e` at one spot: distance (m), ground speed (m/s) and start (UNIX s), each with what fits
+    /// freely and how much of the room beyond that it needs. More than 1 of it rules the pairing out, as in `admit`.
+    pub fn measure(&self, e: &EventSpec, c: &Cpa, prior: (f64, f64)) -> [Gate; 3] {
+        let outer = self.event(e, 0.0).outer;
+        let over = excess(e, c, prior, 0.0, 0.0);
+        let gate = |k: usize, value, range| Gate { value, range, needs: if over[k] > 0.0 { over[k] / outer[k] } else { 0.0 } };
+        [gate(0, c.slant_m, e.d_range), gate(1, c.ground_speed, e.v_range), gate(2, c.t_arrive - e.t_cpa_audio, prior)]
     }
 
     /// Largest slant `admit` can accept for `e`.

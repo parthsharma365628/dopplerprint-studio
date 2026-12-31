@@ -22,6 +22,7 @@ for the code rules and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the desi
 | `crates/dp-core/src/app/claim.rs` | Does the recording fit a claimed place? (`--claim`) |
 | `crates/dp-core/src/app/posterior.rs` | The 90 % area, and "can't tell" when spots far apart fit as well. Change its 40 % only with a measurement ([research note](docs/research/far_spots_2026-12-27.md)) |
 | `crates/dp-core/src/app/clock.rs` | Was the start time given wrong? Corrects it only when no other start fits ([research note](docs/research/clock_error_2026-12-26.md)) |
+| `crates/dp-core/src/app/why.rs` | Notes for looking into a wrong or missing answer (`why.json`, [docs/USAGE.md](docs/USAGE.md#why)). Decides nothing |
 | `crates/dp-core/src/app/flights.rs`, `adsb/partial.rs`, `adsb/heatmap.rs` | Getting flights: from the cache, one area by byte range, or a whole day ([docs/DATA.md](docs/DATA.md)) |
 | `crates/dp-core/src/array`, `app/plane.rs` | Finding the plane from 2–3 microphones without flight data, and the "Find a plane" page. Tried on simulated passes only ([research note](docs/research/plane_from_microphones_2026-12-25.md)) |
 | `crates/dp-core/src/app/live.rs`, `adsb/flightlog.rs` | Planes about to pass, from live positions ([research note](docs/research/live_passes_2026-12-25.md)); flight logs of the user's own |

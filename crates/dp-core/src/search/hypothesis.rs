@@ -9,7 +9,7 @@
 
 mod soft;
 
-pub use soft::{Admit, GATE_Z_PER_NAT, SoftGates};
+pub use soft::{Admit, GATE_Z_PER_NAT, Gate, SoftGates};
 
 use super::job::FOLLOWED_SWEEP_S;
 use super::score::EventScore;
@@ -470,6 +470,16 @@ mod tests {
         let h = associate_passes(&[event((280.0, 320.0), 300.0)], &Passes { cpas: &cpas, owner: &[0, 1, 1, 1] }, &[None], 600.0, &params(), 0.0);
         let h = h.iter().find(|h| h.tracks == [Some(0)]).unwrap();
         assert_eq!(h.unexplained, 1);
+    }
+
+    #[test]
+    fn what_is_measured_agrees_with_what_is_admitted() {
+        let p = params();
+        for (d, t) in [(300.0, 300.0), (500.0, 300.0), (3000.0, 300.0), (300.0, 900.0)] {
+            let (e, c) = (event((280.0, 320.0), 300.0), pass(t, d).unwrap());
+            let ruled_out = p.soft.measure(&e, &c, p.t_start_prior).iter().any(|g| g.needs > 1.0);
+            assert_eq!(ruled_out, p.soft.admit(&e, &c, p.t_start_prior, 0.0).is_none(), "{d} m, {t} s");
+        }
     }
 
     #[test]

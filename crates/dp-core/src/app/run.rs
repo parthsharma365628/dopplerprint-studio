@@ -28,12 +28,14 @@ use super::ui::Ui;
 use super::watch::{Stopped, Watch};
 use super::weather::{Air, describe_used, model_atmosphere};
 use super::when::{fmt_utc, StartPrior};
+use super::why::{self, Why};
 use super::{LocateRequest, NeedsInput};
 use crate::adsb::flightlog::{self, FlightLog, merge};
 use crate::adsb::TrackQuery;
 use crate::audio::{self, Audio};
 use crate::config::Config;
 use crate::dem::{Dem, geoid_undulation};
+use crate::geo::{Geodetic, geodetic_to_ecef};
 use crate::events::{DiscoverConfig, Event, noisy, select};
 use crate::search::global::AMBIGUITY_MARGIN;
 use crate::search::hypothesis::UNEXPLAINED_ID;
@@ -78,16 +80,23 @@ pub(super) fn plan(req: &LocateRequest, prior: &StartPrior, duration_s: f64) -> 
 pub fn run(req: &LocateRequest, ui: &dyn Ui) -> Result<Report> {
     let started = Instant::now();
     let mut rep = Report::new(&req.audio.display().to_string());
-    if let Err(e) = steps(req, ui, &mut rep, started) {
+    let mut why = Why { dir: out_dir(req), ..Why::default() };
+    if let Err(e) = steps(req, ui, &mut rep, &mut why, started) {
         let n = e.downcast::<NeedsInput>()?;
         rep.status = Status::NeedsInput;
         rep.message = Some(n.0);
     }
     rep.runtime_s = started.elapsed().as_secs_f64();
+    if rep.status != Status::NeedsInput
+        && let Err(e) = why.write(&serde_json::to_value(&rep)?)
+    {
+        // Only there for looking into a result, so its loss is no reason to lose the result too.
+        ui.info(&format!("the notes on how this result came about couldn't be saved: {e:#}"));
+    }
     Ok(rep)
 }
 
-fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -> Result<()> {
+fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, why: &mut Why, started: Instant) -> Result<()> {
     ensure!(req.audio.is_file(), "no such file: {}", req.audio.display());
     req.check()?;
     let cache = Cache::resolve(req.cache.as_deref())?;
@@ -104,6 +113,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let claimed = claimed(req, &cache, ui)?;
     // Said now for the ways out before a search; replaced once there is an answer to compare with.
     rep.claim = claimed.clone().map(|c| claim::judge(rep, None, c));
+    let claimed_at = claimed.as_ref().map(|c| (c.place.lat, c.place.lon));
     if let (None, Some(c)) = (&near, &claimed) {
         near = Some(around(&c.place, req.radius_km)?);
         rep.area = near.clone();
@@ -146,6 +156,7 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         Some(p) => heard.events(p)?,
         None => heard.found.clone(),
     };
+    why.lines = Some(heard.lines(req.max_events));
     let Heard { audio, spec, .. } = heard;
     rep.events_found = events.len();
     if events.is_empty() {
@@ -268,6 +279,8 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     let (mut hits, mut abstained): (Vec<Hit>, bool) = (Vec::new(), false);
     // The best of every window, also of those whose ranking isn't kept.
     let mut bests: Vec<Candidate> = Vec::new();
+    // The last window that matched nothing, for looking into why.
+    let mut unmatched: Option<(usize, SearchParams, Vec<Event>, Vec<Candidate>)> = None;
     for (i, w) in plan.windows.iter().enumerate() {
         if ui.stopped() {
             bail!(Stopped);
@@ -293,6 +306,9 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         rep.timing += res.timing;
         rep.device = res.device.clone();
         rep.events_used = used.len();
+        if hits.is_empty() && (res.abstains() || res.ranked.is_empty()) {
+            unmatched = Some((i, params.clone(), used.clone(), res.ranked.clone()));
+        }
         if res.abstains() {
             abstained = true;
             continue;
@@ -304,6 +320,17 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         let mut keep = possible::keep(&hits.iter().map(Hit::best).collect::<Vec<_>>(), KEPT).into_iter();
         hits.retain(|_| keep.next().unwrap_or(false));
     }
+    // How the planes near a place measure up, for whoever looks into the result. Judged as the standard engine does.
+    let mut look = |what: &str, (lat, lon): (f64, f64), window: usize, params: &SearchParams, events: &[Event], ranked: &[Candidate]| {
+        if req.engine != Engine::Standard {
+            return;
+        }
+        let ground = dem.as_ref().and_then(|d| d.height_ellipsoid_latlon(lat, lon)).unwrap_or(params.flat_h_ell_m);
+        let obs = geodetic_to_ecef(Geodetic { lat_deg: lat, lon_deg: lon, h_ell_m: ground + params.mic_height_m });
+        let icaos: Vec<u32> = tracks[window].iter().map(|t| t.icao24).collect();
+        let place = why::Place { what, lat, lon, obs, params, events, tracks: &tracks[window], ranked, nominal: prior.nominal, duration_s: audio.duration_s() };
+        why.look(&place, &registrations(&cache.typedb(), &icaos));
+    };
     let mut other_starts: Option<Hit> = None;
     if let Some(wide) = looser {
         ui.step("clock", 0.68, "Checking the start time against the sound...");
@@ -335,6 +362,10 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
         Some(_) if hits.is_empty() => format!(" A flight does fit if the recording started up to {:.0} minutes earlier or later, so the clock may have been off: allow more give or take.", clock::REACH_S / 60.0),
         _ => String::new(),
     };
+    if let (true, Some((window, params, used, ranked))) = (hits.is_empty(), &unmatched) {
+        let at = claimed_at.map_or(("middle of the search area", (area.lat, area.lon)), |c| ("claimed place", c));
+        look(at.0, at.1, *window, params, used, ranked);
+    }
     if hits.is_empty() && abstained {
         return stop(rep, Code::UnknownAircraft, &format!("no logged flight explains the passes heard better than an unknown aircraft would; no location is reported.{loosen}"));
     }
@@ -353,6 +384,10 @@ fn steps(req: &LocateRequest, ui: &dyn Ui, rep: &mut Report, started: Instant) -
     rep.events_used = used.len();
 
     rep.location = Some(location(best));
+    look("best spot", (best.lat_deg, best.lon_deg), hit.window, &hit.params, used, &res.ranked);
+    if let Some(at) = claimed_at {
+        look("claimed place", at, hit.window, &hit.params, used, &res.ranked);
+    }
     if rep.clock_check.is_none() && req.also.is_empty() && matches!(given, Given::User(_)) && !nationwide && !many && req.engine == Engine::Standard {
         rep.clock_check = clock::describe(&other_starts.as_ref().unwrap_or(hit).res.ranked, best, &prior, false);
     }
@@ -599,6 +634,11 @@ fn judge(rep: &mut Report, nationwide: bool) {
 pub fn own_log(path: &std::path::Path, nth: u32) -> Result<FlightLog> {
     let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     flightlog::read(&bytes, &path.display().to_string(), nth).map_err(|e| NeedsInput(format!("the flight log can't be used: {e:#}.")).into())
+}
+
+/// Where a search puts its files.
+pub fn out_dir(req: &LocateRequest) -> PathBuf {
+    req.out.clone().unwrap_or_else(|| default_out(req))
 }
 
 fn default_out(req: &LocateRequest) -> PathBuf {
